@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using NovaERP.BuildingBlocks.Persistence;
+using NovaERP.Modules.Platform.Identity;
 
 namespace NovaERP.Modules.Platform.Tenancy;
 
@@ -10,14 +11,17 @@ internal enum ProvisionOutcome { Created, SlugInvalid, AlreadyExists, Failed }
 /// Crea la base de datos de un cliente, le aplica el esquema de Platform y lo deja activo.
 /// Si algo falla después de crear la base, la elimina y marca el tenant como 'failed'.
 /// </summary>
-internal sealed class TenantProvisioner(TenantDirectory directory, ILogger<TenantProvisioner> log)
+internal sealed class TenantProvisioner(TenantDirectory directory, PasswordService passwords, ILogger<TenantProvisioner> log)
 {
     private static readonly MigrationRunner TenantMigrations =
         new("platform", typeof(TenantProvisioner).Assembly, "NovaERP.Modules.Platform.Migrations.Tenant");
 
-    public async Task<(ProvisionOutcome Outcome, TenantInfo? Tenant)> ProvisionAsync(string rawSlug, string name, CancellationToken ct = default)
+    public async Task<(ProvisionOutcome Outcome, TenantInfo? Tenant)> ProvisionAsync(
+        string rawSlug, string name, string adminUsername, string adminPassword, CancellationToken ct = default)
     {
-        if (!TenantSlug.TryCreate(rawSlug, out var slug) || string.IsNullOrWhiteSpace(name) || name.Length > 200)
+        if (!TenantSlug.TryCreate(rawSlug, out var slug) || string.IsNullOrWhiteSpace(name) || name.Length > 200
+            || string.IsNullOrWhiteSpace(adminUsername) || adminUsername.Trim().Length is < 3 or > 50
+            || PasswordService.Validate(adminPassword, adminUsername) is not null)
             return (ProvisionOutcome.SlugInvalid, null);
 
         var id = Guid.NewGuid();
@@ -30,7 +34,9 @@ internal sealed class TenantProvisioner(TenantDirectory directory, ILogger<Tenan
             await CreateDatabaseAsync(slug, ct);
             created = true;
             var info = (await directory.FindAsync(slug.Value, ct))!;
-            await TenantMigrations.ApplyAsync(directory.TenantConnectionString(info), ct);
+            var tenantConn = directory.TenantConnectionString(info);
+            await TenantMigrations.ApplyAsync(tenantConn, ct);
+            await SeedAsync(tenantConn, adminUsername.Trim(), adminPassword, ct);
             await directory.SetStatusAsync(id, TenantStatus.Active, ct);
             return (ProvisionOutcome.Created, info with { Status = TenantStatus.Active });
         }
@@ -41,6 +47,20 @@ internal sealed class TenantProvisioner(TenantDirectory directory, ILogger<Tenan
             await directory.SetStatusAsync(id, TenantStatus.Failed, CancellationToken.None);
             return (ProvisionOutcome.Failed, null);
         }
+    }
+
+    /// <summary>Rol de sistema 'admin' (todos los permisos) y el primer usuario administrador.</summary>
+    private async Task SeedAsync(string tenantConn, string adminUser, string adminPassword, CancellationToken ct)
+    {
+        await using var conn = new NpgsqlConnection(tenantConn);
+        await conn.OpenAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        var roleId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        await IdentityStore.InsertRoleAsync(conn, tx, roleId, "admin", "Administrador", system: true, admin: true, [], ct);
+        await IdentityStore.InsertUserAsync(conn, tx, userId, adminUser, "Administrador", null, passwords.Hash(adminPassword), ct);
+        await IdentityStore.SetUserRolesAsync(conn, tx, userId, ["admin"], ct);
+        await tx.CommitAsync(ct);
     }
 
     // El nombre de la base viene de TenantSlug (solo [a-z0-9_]), por lo que es seguro entre comillas.

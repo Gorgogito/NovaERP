@@ -33,6 +33,15 @@ Con base de datos, defina la cadena de conexión **fuera del repositorio**:
 dotnet user-secrets init --project src/Host/NovaERP.Api
 dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Database=novaerp;Username=...;Password=..." --project src/Host/NovaERP.Api
 ```
+Claves necesarias (también por user-secrets): `Jwt:SigningKey` (≥ 32 caracteres; sin ella el login queda deshabilitado) y `Provisioning:AdminKey` (sin ella no se pueden crear clientes).
+
+**Crear un cliente** (una base PostgreSQL propia, con su administrador inicial):
+```bash
+curl -X POST http://localhost:5271/api/admin/tenants -H "X-Admin-Key: $PROVISIONING_ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"slug":"acme","name":"ACME S.A.C.","adminUsername":"jefe","adminPassword":"<12+ caracteres>"}'
+```
+Luego `POST /api/auth/login` con `{tenant, username, password}`.
+
 `GET /health/live` indica que el proceso responde; `GET /health/ready` además comprueba PostgreSQL.
 
 ### Docker (sin verificar todavía)

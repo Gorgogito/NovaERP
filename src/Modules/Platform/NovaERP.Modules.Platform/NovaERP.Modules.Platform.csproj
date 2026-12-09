@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\NovaERP.BuildingBlocks\NovaERP.BuildingBlocks.csproj" />
     <ProjectReference Include="..\NovaERP.Modules.Platform.Contracts\NovaERP.Modules.Platform.Contracts.csproj" />
   </ItemGroup>

@@ -19,6 +19,8 @@ foreach (var m in modules) await m.OnStartupAsync(app.Services);
 
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
 
 // Vivo: el proceso responde. Listo: sus dependencias (PostgreSQL) responden.
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));

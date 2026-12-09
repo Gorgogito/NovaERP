@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using NovaERP.Modules.Platform.Identity;
 using NovaERP.Modules.Platform.Tenancy;
 
 namespace NovaERP.Platform.IntegrationTests;
@@ -11,6 +12,7 @@ public class TenantProvisioningTests : IAsyncLifetime
     private string _adminConn = null!;
     private string _controlConn = null!;
     private readonly List<string> _tenantDbs = [];
+    private const string Pw = "Clave-de-prueba-123";
 
     public async Task InitializeAsync()
     {
@@ -40,14 +42,14 @@ public class TenantProvisioningTests : IAsyncLifetime
     {
         var dir = new TenantDirectory(_controlConn);
         await dir.MigrateAsync();
-        return (dir, new TenantProvisioner(dir, NullLogger<TenantProvisioner>.Instance));
+        return (dir, new TenantProvisioner(dir, new PasswordService(), NullLogger<TenantProvisioner>.Instance));
     }
 
     [RequiresPostgresFact]
     public async Task Aprovisiona_una_base_independiente_con_el_esquema_de_Platform()
     {
         var (dir, prov) = await NewAsync();
-        var (outcome, tenant) = await prov.ProvisionAsync("acme", "ACME S.A.C.");
+        var (outcome, tenant) = await prov.ProvisionAsync("acme", "ACME S.A.C.", "admin", Pw);
         Assert.Equal(ProvisionOutcome.Created, outcome);
         _tenantDbs.Add(tenant!.DatabaseName);
 
@@ -66,11 +68,34 @@ public class TenantProvisioningTests : IAsyncLifetime
     }
 
     [RequiresPostgresFact]
+    public async Task Crea_el_rol_admin_y_el_primer_usuario()
+    {
+        var (dir, prov) = await NewAsync();
+        var tenant = (await prov.ProvisionAsync("gamma", "Gamma", "jefe", Pw)).Tenant!;
+        _tenantDbs.Add(tenant.DatabaseName);
+        await using var conn = new NpgsqlConnection(dir.TenantConnectionString(tenant));
+        await conn.OpenAsync();
+        var user = await IdentityStore.FindUserByNameAsync(conn, "JEFE", default); // sin distinguir mayúsculas
+        Assert.NotNull(user);
+        Assert.NotEqual(Pw, user!.PasswordHash);                                   // nunca en claro
+        Assert.True(new PasswordService().Verify(user.PasswordHash, Pw));
+        Assert.Equal(NovaERP.Modules.Platform.Contracts.PlatformPermissions.All.Count, (await IdentityStore.PermissionsOfAsync(conn, user.Id, default)).Count);
+    }
+
+    [RequiresPostgresFact]
+    public async Task Rechaza_administrador_con_contrasena_debil_sin_crear_nada()
+    {
+        var (dir, prov) = await NewAsync();
+        Assert.Equal(ProvisionOutcome.SlugInvalid, (await prov.ProvisionAsync("delta", "D", "admin", "corta")).Outcome);
+        Assert.Empty(await dir.ListAsync());
+    }
+
+    [RequiresPostgresFact]
     public async Task Dos_tenants_quedan_en_bases_distintas()
     {
         var (_, prov) = await NewAsync();
-        var a = (await prov.ProvisionAsync("cliente_a", "A")).Tenant!;
-        var b = (await prov.ProvisionAsync("cliente_b", "B")).Tenant!;
+        var a = (await prov.ProvisionAsync("cliente_a", "A", "admin", Pw)).Tenant!;
+        var b = (await prov.ProvisionAsync("cliente_b", "B", "admin", Pw)).Tenant!;
         _tenantDbs.AddRange([a.DatabaseName, b.DatabaseName]);
         Assert.NotEqual(a.DatabaseName, b.DatabaseName);
     }
@@ -79,9 +104,9 @@ public class TenantProvisioningTests : IAsyncLifetime
     public async Task Rechaza_slug_duplicado()
     {
         var (_, prov) = await NewAsync();
-        var first = await prov.ProvisionAsync("dup", "Uno");
+        var first = await prov.ProvisionAsync("dup", "Uno", "admin", Pw);
         _tenantDbs.Add(first.Tenant!.DatabaseName);
-        var (outcome, _) = await prov.ProvisionAsync("dup", "Dos");
+        var (outcome, _) = await prov.ProvisionAsync("dup", "Dos", "admin", Pw);
         Assert.Equal(ProvisionOutcome.AlreadyExists, outcome);
     }
 
@@ -90,7 +115,7 @@ public class TenantProvisioningTests : IAsyncLifetime
     {
         var (dir, prov) = await NewAsync();
         foreach (var bad in new[] { "", "ab", "1abc", "Acme", "a-b-c", "a b c", "acme\"; drop database x; --", "postgres", "control", new string('a', 31) })
-            Assert.Equal(ProvisionOutcome.SlugInvalid, (await prov.ProvisionAsync(bad, "X")).Outcome);
+            Assert.Equal(ProvisionOutcome.SlugInvalid, (await prov.ProvisionAsync(bad, "X", "admin", Pw)).Outcome);
         Assert.Empty(await dir.ListAsync());
     }
 

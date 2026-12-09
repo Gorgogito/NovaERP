@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Platform.Contracts;
+using NovaERP.Modules.Platform.Identity;
 using NovaERP.Modules.Platform.Tenancy;
 
 namespace NovaERP.Modules.Platform;
@@ -19,10 +21,22 @@ public sealed class PlatformModule : IModule
 
     public void Register(IServiceCollection services, IConfiguration configuration)
     {
+        // Autenticación: siempre registrada; si no hay clave JWT válida, ningún token puede validarse ni emitirse.
+        var jwt = JwtOptions.From(configuration);
+        services.AddSingleton(jwt);
+        services.AddSingleton<TokenService>();
+        services.AddSingleton<PasswordService>();
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(o => { o.TokenValidationParameters = jwt.Validation(); o.MapInboundClaims = false; });
+        services.AddAuthorizationBuilder()
+            .AddPolicies(PlatformPermissions.All);
+
         var control = configuration.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(control)) return; // sin base de datos: solo endpoints básicos
         services.AddSingleton(new TenantDirectory(control));
+        services.AddSingleton<TenantConnections>();
         services.AddSingleton<TenantProvisioner>();
+        services.AddSingleton<AuthService>();
     }
 
     public async Task OnStartupAsync(IServiceProvider services, CancellationToken ct = default)
@@ -33,6 +47,8 @@ public sealed class PlatformModule : IModule
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
+        IdentityEndpoints.Map(endpoints);
+
         endpoints.MapGet("/api/platform/info", () => new PlatformInfo(Name, "0.1.0")).WithName("PlatformInfo");
 
         // Administración de clientes: protegida por una clave de operador (Provisioning:AdminKey).
@@ -44,7 +60,7 @@ public sealed class PlatformModule : IModule
 
         admin.MapPost("/", async (CreateTenantRequest req, TenantProvisioner prov, CancellationToken ct) =>
         {
-            var (outcome, tenant) = await prov.ProvisionAsync(req.Slug, req.Name, ct);
+            var (outcome, tenant) = await prov.ProvisionAsync(req.Slug, req.Name, req.AdminUsername, req.AdminPassword, ct);
             return outcome switch
             {
                 ProvisionOutcome.Created => Results.Created($"/api/admin/tenants/{tenant!.Slug}",

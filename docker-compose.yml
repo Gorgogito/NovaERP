@@ -21,6 +21,8 @@ services:
       context: .
       dockerfile: infra/Dockerfile.api
     environment:
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Defina JWT_SIGNING_KEY en .env}
+      Provisioning__AdminKey: ${PROVISIONING_ADMIN_KEY:?Defina PROVISIONING_ADMIN_KEY en .env}
       ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB:-novaerp};Username=${POSTGRES_USER:-novaerp};Password=${POSTGRES_PASSWORD}"
     depends_on:
       db:

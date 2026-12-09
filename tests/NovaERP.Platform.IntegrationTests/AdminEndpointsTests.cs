@@ -68,11 +68,11 @@ public class AdminEndpointsTests : IAsyncLifetime
         var c = f.CreateClient();
         c.DefaultRequestHeaders.Add("X-Admin-Key", TestKey);
 
-        var created = await c.PostAsJsonAsync("/api/admin/tenants", new CreateTenantRequest("beta", "Beta SAC"));
+        var created = await c.PostAsJsonAsync("/api/admin/tenants", new CreateTenantRequest("beta", "Beta SAC", "admin", "Clave-de-prueba-123"));
         _dbs.Add("novaerp_t_beta");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/admin/tenants", new CreateTenantRequest("beta", "Otra"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/admin/tenants", new CreateTenantRequest("Bad-Slug", "X"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/admin/tenants", new CreateTenantRequest("beta", "Otra", "admin", "Clave-de-prueba-123"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/admin/tenants", new CreateTenantRequest("Bad-Slug", "X", "admin", "Clave-de-prueba-123"))).StatusCode);
 
         var list = await c.GetFromJsonAsync<TenantSummary[]>("/api/admin/tenants");
         var t = Assert.Single(list!);
