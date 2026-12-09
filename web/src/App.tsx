@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SessionProvider, useSession } from './session'
-import { Permissions, AccPerms, MdPerms, CrmPerms, InvPerms } from './api/types'
+import { Permissions, AccPerms, MdPerms, CrmPerms, InvPerms, SalesPerms, ApprPerms } from './api/types'
 import Login from './pages/Login'
 import Users from './pages/Users'
 import Roles from './pages/Roles'
@@ -19,8 +19,10 @@ import Crm from './pages/Crm'
 import Warehouses from './pages/Warehouses'
 import Stock from './pages/Stock'
 import Movements from './pages/Movements'
+import Sales from './pages/Sales'
+import Approvals from './pages/Approvals'
 
-type Page = 'users' | 'roles' | 'audit' | 'currencies' | 'series' | 'parameters' | 'udf' | 'accounts' | 'entries' | 'periods' | 'reports' | 'partners' | 'items' | 'crm' | 'warehouses' | 'stock' | 'movements'
+type Page = 'users' | 'roles' | 'audit' | 'currencies' | 'series' | 'parameters' | 'udf' | 'accounts' | 'entries' | 'periods' | 'reports' | 'partners' | 'items' | 'crm' | 'warehouses' | 'stock' | 'movements' | 'sales' | 'approvals'
 
 function Shell() {
   const { me, ready, signOut, can } = useSession()
@@ -31,10 +33,11 @@ function Shell() {
     ['currencies', 'Monedas', Permissions.SettingsRead], ['series', 'Series', Permissions.SettingsRead], ['parameters', 'Parámetros', Permissions.SettingsRead], ['udf', 'Campos', Permissions.SettingsRead],
     ['accounts', 'Plan de cuentas', AccPerms.AccountsRead], ['entries', 'Asientos', AccPerms.EntriesRead], ['periods', 'Periodos', AccPerms.EntriesRead], ['reports', 'Reportes', AccPerms.ReportsRead],
     ['partners', 'Socios', MdPerms.PartnersRead], ['items', 'Artículos', MdPerms.ItemsRead], ['crm', 'CRM', CrmPerms.Read],
-    ['warehouses', 'Almacenes', InvPerms.Read], ['stock', 'Existencias', InvPerms.Read], ['movements', 'Movimientos', InvPerms.Read]]
+    ['warehouses', 'Almacenes', InvPerms.Read], ['stock', 'Existencias', InvPerms.Read], ['movements', 'Movimientos', InvPerms.Read],
+    ['sales', 'Ventas', SalesPerms.Read], ['approvals', 'Aprobaciones', ApprPerms.Read]]
   const allowed = tabs.filter(([, , p]) => can(p))
   const current = allowed.find(([k]) => k === page) ?? allowed[0]
-  const pages: Record<Page, React.ReactNode> = { users: <Users />, roles: <Roles />, audit: <Audit />, currencies: <Currencies />, series: <Series />, parameters: <Parameters />, udf: <Udf />, accounts: <Accounts />, entries: <Entries />, periods: <Periods />, reports: <Reports />, partners: <Partners />, items: <Items />, crm: <Crm />, warehouses: <Warehouses />, stock: <Stock />, movements: <Movements /> }
+  const pages: Record<Page, React.ReactNode> = { users: <Users />, roles: <Roles />, audit: <Audit />, currencies: <Currencies />, series: <Series />, parameters: <Parameters />, udf: <Udf />, accounts: <Accounts />, entries: <Entries />, periods: <Periods />, reports: <Reports />, partners: <Partners />, items: <Items />, crm: <Crm />, warehouses: <Warehouses />, stock: <Stock />, movements: <Movements />, sales: <Sales />, approvals: <Approvals /> }
   return (
     <div style={{ fontFamily: 'system-ui, sans-serif', margin: '1.5rem auto', maxWidth: 960 }}>
       <header style={{ display: 'flex', gap: 12, alignItems: 'center' }}>

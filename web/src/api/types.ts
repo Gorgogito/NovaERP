@@ -52,3 +52,17 @@ export interface MovementLineDto { lineNo: number; itemCode: string; itemName: s
 export interface MovementDto extends MovementSummary { sourceType: string; reversesId: string | null; lines: MovementLineDto[] }
 export interface KardexDto { itemCode: string; itemName: string; warehouseCode: string; openingQuantity: number; openingValue: number; rows: { date: string; number: string; kind: string; quantityIn: number; quantityOut: number; unitCost: number; valueDelta: number; balanceQuantity: number; balanceValue: number }[]; closingQuantity: number; closingValue: number }
 export const MOVEMENT_KINDS: [string, string][] = [['receipt', 'Entrada'], ['issue', 'Salida'], ['transfer', 'Traslado'], ['adjustment_in', 'Ajuste (+)'], ['adjustment_out', 'Ajuste (−)'], ['reversal', 'Reversa']]
+
+export const SalesPerms = { Read: 'sales.read', Manage: 'sales.manage', Confirm: 'sales.confirm', Invoice: 'sales.invoice', Setup: 'sales.setup' } as const
+export const ApprPerms = { Read: 'approvals.read', Manage: 'approvals.manage', Decide: 'approvals.decide' } as const
+export interface OrderLineDto { lineNo: number; itemId: string; itemCode: string; description: string; warehouseId: string | null; quantity: number; unitPrice: number; discountPct: number; affectation: string; netAmount: number }
+export interface OrderSummary { id: string; number: string; docType: string; status: string; partnerName: string; issueDate: string; total: number }
+export interface OrderDto extends OrderSummary { partnerId: string; issueDate: string; validUntil: string | null; notes: string | null; taxable: number; exempt: number; unaffected: number; igv: number; approvalRequestId: string | null; invoiceId: string | null; lines: OrderLineDto[] }
+export interface InvoiceSummary { id: string; number: string; partnerName: string; issueDate: string; total: number }
+export interface InvoiceDto extends InvoiceSummary { orderNumber: string; dueDate: string; taxable: number; exempt: number; unaffected: number; igv: number; costOfSales: number; journalNumber: string | null; inventoryNumber: string | null }
+export interface SetupStatus { complete: boolean; items: { key: string; currentValue: string | null; suggestedValue: string; suggestedSource: string }[] }
+export const ORDER_STATUS: Record<string, string> = { draft: 'Borrador', pending_approval: 'Pendiente de aprobación', confirmed: 'Confirmado', invoiced: 'Facturado', converted: 'Convertida', cancelled: 'Cancelado' }
+export interface TemplateStageDto { stageNo: number; approvers: string[]; required: number }
+export interface TemplateDto { id: string; documentType: string; name: string; isActive: boolean; amountMin: number | null; amountMax: number | null; discountMin: number | null; stages: TemplateStageDto[] }
+export interface RequestSummary { id: string; documentType: string; documentId: string; documentNumber: string; status: string; requestedByName: string | null; createdAt: string; facts: Record<string, number> }
+export interface RequestDetail { summary: RequestSummary; stages: { seq: number; templateName: string; approvers: string[]; required: number; approvals: number; status: string; decisions: { username: string; decision: string; comment: string | null }[] }[] }

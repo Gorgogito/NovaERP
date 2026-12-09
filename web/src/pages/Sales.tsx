@@ -1,0 +1,120 @@
+import { useState, type FormEvent } from 'react'
+import { useLoad, Err } from './useLoad'
+import { useSession } from '../session'
+import { fmt } from '../money'
+import { SalesPerms, ORDER_STATUS, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
+
+interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
+const blank = (): Line => ({ itemId: '', warehouseId: '', quantity: '1', unitPrice: '', discountPct: '0' })
+const today = () => new Date().toISOString().slice(0, 10)
+const TYPE: Record<string, string> = { quotation: 'Cotización', order: 'Pedido' }
+
+export default function Sales() {
+  const { can, api } = useSession()
+  const orders = useLoad<OrderSummary>('/api/sales/orders?take=100')
+  const invoices = useLoad<InvoiceSummary>('/api/sales/invoices?take=50')
+  const customers = useLoad<PartnerSummary>('/api/masterdata/partners?role=customer&take=200')
+  const items = useLoad<ItemDto>('/api/masterdata/items?take=200')
+  const whs = useLoad<WarehouseDto>('/api/inventory/warehouses')
+  const [setup, setSetup] = useState<SetupStatus | null>(null)
+  const [detail, setDetail] = useState<OrderDto | null>(null)
+  const [invoice, setInvoice] = useState<InvoiceDto | null>(null)
+  const [open, setOpen] = useState(false)
+  const [docType, setDocType] = useState('order')
+  const [partnerId, setPartnerId] = useState('')
+  const [date, setDate] = useState(today)
+  const [notes, setNotes] = useState('')
+  const [lines, setLines] = useState<Line[]>([blank()])
+  const [series, setSeries] = useState('F001')
+  const [err, setErr] = useState<string | null>(null)
+
+  const wrap = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
+  const refresh = () => Promise.all([orders.load(), invoices.load()])
+  const loadSetup = () => wrap(async () => setSetup(await api.request<SetupStatus>('/api/sales/setup')))
+  const setLine = (i: number, p: Partial<Line>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...p } : l)))
+  const sellable = items.data.filter((x) => x.isActive && x.isSold)
+  const kindOf = (id: string) => items.data.find((x) => x.id === id)?.kind
+
+  const submit = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
+    const body = { docType, partnerId, issueDate: date, validUntil: null, notes: notes.trim() || null, lines: lines.map((l) => ({
+      itemId: l.itemId, warehouseId: kindOf(l.itemId) === 'inventory' ? l.warehouseId : null, quantity: Number(l.quantity),
+      unitPrice: l.unitPrice.trim() === '' ? null : Number(l.unitPrice), discountPct: Number(l.discountPct) })) }
+    await api.request('/api/sales/orders', { method: 'POST', body }); setOpen(false); setLines([blank()]); setNotes(''); await refresh()
+  }) }
+  const show = (id: string) => wrap(async () => { setInvoice(null); setDetail(await api.request<OrderDto>(`/api/sales/orders/${id}`)) })
+  const action = (id: string, what: 'confirm' | 'convert' | 'cancel') => wrap(async () => {
+    const r = await api.request<OrderDto>(`/api/sales/orders/${id}/${what}`, { method: 'POST' })
+    setDetail(what === 'convert' ? null : r); await refresh()
+  })
+  const issue = (id: string) => wrap(async () => {
+    const inv = await api.request<InvoiceDto>(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: { seriesCode: series, issueDate: null, dueDate: null } })
+    setDetail(null); setInvoice(inv); await refresh()
+  })
+  const showInvoice = (id: string) => wrap(async () => { setDetail(null); setInvoice(await api.request<InvoiceDto>(`/api/sales/invoices/${id}`)) })
+  const applyDefaults = () => wrap(async () => setSetup(await api.request<SetupStatus>('/api/sales/setup/apply-defaults', { method: 'POST' })))
+
+  return (
+    <section>
+      <h2>Ventas</h2><Err msg={err ?? orders.err ?? invoices.err} />
+      <div style={{ display: 'flex', gap: 8 }}>
+        {can(SalesPerms.Manage) && !open && <button onClick={() => setOpen(true)}>Nuevo documento</button>}
+        <button onClick={() => void loadSetup()}>Configuración</button>
+      </div>
+      {setup && <div style={{ border: '1px solid #ccc', padding: 12, margin: '8px 0' }}>
+        <strong>{setup.complete ? 'Configuración completa' : 'Falta configurar parámetros de ventas'}</strong>
+        <table><thead><tr><th>Parámetro</th><th>Actual</th><th>Sugerido (sin validar por un contador)</th></tr></thead>
+          <tbody>{setup.items.map((i) => <tr key={i.key}><td>{i.key}</td><td>{i.currentValue ?? '—'}</td><td>{i.suggestedValue}</td></tr>)}</tbody></table>
+        {can(SalesPerms.Setup) && !setup.complete && <button onClick={() => void applyDefaults()}>Aplicar valores sugeridos</button>}
+        <button onClick={() => setSetup(null)}>Cerrar</button>
+      </div>}
+      {open && <form onSubmit={submit} style={{ border: '1px solid #ccc', padding: 12, margin: '8px 0', display: 'grid', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <select value={docType} onChange={(e) => setDocType(e.target.value)}><option value="order">Pedido</option><option value="quotation">Cotización</option></select>
+          <select value={partnerId} onChange={(e) => setPartnerId(e.target.value)} required><option value="">Cliente…</option>{customers.data.filter((p) => p.isActive).map((p) => <option key={p.id} value={p.id}>{p.legalName}</option>)}</select>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+          <input placeholder="Notas" value={notes} onChange={(e) => setNotes(e.target.value)} style={{ flex: 1 }} />
+        </div>
+        <table><thead><tr><th>Artículo</th><th>Almacén</th><th>Cantidad</th><th>Precio (sin IGV)</th><th>Desc. %</th><th /></tr></thead><tbody>
+          {lines.map((l, i) => <tr key={i}>
+            <td><select value={l.itemId} onChange={(e) => { const it = items.data.find((x) => x.id === e.target.value); setLine(i, { itemId: e.target.value, unitPrice: it ? String(it.listPrice) : '' }) }} required><option value="">—</option>{sellable.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</select></td>
+            <td>{kindOf(l.itemId) === 'inventory' ? <select value={l.warehouseId} onChange={(e) => setLine(i, { warehouseId: e.target.value })} required><option value="">—</option>{whs.data.filter((w) => w.isActive).map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}</select> : '—'}</td>
+            <td><input inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} required /></td>
+            <td><input inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} placeholder="lista" /></td>
+            <td><input inputMode="decimal" value={l.discountPct} onChange={(e) => setLine(i, { discountPct: e.target.value })} /></td>
+            <td>{lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter((_, k) => k !== i))}>Quitar</button>}</td></tr>)}
+        </tbody></table>
+        <small>El IGV y los totales los calcula el servidor al guardar.</small>
+        <div style={{ display: 'flex', gap: 8 }}><button type="button" onClick={() => setLines([...lines, blank()])}>Agregar línea</button><button>Guardar borrador</button><button type="button" onClick={() => setOpen(false)}>Cancelar</button></div>
+      </form>}
+      <h3>Cotizaciones y pedidos</h3>
+      <table><thead><tr><th>Número</th><th>Tipo</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Total</th><th /></tr></thead>
+        <tbody>{orders.data.map((o) => <tr key={o.id}><td>{o.number}</td><td>{TYPE[o.docType]}</td><td>{o.partnerName}</td><td>{o.issueDate}</td><td>{ORDER_STATUS[o.status] ?? o.status}</td><td>{fmt(o.total)}</td><td><button onClick={() => void show(o.id)}>Ver</button></td></tr>)}</tbody></table>
+      {detail && <div style={{ border: '1px solid #888', padding: 12, marginTop: 12 }}>
+        <h3>{detail.number} · {ORDER_STATUS[detail.status]}</h3>
+        <p>{detail.partnerName} · {detail.issueDate}{detail.notes ? ` · ${detail.notes}` : ''}</p>
+        <table><thead><tr><th>Artículo</th><th>Cantidad</th><th>Precio</th><th>Desc. %</th><th>Afectación</th><th>Importe</th></tr></thead>
+          <tbody>{detail.lines.map((l) => <tr key={l.lineNo}><td>{l.itemCode} · {l.description}</td><td>{l.quantity}</td><td>{fmt(l.unitPrice)}</td><td>{l.discountPct}</td><td>{l.affectation}</td><td>{fmt(l.netAmount)}</td></tr>)}</tbody></table>
+        <p>Gravado {fmt(detail.taxable)} · Exonerado {fmt(detail.exempt)} · Inafecto {fmt(detail.unaffected)} · IGV {fmt(detail.igv)} · <strong>Total {fmt(detail.total)}</strong></p>
+        {detail.status === 'pending_approval' && <p role="status">Esperando aprobación. Cuando se apruebe, vuelva a pulsar «Confirmar».</p>}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {detail.docType === 'quotation' && detail.status === 'draft' && can(SalesPerms.Manage) && <button onClick={() => void action(detail.id, 'convert')}>Convertir en pedido</button>}
+          {detail.docType === 'order' && ['draft', 'pending_approval'].includes(detail.status) && can(SalesPerms.Confirm) && <button onClick={() => void action(detail.id, 'confirm')}>Confirmar</button>}
+          {detail.status === 'confirmed' && can(SalesPerms.Invoice) && <><input value={series} onChange={(e) => setSeries(e.target.value.toUpperCase())} style={{ width: 70 }} title="Serie de factura" /><button onClick={() => void issue(detail.id)}>Facturar</button></>}
+          {!['invoiced', 'cancelled', 'converted'].includes(detail.status) && can(SalesPerms.Manage) && <button onClick={() => void action(detail.id, 'cancel')}>Cancelar</button>}
+          {detail.invoiceId && <button onClick={() => void showInvoice(detail.invoiceId!)}>Ver factura</button>}
+          <button onClick={() => setDetail(null)}>Cerrar</button></div>
+      </div>}
+      <h3>Facturas</h3>
+      <table><thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th>Total</th><th /></tr></thead>
+        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{fmt(i.total)}</td><td><button onClick={() => void showInvoice(i.id)}>Ver</button></td></tr>)}</tbody></table>
+      {invoice && <div style={{ border: '1px solid #888', padding: 12, marginTop: 12 }}>
+        <h3>Factura {invoice.number}</h3>
+        <p>{invoice.partnerName} · emitida {invoice.issueDate} · vence {invoice.dueDate} · pedido {invoice.orderNumber}</p>
+        <p>Gravado {fmt(invoice.taxable)} · Exonerado {fmt(invoice.exempt)} · Inafecto {fmt(invoice.unaffected)} · IGV {fmt(invoice.igv)} · <strong>Total {fmt(invoice.total)}</strong></p>
+        <p>Costo de ventas {fmt(invoice.costOfSales)} · Asiento {invoice.journalNumber ?? '—'} · Movimiento {invoice.inventoryNumber ?? '—'}</p>
+        <small>Aún no es un comprobante electrónico: falta el envío al OSE.</small><br />
+        <button onClick={() => setInvoice(null)}>Cerrar</button>
+      </div>}
+    </section>
+  )
+}
