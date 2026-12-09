@@ -37,6 +37,8 @@ public sealed class PlatformModule : IModule
         services.AddSingleton<PermissionCatalog>();
         services.AddSingleton<ITenantDatabase, TenantDatabase>();
         services.AddSingleton<IAuditWriter, AuditWriter>();
+        services.AddSingleton<IUserDirectory, UserDirectory>();
+        services.AddSingleton<IParameters, ParametersReader>();
 
         var control = configuration.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(control)) return; // sin base de datos: solo endpoints básicos
