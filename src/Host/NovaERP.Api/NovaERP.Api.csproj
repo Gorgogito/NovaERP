@@ -9,5 +9,6 @@
     <ProjectReference Include="..\..\Modules\Accounting\NovaERP.Modules.Accounting\NovaERP.Modules.Accounting.csproj" />
     <ProjectReference Include="..\..\Modules\MasterData\NovaERP.Modules.MasterData\NovaERP.Modules.MasterData.csproj" />
     <ProjectReference Include="..\..\Modules\Crm\NovaERP.Modules.Crm\NovaERP.Modules.Crm.csproj" />
+    <ProjectReference Include="..\..\Modules\Inventory\NovaERP.Modules.Inventory\NovaERP.Modules.Inventory.csproj" />
   </ItemGroup>
 </Project>

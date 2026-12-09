@@ -94,3 +94,11 @@ public interface IPartnerLookup
     /// <summary>Devuelve el nombre del socio activo, o null si no existe o está inactivo.</summary>
     Task<string?> ActiveNameAsync(DbConnection connection, Guid partnerId, CancellationToken ct = default);
 }
+
+public sealed record ItemInfo(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsActive);
+
+/// <summary>Consulta de artículos para otros módulos (inventario, ventas, compras…).</summary>
+public interface IItemLookup
+{
+    Task<IReadOnlyDictionary<Guid, ItemInfo>> FindAsync(DbConnection connection, IEnumerable<Guid> ids, CancellationToken ct = default);
+}

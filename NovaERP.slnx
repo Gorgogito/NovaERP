@@ -15,6 +15,10 @@
     <Project Path="src/Modules/Crm/NovaERP.Modules.Crm.Contracts/NovaERP.Modules.Crm.Contracts.csproj" />
     <Project Path="src/Modules/Crm/NovaERP.Modules.Crm/NovaERP.Modules.Crm.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Inventory/">
+    <Project Path="src/Modules/Inventory/NovaERP.Modules.Inventory.Contracts/NovaERP.Modules.Inventory.Contracts.csproj" />
+    <Project Path="src/Modules/Inventory/NovaERP.Modules.Inventory/NovaERP.Modules.Inventory.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/MasterData/">
     <Project Path="src/Modules/MasterData/NovaERP.Modules.MasterData.Contracts/NovaERP.Modules.MasterData.Contracts.csproj" />
     <Project Path="src/Modules/MasterData/NovaERP.Modules.MasterData/NovaERP.Modules.MasterData.csproj" />

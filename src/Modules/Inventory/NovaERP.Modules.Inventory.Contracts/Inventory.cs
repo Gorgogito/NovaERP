@@ -1,0 +1,49 @@
+using Npgsql;
+
+namespace NovaERP.Modules.Inventory.Contracts;
+
+public static class InventoryPermissions
+{
+    public const string Read = "inventory.read";
+    public const string Manage = "inventory.manage";       // almacenes
+    public const string Post = "inventory.post";           // registrar movimientos
+    public static readonly IReadOnlyList<string> All = [Read, Manage, Post];
+}
+
+public static class MovementKinds
+{
+    public const string Receipt = "receipt", Issue = "issue", Transfer = "transfer", AdjustmentIn = "adjustment_in", AdjustmentOut = "adjustment_out", Reversal = "reversal";
+    /// <summary>Tipos que el usuario puede registrar (la reversa tiene su propia operación).</summary>
+    public static readonly IReadOnlyList<string> Postable = [Receipt, Issue, Transfer, AdjustmentIn, AdjustmentOut];
+}
+
+public sealed record WarehouseDto(Guid Id, string Code, string Name, bool IsActive);
+public sealed record SaveWarehouseRequest(string Code, string Name, bool IsActive);
+
+/// <param name="ToWarehouseId">Solo en transferencias (destino).</param>
+/// <param name="UnitCost">Obligatorio en entradas y ajustes positivos; no se admite en salidas (se valoran al costo promedio).</param>
+public sealed record MovementLineDraft(Guid ItemId, Guid WarehouseId, decimal Quantity, decimal? UnitCost = null, Guid? ToWarehouseId = null);
+public sealed record MovementDraft(string Kind, DateOnly Date, string? Reason, string SourceType, string? SourceRef, IReadOnlyList<MovementLineDraft> Lines);
+public sealed record PostedLine(Guid ItemId, Guid WarehouseId, decimal QuantityDelta, decimal ValueDelta, decimal UnitCost);
+public sealed record PostedMovement(Guid Id, string Number, IReadOnlyList<PostedLine> Lines);
+public sealed record MovementResult(PostedMovement? Movement, string? Error) { public bool Ok => Movement is not null; }
+
+public sealed record CreateMovementRequest(string Kind, DateOnly Date, string? Reason, string? Reference, IReadOnlyList<MovementLineDraft> Lines);
+public sealed record ReverseMovementRequest(DateOnly? Date, string? Reason);
+
+public sealed record MovementLineDto(int LineNo, Guid ItemId, string ItemCode, string ItemName, Guid WarehouseId, string WarehouseCode, decimal QuantityDelta, decimal ValueDelta, decimal UnitCost);
+public sealed record MovementDto(Guid Id, string Number, string Kind, DateOnly Date, string? Reason, string SourceType, string? SourceRef, Guid? ReversesId, bool IsReversed, IReadOnlyList<MovementLineDto> Lines);
+public sealed record MovementSummary(Guid Id, string Number, string Kind, DateOnly Date, string? Reason, bool IsReversed);
+
+public sealed record StockRow(Guid ItemId, string ItemCode, string ItemName, Guid WarehouseId, string WarehouseCode, decimal Quantity, decimal Value, decimal AverageCost);
+public sealed record KardexRow(DateOnly Date, string Number, string Kind, decimal QuantityIn, decimal QuantityOut, decimal UnitCost, decimal ValueDelta, decimal BalanceQuantity, decimal BalanceValue);
+public sealed record KardexDto(Guid ItemId, string ItemCode, string ItemName, Guid WarehouseId, string WarehouseCode, decimal OpeningQuantity, decimal OpeningValue, IReadOnlyList<KardexRow> Rows, decimal ClosingQuantity, decimal ClosingValue);
+
+/// <summary>
+/// Puerto para que ventas, compras, producción… muevan stock. Se invoca con la conexión y transacción del documento de origen:
+/// el movimiento y el documento se confirman o revierten juntos. Devuelve el valor (costo) de cada línea, p. ej. para el costo de ventas.
+/// </summary>
+public interface IInventoryPosting
+{
+    Task<MovementResult> PostAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, MovementDraft draft, Guid? userId, CancellationToken ct = default);
+}
