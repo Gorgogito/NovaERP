@@ -14,5 +14,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/NovaERP.ArchitectureTests/NovaERP.ArchitectureTests.csproj" />
     <Project Path="tests/NovaERP.BuildingBlocks.Tests/NovaERP.BuildingBlocks.Tests.csproj" />
+    <Project Path="tests/NovaERP.Platform.IntegrationTests/NovaERP.Platform.IntegrationTests.csproj" />
   </Folder>
 </Solution>

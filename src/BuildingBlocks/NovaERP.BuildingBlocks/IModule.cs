@@ -13,4 +13,7 @@ public interface IModule
     string Name { get; }
     void Register(IServiceCollection services, IConfiguration configuration);
     void MapEndpoints(IEndpointRouteBuilder endpoints);
+
+    /// <summary>Trabajo de arranque (p. ej. migrar la base de control). Se ejecuta una vez, antes de atender solicitudes.</summary>
+    Task OnStartupAsync(IServiceProvider services, CancellationToken ct = default) => Task.CompletedTask;
 }

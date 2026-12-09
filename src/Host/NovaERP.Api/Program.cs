@@ -15,6 +15,8 @@ foreach (var m in modules) m.Register(builder.Services, builder.Configuration);
 
 var app = builder.Build();
 
+foreach (var m in modules) await m.OnStartupAsync(app.Services);
+
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.UseCors();
 

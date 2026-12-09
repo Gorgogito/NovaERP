@@ -1,22 +1,72 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Platform.Contracts;
+using NovaERP.Modules.Platform.Tenancy;
 
 namespace NovaERP.Modules.Platform;
 
-/// <summary>Módulo Platform (Rebanada 1 lo llenará: tenants, usuarios, roles, series, monedas, auditoría).</summary>
+/// <summary>Módulo Platform: clientes (tenants), identidad, permisos, auditoría, series, monedas, parámetros, campos de usuario.</summary>
 public sealed class PlatformModule : IModule
 {
     public string Name => "Platform";
 
-    public void Register(IServiceCollection services, IConfiguration configuration) { }
+    public void Register(IServiceCollection services, IConfiguration configuration)
+    {
+        var control = configuration.GetConnectionString("Default");
+        if (string.IsNullOrWhiteSpace(control)) return; // sin base de datos: solo endpoints básicos
+        services.AddSingleton(new TenantDirectory(control));
+        services.AddSingleton<TenantProvisioner>();
+    }
+
+    public async Task OnStartupAsync(IServiceProvider services, CancellationToken ct = default)
+    {
+        var dir = services.GetService<TenantDirectory>();
+        if (dir is not null) await dir.MigrateAsync(ct);
+    }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/platform/info", () => new PlatformInfo(Name, "0.1.0"))
-                 .WithName("PlatformInfo");
+        endpoints.MapGet("/api/platform/info", () => new PlatformInfo(Name, "0.1.0")).WithName("PlatformInfo");
+
+        // Administración de clientes: protegida por una clave de operador (Provisioning:AdminKey).
+        // Si la clave no está configurada, estos endpoints quedan deshabilitados (seguro por defecto).
+        var admin = endpoints.MapGroup("/api/admin/tenants").AddEndpointFilter(AdminKeyFilter);
+
+        admin.MapGet("/", async (TenantDirectory dir, CancellationToken ct) =>
+            Results.Ok((await dir.ListAsync(ct)).Select(t => new TenantSummary(t.Slug, t.Name, t.Status.ToString().ToLowerInvariant(), t.CreatedAt))));
+
+        admin.MapPost("/", async (CreateTenantRequest req, TenantProvisioner prov, CancellationToken ct) =>
+        {
+            var (outcome, tenant) = await prov.ProvisionAsync(req.Slug, req.Name, ct);
+            return outcome switch
+            {
+                ProvisionOutcome.Created => Results.Created($"/api/admin/tenants/{tenant!.Slug}",
+                    new TenantSummary(tenant.Slug, tenant.Name, "active", tenant.CreatedAt)),
+                ProvisionOutcome.SlugInvalid => Results.Problem("Datos del cliente inválidos.", statusCode: 400),
+                ProvisionOutcome.AlreadyExists => Results.Problem("Ya existe un cliente con ese identificador.", statusCode: 409),
+                _ => Results.Problem("No se pudo aprovisionar el cliente.", statusCode: 500),
+            };
+        });
+    }
+
+    private static async ValueTask<object?> AdminKeyFilter(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+    {
+        var expected = ctx.HttpContext.RequestServices.GetRequiredService<IConfiguration>()["Provisioning:AdminKey"];
+        if (string.IsNullOrEmpty(expected))
+            return Results.Problem("La administración de clientes está deshabilitada.", statusCode: 503);
+
+        var provided = ctx.HttpContext.Request.Headers["X-Admin-Key"].ToString();
+        // Comparación de tiempo constante (hash para igualar longitudes).
+        var a = SHA256.HashData(Encoding.UTF8.GetBytes(provided));
+        var b = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
+        if (!CryptographicOperations.FixedTimeEquals(a, b)) return Results.Unauthorized();
+        return await next(ctx);
     }
 }
