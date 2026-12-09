@@ -11,3 +11,6 @@ export const Permissions = {
   RolesRead: 'platform.roles.read', RolesManage: 'platform.roles.manage',
   AuditRead: 'platform.audit.read', SettingsRead: 'platform.settings.read', SettingsManage: 'platform.settings.manage',
 } as const
+export interface NumberSeriesDto { id: string; documentType: string; code: string; nextNumber: number; padding: number; isActive: boolean }
+export interface ParameterDto { key: string; validFrom: string; value: string; source: string }
+export interface UdfDefinitionDto { id: string; entity: string; key: string; label: string; dataType: string; required: boolean; options: string[] | null; isSearchable: boolean; isActive: boolean; sortOrder: number }
