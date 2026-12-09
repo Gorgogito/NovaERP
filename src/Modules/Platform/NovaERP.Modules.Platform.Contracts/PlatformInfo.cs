@@ -37,3 +37,10 @@ public sealed record UpdateNumberSeriesRequest(long NextNumber, bool IsActive);
 // ---- Parámetros con vigencia ----
 public sealed record ParameterDto(string Key, DateOnly ValidFrom, string Value, string Source);
 public sealed record SaveParameterRequest(string Key, DateOnly ValidFrom, string Value, string Source);
+
+// ---- Campos definidos por el usuario ----
+public sealed record UdfDefinitionDto(Guid Id, string Entity, string Key, string Label, string DataType, bool Required,
+                                      IReadOnlyList<string>? Options, bool IsSearchable, bool IsActive, int SortOrder);
+public sealed record CreateUdfRequest(string Entity, string Key, string Label, string DataType, bool Required,
+                                      IReadOnlyList<string>? Options, bool IsSearchable, int SortOrder);
+public sealed record UpdateUdfRequest(string Label, bool Required, IReadOnlyList<string>? Options, bool IsSearchable, bool IsActive, int SortOrder);

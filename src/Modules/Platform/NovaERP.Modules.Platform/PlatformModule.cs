@@ -11,6 +11,7 @@ using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Platform.Contracts;
 using NovaERP.Modules.Platform.Identity;
 using NovaERP.Modules.Platform.Settings;
+using NovaERP.Modules.Platform.Udf;
 using NovaERP.Modules.Platform.Tenancy;
 
 namespace NovaERP.Modules.Platform;
@@ -39,6 +40,7 @@ public sealed class PlatformModule : IModule
         services.AddSingleton<TenantProvisioner>();
         services.AddSingleton<AuthService>();
         services.AddSingleton<INumberSeries, NumberSeriesService>();
+        services.AddSingleton<IUdfValidator, UdfValidator>();
     }
 
     public async Task OnStartupAsync(IServiceProvider services, CancellationToken ct = default)
@@ -51,6 +53,7 @@ public sealed class PlatformModule : IModule
     {
         IdentityEndpoints.Map(endpoints);
         SettingsEndpoints.Map(endpoints);
+        UdfEndpoints.Map(endpoints);
 
         endpoints.MapGet("/api/platform/info", () => new PlatformInfo(Name, "0.1.0")).WithName("PlatformInfo");
 
