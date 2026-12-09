@@ -199,4 +199,71 @@ public class IdentityApiTests : IAsyncLifetime
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tampered);
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/me")).StatusCode);
     }
+
+    // ---------- Auditoría ----------
+
+    private async Task<AuditEntryDto[]> Audit(HttpClient c, string query = "")
+        => (await c.GetFromJsonAsync<AuditEntryDto[]>("/api/audit" + query))!;
+
+    [RequiresPostgresFact]
+    public async Task Auditoria_registra_login_fallido_y_exitoso_sin_secretos()
+    {
+        await _http.PostAsJsonAsync("/api/auth/login", new LoginRequest("dos", "admin", "clave-equivocada-1"));
+        var admin = As(await Login("dos", "admin", AdminPw));
+        var all = await Audit(admin);
+        Assert.Contains(all, e => e.Action == "auth.login_failed" && e.DetailJson!.Contains("bad_password"));
+        Assert.Contains(all, e => e.Action == "auth.login" && e.Username == "admin");
+        // Nunca aparecen contraseñas ni tokens en el registro
+        Assert.DoesNotContain(all, e => (e.DetailJson ?? "").Contains(AdminPw) || (e.DetailJson ?? "").Contains("clave-equivocada-1"));
+    }
+
+    [RequiresPostgresFact]
+    public async Task Auditoria_registra_cambios_con_actor_y_sin_contrasenas()
+    {
+        var admin = As(await Login("uno", "admin", AdminPw));
+        var created = await (await admin.PostAsJsonAsync("/api/users", new CreateUserRequest("auditado", "Auditado", null, "Clave-Auditada-12345", null))).Content.ReadFromJsonAsync<UserDto>();
+        await admin.PostAsJsonAsync($"/api/users/{created!.Id}/password", new ResetPasswordRequest("Nueva-Clave-Auditada-9"));
+
+        var entries = await Audit(admin, $"?entity=user&entityId={created.Id}");
+        var creation = Assert.Single(entries, e => e.Action == "user.create");
+        Assert.Equal("admin", creation.Username);
+        Assert.NotNull(creation.UserId);
+        Assert.Contains(entries, e => e.Action == "user.password_reset");
+        Assert.All(entries, e => { Assert.DoesNotContain("Clave-Auditada", e.DetailJson ?? ""); Assert.DoesNotContain("Nueva-Clave", e.DetailJson ?? ""); });
+    }
+
+    [RequiresPostgresFact]
+    public async Task Auditoria_requiere_permiso_y_pagina_por_cursor()
+    {
+        var admin = As(await Login("uno", "admin", AdminPw));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.GetAsync("/api/audit")).StatusCode);
+
+        await admin.PostAsJsonAsync("/api/roles", new SaveRoleRequest("sin_audit", "Sin auditoría", [PlatformPermissions.UsersRead]));
+        await admin.PostAsJsonAsync("/api/users", new CreateUserRequest("curioso", "Curioso", null, "Clave-Curiosa-12345", ["sin_audit"]));
+        var curioso = As(await Login("uno", "curioso", "Clave-Curiosa-12345"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await curioso.GetAsync("/api/audit")).StatusCode);
+
+        var page1 = await Audit(admin, "?take=2");
+        Assert.Equal(2, page1.Length);
+        var page2 = await Audit(admin, $"?take=2&before={page1[^1].Id}");
+        Assert.All(page2, e => Assert.True(e.Id < page1[^1].Id));
+        Assert.True(page1[0].Id > page1[1].Id);                       // más reciente primero
+    }
+
+    [RequiresPostgresFact]
+    public async Task Auditoria_es_inmutable_incluso_con_SQL_directo()
+    {
+        var admin = As(await Login("dos", "admin", AdminPw));
+        Assert.NotEmpty(await Audit(admin));
+
+        var tenantConn = new NpgsqlConnectionStringBuilder(_adminConn) { Database = "novaerp_t_dos" }.ConnectionString;
+        await using var conn = new NpgsqlConnection(tenantConn);
+        await conn.OpenAsync();
+        foreach (var sql in new[] { "update platform.audit_log set action = 'x'", "delete from platform.audit_log", "truncate platform.audit_log" })
+        {
+            await using var cmd = new NpgsqlCommand(sql, conn);
+            var ex = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync());
+            Assert.Contains("solo añadir", ex.MessageText);
+        }
+    }
 }

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Npgsql;
+using NovaERP.Modules.Platform.Audit;
 using NovaERP.Modules.Platform.Contracts;
 using NovaERP.Modules.Platform.Tenancy;
 
@@ -15,15 +16,15 @@ internal static class IdentityEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         // ---- autenticación (anónima) ----
-        app.MapPost("/api/auth/login", async (LoginRequest req, AuthService auth, CancellationToken ct) =>
-            ToResult(await auth.LoginAsync(req.Tenant, req.Username, req.Password, ct)));
+        app.MapPost("/api/auth/login", async (LoginRequest req, HttpContext ctx, AuthService auth, CancellationToken ct) =>
+            ToResult(await auth.LoginAsync(req.Tenant, req.Username, req.Password, ctx.Connection.RemoteIpAddress?.ToString(), ct)));
 
         app.MapPost("/api/auth/refresh", async (RefreshRequest req, AuthService auth, CancellationToken ct) =>
             ToResult(await auth.RefreshAsync(req.Tenant, req.RefreshToken, ct)));
 
         app.MapPost("/api/auth/logout", async (HttpContext ctx, AuthService auth, CancellationToken ct) =>
         {
-            await auth.LogoutAsync(TenantOf(ctx.User)!, UserIdOf(ctx.User), ct);
+            await auth.LogoutAsync(TenantOf(ctx.User)!, Actor.From(ctx), ct);
             return Results.NoContent();
         }).RequireAuthorization();
 
@@ -51,6 +52,7 @@ internal static class IdentityEndpoints
                 try { await IdentityStore.InsertUserAsync(c, tx, id, username, req.DisplayName.Trim(), Clean(req.Email), pw.Hash(req.Password), ct); }
                 catch (PostgresException e) when (e.SqlState == PgUniqueViolation) { return Problem(409, "Ya existe un usuario con ese nombre."); }
                 await IdentityStore.SetUserRolesAsync(c, tx, id, req.Roles ?? [], ct);
+                await AuditLog.WriteAsync(c, tx, Actor.From(ctx), "user.create", "user", id.ToString(), new { username, roles = req.Roles ?? [] }, ct);
                 await tx.CommitAsync(ct);
                 return Results.Created($"/api/users/{id}", await IdentityStore.GetUserAsync(c, id, ct));
             })).RequireAuthorization(PlatformPermissions.UsersManage);
@@ -69,6 +71,7 @@ internal static class IdentityEndpoints
                 // Nunca dejar el sistema sin un administrador activo.
                 if (await IdentityStore.ActiveAdminCountAsync(c, tx, ct) == 0)
                     return Problem(409, "Debe quedar al menos un administrador activo.");
+                await AuditLog.WriteAsync(c, tx, Actor.From(ctx), "user.update", "user", id.ToString(), new { req.IsActive, roles = req.Roles }, ct);
                 await tx.CommitAsync(ct);
                 return Results.Ok(await IdentityStore.GetUserAsync(c, id, ct));
             })).RequireAuthorization(PlatformPermissions.UsersManage);
@@ -82,9 +85,16 @@ internal static class IdentityEndpoints
                 await using var tx = await c.BeginTransactionAsync(ct);
                 await IdentityStore.SetPasswordAsync(c, tx, id, pw.Hash(req.NewPassword), ct);
                 await IdentityStore.RevokeAllRefreshAsync(c, tx, id, ct);  // cierra las sesiones abiertas
+                await AuditLog.WriteAsync(c, tx, Actor.From(ctx), "user.password_reset", "user", id.ToString(), null, ct);
                 await tx.CommitAsync(ct);
                 return Results.NoContent();
             })).RequireAuthorization(PlatformPermissions.UsersManage);
+
+        // ---- auditoría (solo lectura) ----
+        app.MapGet("/api/audit", (HttpContext ctx, TenantConnections tc, string? action, string? entity, string? entityId, string? username,
+                                   DateTimeOffset? from, DateTimeOffset? to, long? before, int? take) =>
+            Db(ctx, tc, async c => Results.Ok(await AuditLog.QueryAsync(c, action, entity, entityId, username, from, to, before, take ?? 50, ctx.RequestAborted))))
+            .RequireAuthorization(PlatformPermissions.AuditRead);
 
         // ---- roles y permisos ----
         var roles = app.MapGroup("/api/roles");
@@ -101,6 +111,7 @@ internal static class IdentityEndpoints
                 var id = Guid.NewGuid();
                 try { await IdentityStore.InsertRoleAsync(c, tx, id, req.Code.Trim(), req.Name.Trim(), false, false, req.Permissions, ct); }
                 catch (PostgresException e) when (e.SqlState == PgUniqueViolation) { return Problem(409, "Ya existe un rol con ese código."); }
+                await AuditLog.WriteAsync(c, tx, Actor.From(ctx), "role.create", "role", id.ToString(), new { code = req.Code.Trim(), permissions = req.Permissions }, ct);
                 await tx.CommitAsync(ct);
                 return Results.Created($"/api/roles/{id}", (await IdentityStore.ListRolesAsync(c, ct)).First(r => r.Id == id));
             })).RequireAuthorization(PlatformPermissions.RolesManage);
@@ -116,6 +127,7 @@ internal static class IdentityEndpoints
                 try { await IdentityStore.UpdateRoleAsync(c, tx, id, req.Code.Trim(), req.Name.Trim(), ct); }
                 catch (PostgresException e) when (e.SqlState == PgUniqueViolation) { return Problem(409, "Ya existe un rol con ese código."); }
                 await IdentityStore.ReplacePermissionsAsync(c, tx, id, req.Permissions, ct);
+                await AuditLog.WriteAsync(c, tx, Actor.From(ctx), "role.update", "role", id.ToString(), new { code = req.Code.Trim(), permissions = req.Permissions }, ct);
                 await tx.CommitAsync(ct);
                 return Results.Ok((await IdentityStore.ListRolesAsync(c, ct)).First(r => r.Id == id));
             })).RequireAuthorization(PlatformPermissions.RolesManage);
@@ -128,6 +140,7 @@ internal static class IdentityEndpoints
                 if (!found) return Results.NotFound();
                 if (isSystem) return Problem(409, "Los roles del sistema no se pueden eliminar.");
                 await IdentityStore.DeleteRoleAsync(c, tx, id, ct);
+                await AuditLog.WriteAsync(c, tx, Actor.From(ctx), "role.delete", "role", id.ToString(), null, ct);
                 await tx.CommitAsync(ct);
                 return Results.NoContent();
             })).RequireAuthorization(PlatformPermissions.RolesManage);

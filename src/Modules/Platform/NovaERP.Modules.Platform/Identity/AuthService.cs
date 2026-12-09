@@ -1,3 +1,4 @@
+using NovaERP.Modules.Platform.Audit;
 using NovaERP.Modules.Platform.Contracts;
 using NovaERP.Modules.Platform.Tenancy;
 
@@ -16,7 +17,7 @@ internal sealed class AuthService(TenantConnections tenants, PasswordService pas
     /// Inicio de sesión. Toda causa de rechazo (cliente inexistente/inactivo, usuario inexistente,
     /// inactivo, bloqueado o contraseña errónea) produce el mismo resultado, para no revelar qué existe.
     /// </summary>
-    public async Task<AuthResult> LoginAsync(string? tenantSlug, string? username, string? password, CancellationToken ct)
+    public async Task<AuthResult> LoginAsync(string? tenantSlug, string? username, string? password, string? ip, CancellationToken ct)
     {
         if (!tokens.Enabled) return new(AuthStatus.Disabled);
         var tenant = await tenants.ResolveActiveAsync(tenantSlug, ct);
@@ -30,15 +31,26 @@ internal sealed class AuthService(TenantConnections tenants, PasswordService pas
         var user = await IdentityStore.FindUserByNameAsync(conn, username.Trim(), ct);
         var ok = passwords.Verify(user?.PasswordHash ?? passwords.DummyHash, password);
 
-        if (user is null || !user.IsActive) return new(AuthStatus.Invalid);
-        if (user.LockedUntil is { } until && until > DateTimeOffset.UtcNow) return new(AuthStatus.Invalid);
+        var attempted = new Actor(user?.Id, AuditLog.Trunc(username.Trim(), 100), ip);
+        if (user is null || !user.IsActive)
+        {
+            await AuditLog.WriteAsync(conn, null, attempted, "auth.login_failed", detail: new { reason = user is null ? "unknown_user" : "inactive" }, ct: ct);
+            return new(AuthStatus.Invalid);
+        }
+        if (user.LockedUntil is { } until && until > DateTimeOffset.UtcNow)
+        {
+            await AuditLog.WriteAsync(conn, null, attempted, "auth.login_failed", "user", user.Id.ToString(), new { reason = "locked" }, ct);
+            return new(AuthStatus.Invalid);
+        }
         if (!ok)
         {
             await IdentityStore.RegisterFailureAsync(conn, user.Id, MaxFailedAttempts, LockFor, ct);
+            await AuditLog.WriteAsync(conn, null, attempted, "auth.login_failed", "user", user.Id.ToString(), new { reason = "bad_password" }, ct);
             return new(AuthStatus.Invalid);
         }
 
         await IdentityStore.ResetFailuresAsync(conn, user.Id, ct);
+        await AuditLog.WriteAsync(conn, null, new Actor(user.Id, user.Username, ip), "auth.login", "user", user.Id.ToString(), null, ct);
         return new(AuthStatus.Ok, await IssueAsync(conn, null, tenant.Slug, user, ct));
     }
 
@@ -73,12 +85,13 @@ internal sealed class AuthService(TenantConnections tenants, PasswordService pas
         return new(AuthStatus.Ok, result);
     }
 
-    public async Task LogoutAsync(string tenantSlug, Guid userId, CancellationToken ct)
+    public async Task LogoutAsync(string tenantSlug, Actor actor, CancellationToken ct)
     {
         var tenant = await tenants.ResolveActiveAsync(tenantSlug, ct);
-        if (tenant is null) return;
+        if (tenant is null || actor.UserId is not { } userId) return;
         await using var conn = await tenants.OpenAsync(tenant, ct);
         await IdentityStore.RevokeAllRefreshAsync(conn, null, userId, ct);
+        await AuditLog.WriteAsync(conn, null, actor, "auth.logout", "user", userId.ToString(), null, ct);
     }
 
     private async Task<TokenResponse> IssueAsync(Npgsql.NpgsqlConnection conn, Npgsql.NpgsqlTransaction? tx, string tenant, UserRow user, CancellationToken ct, Guid? replaces = null)

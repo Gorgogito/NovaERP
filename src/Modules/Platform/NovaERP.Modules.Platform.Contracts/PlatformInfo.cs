@@ -19,3 +19,6 @@ public sealed record ResetPasswordRequest(string NewPassword);
 
 public sealed record RoleDto(Guid Id, string Code, string Name, bool IsSystem, IReadOnlyList<string> Permissions);
 public sealed record SaveRoleRequest(string Code, string Name, IReadOnlyList<string> Permissions);
+
+public sealed record AuditEntryDto(long Id, DateTimeOffset At, Guid? UserId, string? Username, string Action,
+                                   string? Entity, string? EntityId, string? DetailJson, string? Ip);
