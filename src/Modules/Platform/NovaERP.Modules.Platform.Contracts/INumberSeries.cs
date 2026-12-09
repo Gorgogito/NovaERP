@@ -11,5 +11,8 @@ public sealed record IssuedNumber(string SeriesCode, long Number, string Formatt
 /// </summary>
 public interface INumberSeries
 {
+    /// <summary>Crea la serie si no existe (idempotente). Para series internas que el sistema necesita sin configuración previa.</summary>
+    Task EnsureAsync(DbConnection connection, DbTransaction transaction, string documentType, string seriesCode, CancellationToken ct = default);
+
     Task<IssuedNumber> NextAsync(DbConnection connection, DbTransaction transaction, string documentType, string seriesCode, CancellationToken ct = default);
 }

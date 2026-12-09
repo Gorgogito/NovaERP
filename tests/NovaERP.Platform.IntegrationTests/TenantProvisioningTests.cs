@@ -42,7 +42,7 @@ public class TenantProvisioningTests : IAsyncLifetime
     {
         var dir = new TenantDirectory(_controlConn);
         await dir.MigrateAsync();
-        return (dir, new TenantProvisioner(dir, new PasswordService(), NullLogger<TenantProvisioner>.Instance));
+        return (dir, new TenantProvisioner(dir, new PasswordService(), [new NovaERP.BuildingBlocks.TenantMigrationSet("platform", typeof(NovaERP.Modules.Platform.PlatformModule).Assembly, "NovaERP.Modules.Platform.Migrations.Tenant")], NullLogger<TenantProvisioner>.Instance));
     }
 
     [RequiresPostgresFact]
@@ -79,7 +79,7 @@ public class TenantProvisioningTests : IAsyncLifetime
         Assert.NotNull(user);
         Assert.NotEqual(Pw, user!.PasswordHash);                                   // nunca en claro
         Assert.True(new PasswordService().Verify(user.PasswordHash, Pw));
-        Assert.Equal(NovaERP.Modules.Platform.Contracts.PlatformPermissions.All.Count, (await IdentityStore.PermissionsOfAsync(conn, user.Id, default)).Count);
+        Assert.Equal(NovaERP.Modules.Platform.Contracts.PlatformPermissions.All.Count, (await IdentityStore.PermissionsOfAsync(conn, user.Id, NovaERP.Modules.Platform.Contracts.PlatformPermissions.All, default)).Count);
     }
 
     [RequiresPostgresFact]

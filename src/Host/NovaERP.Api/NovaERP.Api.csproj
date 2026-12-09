@@ -6,5 +6,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\NovaERP.BuildingBlocks\NovaERP.BuildingBlocks.csproj" />
     <ProjectReference Include="..\..\Modules\Platform\NovaERP.Modules.Platform\NovaERP.Modules.Platform.csproj" />
+    <ProjectReference Include="..\..\Modules\Accounting\NovaERP.Modules.Accounting\NovaERP.Modules.Accounting.csproj" />
   </ItemGroup>
 </Project>

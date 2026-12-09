@@ -38,10 +38,10 @@ internal static class IdentityStore
         return await r.ReadAsync(ct) ? ReadUser(r) : null;
     }
 
-    public static async Task<IReadOnlyList<string>> PermissionsOfAsync(NpgsqlConnection c, Guid userId, CancellationToken ct)
+    public static async Task<IReadOnlyList<string>> PermissionsOfAsync(NpgsqlConnection c, Guid userId, IReadOnlyList<string> catalog, CancellationToken ct)
     {
         await using var admin = Cmd(c, "select exists (select 1 from platform.user_roles ur join platform.roles r on r.id = ur.role_id where ur.user_id = @u and r.is_admin)", null, ("u", userId));
-        if ((bool)(await admin.ExecuteScalarAsync(ct))!) return PlatformPermissions.All;
+        if ((bool)(await admin.ExecuteScalarAsync(ct))!) return catalog;
 
         await using var cmd = Cmd(c, """
             select distinct rp.permission from platform.user_roles ur
@@ -174,7 +174,7 @@ internal static class IdentityStore
     }
 
     // ---- roles ----
-    public static async Task<IReadOnlyList<RoleDto>> ListRolesAsync(NpgsqlConnection c, CancellationToken ct)
+    public static async Task<IReadOnlyList<RoleDto>> ListRolesAsync(NpgsqlConnection c, IReadOnlyList<string> catalog, CancellationToken ct)
     {
         await using var cmd = Cmd(c, """
             select r.id, r.code, r.name, r.is_system, r.is_admin,
@@ -187,7 +187,7 @@ internal static class IdentityStore
         var list = new List<RoleDto>();
         while (await rd.ReadAsync(ct))
         {
-            var perms = rd.GetBoolean(4) ? PlatformPermissions.All : rd.GetFieldValue<string[]>(5);
+            var perms = rd.GetBoolean(4) ? catalog : rd.GetFieldValue<string[]>(5);
             list.Add(new RoleDto(rd.GetGuid(0), rd.GetString(1), rd.GetString(2), rd.GetBoolean(3), perms));
         }
         return list;

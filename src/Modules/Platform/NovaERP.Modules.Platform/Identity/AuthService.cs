@@ -8,7 +8,7 @@ internal enum AuthStatus { Ok, Invalid, Disabled }
 
 internal sealed record AuthResult(AuthStatus Status, TokenResponse? Tokens = null);
 
-internal sealed class AuthService(TenantConnections tenants, PasswordService passwords, TokenService tokens)
+internal sealed class AuthService(TenantConnections tenants, PasswordService passwords, TokenService tokens, PermissionCatalog catalog)
 {
     private const int MaxFailedAttempts = 5;
     private static readonly TimeSpan LockFor = TimeSpan.FromMinutes(15);
@@ -96,7 +96,7 @@ internal sealed class AuthService(TenantConnections tenants, PasswordService pas
 
     private async Task<TokenResponse> IssueAsync(Npgsql.NpgsqlConnection conn, Npgsql.NpgsqlTransaction? tx, string tenant, UserRow user, CancellationToken ct, Guid? replaces = null)
     {
-        var perms = await IdentityStore.PermissionsOfAsync(conn, user.Id, ct);
+        var perms = await IdentityStore.PermissionsOfAsync(conn, user.Id, catalog.All, ct);
         var (access, expires) = tokens.IssueAccessToken(user.Id, tenant, user.Username, user.DisplayName, perms);
         var refresh = TokenService.NewRefreshToken();
         var newId = Guid.NewGuid();

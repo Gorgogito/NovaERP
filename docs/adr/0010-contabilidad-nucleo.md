@@ -1,0 +1,17 @@
+# ADR 0010 · Contabilidad: núcleo de partida doble
+
+- **Estado:** aceptada (sujeta a validación por un contador) · **Fecha:** 2026-12-09
+
+**Decisiones.**
+- Los asientos son **inmutables**: sin UPDATE/DELETE/TRUNCATE (triggers). Se corrigen con un **contra-asiento** (`reverses_id`, único; un contra-asiento no se revierte).
+- **Partida doble garantizada en dos niveles:** validación en la aplicación (`JournalValidator`) y un *constraint trigger* diferido en la base que revisa al confirmar que debe = haber y que hay ≥ 2 líneas. Cada línea afecta un solo lado; importes con máximo 2 decimales (se rechaza, no se redondea).
+- **Periodos** (año-mes): se crean abiertos al primer uso; cerrar/reabrir exige permiso propio y queda auditado. Registrar bloquea el periodo con `FOR SHARE` para que no se cierre a mitad de una operación; un trigger lo respalda.
+- **Plan de cuentas:** cuentas de detalle (`is_posting`) admiten asientos; las agrupadoras no. Una cuenta de detalle no puede tener subcuentas.
+- **Numeración:** serie interna `accounting.journal` / `AS` (se crea sola), consumida en la misma transacción (sin huecos). Reportes: mayor (incluye subcuentas por prefijo, saldo según naturaleza) y balance de comprobación.
+- **Puerto `IJournalPosting`** en `Contracts`: ventas, compras, planilla, etc. generarán asientos con la conexión y transacción de su documento.
+- **Infraestructura entre módulos:** cada módulo aporta sus migraciones por cliente (`TenantMigrationSet`) y sus permisos (`ModulePermissions`); Platform las aplica al aprovisionar y al arrancar (actualiza clientes existentes).
+
+**Límites conocidos (no validado contablemente).**
+- La **plantilla PCGE** (`Templates/pcge-inicial.csv`) es **reducida y de memoria**: no es el PCGE oficial completo y puede tener errores de nombre o naturaleza. Se carga solo por acción explícita y auditada. **Debe revisarla un contador** (y reemplazarla por el plan completo vigente) antes de uso real.
+- Todos los importes están en moneda local; la moneda original por línea es solo informativa. No hay aún conversión automática, diferencia de cambio, asientos de apertura/cierre/ajuste, centros de costo ni formato PLE (CUO/correlativo mensual del Libro Diario) — el correlativo actual es una secuencia global.
+- Sin estados financieros todavía.

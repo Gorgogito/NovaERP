@@ -32,6 +32,11 @@ public sealed class PlatformModule : IModule
             .AddJwtBearer(o => { o.TokenValidationParameters = jwt.Validation(); o.MapInboundClaims = false; });
         services.AddAuthorizationBuilder()
             .AddPolicies(PlatformPermissions.All);
+        // Platform aporta sus propios scripts; los demás módulos agregan los suyos después (el orden de registro importa).
+        services.AddSingleton(new TenantMigrationSet("platform", typeof(PlatformModule).Assembly, "NovaERP.Modules.Platform.Migrations.Tenant"));
+        services.AddSingleton<PermissionCatalog>();
+        services.AddSingleton<ITenantDatabase, TenantDatabase>();
+        services.AddSingleton<IAuditWriter, AuditWriter>();
 
         var control = configuration.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(control)) return; // sin base de datos: solo endpoints básicos
@@ -46,7 +51,12 @@ public sealed class PlatformModule : IModule
     public async Task OnStartupAsync(IServiceProvider services, CancellationToken ct = default)
     {
         var dir = services.GetService<TenantDirectory>();
-        if (dir is not null) await dir.MigrateAsync(ct);
+        if (dir is null) return;
+        await dir.MigrateAsync(ct);
+        // Actualiza el esquema de los clientes existentes (p. ej. tras instalar un módulo nuevo).
+        var prov = services.GetRequiredService<TenantProvisioner>();
+        foreach (var t in await dir.ListAsync(ct))
+            if (t.Status == TenantStatus.Active) await prov.MigrateTenantAsync(dir.TenantConnectionString(t), ct);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

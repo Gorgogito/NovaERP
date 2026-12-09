@@ -6,6 +6,14 @@ namespace NovaERP.Modules.Platform.Settings;
 
 internal sealed class NumberSeriesService : INumberSeries
 {
+    public async Task EnsureAsync(DbConnection connection, DbTransaction transaction, string documentType, string seriesCode, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand("insert into platform.number_series(id, document_type, code) values (@id, @t, @c) on conflict (document_type, code) do nothing",
+            (NpgsqlConnection)connection, (NpgsqlTransaction)transaction);
+        cmd.Parameters.AddWithValue("id", Guid.NewGuid()); cmd.Parameters.AddWithValue("t", documentType); cmd.Parameters.AddWithValue("c", seriesCode);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task<IssuedNumber> NextAsync(DbConnection connection, DbTransaction transaction, string documentType, string seriesCode, CancellationToken ct = default)
     {
         // Una sola sentencia atómica: toma el número actual y avanza. El bloqueo de fila dura hasta el fin de la transacción.

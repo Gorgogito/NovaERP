@@ -1,0 +1,53 @@
+using Npgsql;
+
+namespace NovaERP.Modules.Accounting.Contracts;
+
+public static class AccountingPermissions
+{
+    public const string AccountsRead = "accounting.accounts.read";
+    public const string AccountsManage = "accounting.accounts.manage";
+    public const string EntriesRead = "accounting.entries.read";
+    public const string EntriesPost = "accounting.entries.post";
+    public const string PeriodsManage = "accounting.periods.manage";
+    public const string ReportsRead = "accounting.reports.read";
+
+    public static readonly IReadOnlyList<string> All = [AccountsRead, AccountsManage, EntriesRead, EntriesPost, PeriodsManage, ReportsRead];
+}
+
+// ---- Plan de cuentas ----
+public sealed record AccountDto(string Code, string Name, string Nature, bool IsPosting, bool IsActive);
+public sealed record CreateAccountRequest(string Code, string Name, string Nature, bool IsPosting);
+public sealed record UpdateAccountRequest(string Name, bool IsActive);
+public sealed record LoadTemplateResult(int Added, int Skipped);
+
+// ---- Periodos ----
+public sealed record PeriodDto(int Year, int Month, string Status);
+
+// ---- Asientos ----
+public sealed record JournalLineDraft(string AccountCode, decimal Debit, decimal Credit, string? Description = null,
+                                      string? ForeignCurrency = null, decimal? ForeignAmount = null);
+public sealed record JournalEntryDraft(DateOnly Date, string Description, string SourceType, string? SourceRef, IReadOnlyList<JournalLineDraft> Lines);
+public sealed record PostedEntry(Guid Id, string Number);
+public sealed record PostResult(PostedEntry? Entry, string? Error) { public bool Ok => Entry is not null; }
+
+public sealed record CreateEntryRequest(DateOnly Date, string Description, string? Reference, IReadOnlyList<JournalLineDraft> Lines);
+public sealed record ReverseEntryRequest(DateOnly? Date, string? Reason);
+public sealed record JournalLineDto(int LineNo, string AccountCode, string AccountName, decimal Debit, decimal Credit, string? Description, string? ForeignCurrency, decimal? ForeignAmount);
+public sealed record JournalEntryDto(Guid Id, string Number, DateOnly Date, string Description, string SourceType, string? SourceRef,
+                                     Guid? ReversesId, bool IsReversed, decimal TotalDebit, decimal TotalCredit, IReadOnlyList<JournalLineDto> Lines);
+public sealed record JournalEntrySummary(Guid Id, string Number, DateOnly Date, string Description, string SourceType, decimal Total, bool IsReversed);
+
+// ---- Reportes ----
+public sealed record LedgerRow(DateOnly Date, string EntryNumber, Guid EntryId, string Description, decimal Debit, decimal Credit, decimal Balance);
+public sealed record LedgerDto(string AccountCode, string AccountName, string Nature, decimal OpeningBalance, IReadOnlyList<LedgerRow> Rows, decimal ClosingBalance);
+public sealed record TrialBalanceRow(string AccountCode, string AccountName, decimal Debit, decimal Credit, decimal BalanceDebit, decimal BalanceCredit);
+public sealed record TrialBalanceDto(DateOnly From, DateOnly To, IReadOnlyList<TrialBalanceRow> Rows, decimal TotalDebit, decimal TotalCredit);
+
+/// <summary>
+/// Puerto para que otros módulos (ventas, compras, planilla…) generen asientos. Se invoca con la conexión y la
+/// transacción del documento de origen: el asiento y el documento se confirman o se revierten juntos.
+/// </summary>
+public interface IJournalPosting
+{
+    Task<PostResult> PostAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, JournalEntryDraft draft, Guid? userId, CancellationToken ct = default);
+}

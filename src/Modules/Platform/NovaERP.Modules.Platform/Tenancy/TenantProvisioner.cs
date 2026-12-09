@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using NovaERP.BuildingBlocks.Persistence;
+using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Platform.Identity;
 
 namespace NovaERP.Modules.Platform.Tenancy;
@@ -11,10 +12,14 @@ internal enum ProvisionOutcome { Created, SlugInvalid, AlreadyExists, Failed }
 /// Crea la base de datos de un cliente, le aplica el esquema de Platform y lo deja activo.
 /// Si algo falla después de crear la base, la elimina y marca el tenant como 'failed'.
 /// </summary>
-internal sealed class TenantProvisioner(TenantDirectory directory, PasswordService passwords, ILogger<TenantProvisioner> log)
+internal sealed class TenantProvisioner(TenantDirectory directory, PasswordService passwords, IEnumerable<TenantMigrationSet> migrationSets, ILogger<TenantProvisioner> log)
 {
-    private static readonly MigrationRunner TenantMigrations =
-        new("platform", typeof(TenantProvisioner).Assembly, "NovaERP.Modules.Platform.Migrations.Tenant");
+    /// <summary>Aplica los scripts de todos los módulos (Platform primero) a la base de un cliente.</summary>
+    public async Task MigrateTenantAsync(string tenantConn, CancellationToken ct)
+    {
+        foreach (var set in migrationSets)
+            await new MigrationRunner(set.Module, set.Assembly, set.ResourcePrefix).ApplyAsync(tenantConn, ct);
+    }
 
     public async Task<(ProvisionOutcome Outcome, TenantInfo? Tenant)> ProvisionAsync(
         string rawSlug, string name, string adminUsername, string adminPassword, CancellationToken ct = default)
@@ -35,7 +40,7 @@ internal sealed class TenantProvisioner(TenantDirectory directory, PasswordServi
             created = true;
             var info = (await directory.FindAsync(slug.Value, ct))!;
             var tenantConn = directory.TenantConnectionString(info);
-            await TenantMigrations.ApplyAsync(tenantConn, ct);
+            await MigrateTenantAsync(tenantConn, ct);
             await SeedAsync(tenantConn, adminUsername.Trim(), adminPassword, ct);
             await directory.SetStatusAsync(id, TenantStatus.Active, ct);
             return (ProvisionOutcome.Created, info with { Status = TenantStatus.Active });

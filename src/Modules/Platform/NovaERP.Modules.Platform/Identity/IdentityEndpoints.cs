@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -99,27 +100,27 @@ internal static class IdentityEndpoints
         // ---- roles y permisos ----
         var roles = app.MapGroup("/api/roles");
         roles.MapGet("/", (HttpContext ctx, TenantConnections tc, CancellationToken ct) =>
-            Db(ctx, tc, async c => Results.Ok(await IdentityStore.ListRolesAsync(c, ct)))).RequireAuthorization(PlatformPermissions.RolesRead);
+            Db(ctx, tc, async c => Results.Ok(await IdentityStore.ListRolesAsync(c, Cat(ctx), ct)))).RequireAuthorization(PlatformPermissions.RolesRead);
 
-        app.MapGet("/api/permissions", () => Results.Ok(PlatformPermissions.All)).RequireAuthorization(PlatformPermissions.RolesRead);
+        app.MapGet("/api/permissions", (PermissionCatalog cat) => Results.Ok(cat.All)).RequireAuthorization(PlatformPermissions.RolesRead);
 
         roles.MapPost("/", (SaveRoleRequest req, HttpContext ctx, TenantConnections tc, CancellationToken ct) =>
             Db(ctx, tc, async c =>
             {
-                if (ValidateRole(req) is { } why) return Problem(400, why);
+                if (ValidateRole(req, Cat(ctx)) is { } why) return Problem(400, why);
                 await using var tx = await c.BeginTransactionAsync(ct);
                 var id = Guid.NewGuid();
                 try { await IdentityStore.InsertRoleAsync(c, tx, id, req.Code.Trim(), req.Name.Trim(), false, false, req.Permissions, ct); }
                 catch (PostgresException e) when (e.SqlState == PgUniqueViolation) { return Problem(409, "Ya existe un rol con ese código."); }
                 await AuditLog.WriteAsync(c, tx, Actor.From(ctx), "role.create", "role", id.ToString(), new { code = req.Code.Trim(), permissions = req.Permissions }, ct);
                 await tx.CommitAsync(ct);
-                return Results.Created($"/api/roles/{id}", (await IdentityStore.ListRolesAsync(c, ct)).First(r => r.Id == id));
+                return Results.Created($"/api/roles/{id}", (await IdentityStore.ListRolesAsync(c, Cat(ctx), ct)).First(r => r.Id == id));
             })).RequireAuthorization(PlatformPermissions.RolesManage);
 
         roles.MapPut("/{id:guid}", (Guid id, SaveRoleRequest req, HttpContext ctx, TenantConnections tc, CancellationToken ct) =>
             Db(ctx, tc, async c =>
             {
-                if (ValidateRole(req) is { } why) return Problem(400, why);
+                if (ValidateRole(req, Cat(ctx)) is { } why) return Problem(400, why);
                 await using var tx = await c.BeginTransactionAsync(ct);
                 var (found, isSystem) = await IdentityStore.RoleFlagsAsync(c, tx, id, ct);
                 if (!found) return Results.NotFound();
@@ -129,7 +130,7 @@ internal static class IdentityEndpoints
                 await IdentityStore.ReplacePermissionsAsync(c, tx, id, req.Permissions, ct);
                 await AuditLog.WriteAsync(c, tx, Actor.From(ctx), "role.update", "role", id.ToString(), new { code = req.Code.Trim(), permissions = req.Permissions }, ct);
                 await tx.CommitAsync(ct);
-                return Results.Ok((await IdentityStore.ListRolesAsync(c, ct)).First(r => r.Id == id));
+                return Results.Ok((await IdentityStore.ListRolesAsync(c, Cat(ctx), ct)).First(r => r.Id == id));
             })).RequireAuthorization(PlatformPermissions.RolesManage);
 
         roles.MapDelete("/{id:guid}", (Guid id, HttpContext ctx, TenantConnections tc, CancellationToken ct) =>
@@ -146,11 +147,13 @@ internal static class IdentityEndpoints
             })).RequireAuthorization(PlatformPermissions.RolesManage);
     }
 
-    private static string? ValidateRole(SaveRoleRequest r)
+    private static IReadOnlyList<string> Cat(HttpContext ctx) => ctx.RequestServices.GetRequiredService<PermissionCatalog>().All;
+
+    private static string? ValidateRole(SaveRoleRequest r, IReadOnlyList<string> catalog)
     {
         if (string.IsNullOrWhiteSpace(r.Code) || r.Code.Trim().Length is < 2 or > 50) return "Código de rol inválido (2 a 50 caracteres).";
         if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Length > 100) return "Nombre de rol inválido.";
-        var unknown = (r.Permissions ?? []).Except(PlatformPermissions.All).ToList(); // los demás módulos ampliarán el catálogo
+        var unknown = (r.Permissions ?? []).Except(catalog).ToList();
         return unknown.Count > 0 ? $"Permisos desconocidos: {string.Join(", ", unknown)}." : null;
     }
 

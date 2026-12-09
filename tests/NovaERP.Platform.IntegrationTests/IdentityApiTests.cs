@@ -75,7 +75,7 @@ public class IdentityApiTests : IAsyncLifetime
         var t = await Login("uno", "admin", AdminPw);
         var me = await As(t).GetFromJsonAsync<MeResponse>("/api/me");
         Assert.Equal(("uno", "admin"), (me!.Tenant, me.Username));
-        Assert.Equal(PlatformPermissions.All.Count, me.Permissions.Count);
+        Assert.Equal(PlatformPermissions.All.Count + NovaERP.Modules.Accounting.Contracts.AccountingPermissions.All.Count, me.Permissions.Count);   // admin: todo el catálogo
     }
 
     [RequiresPostgresFact]
