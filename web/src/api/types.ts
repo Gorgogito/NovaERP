@@ -30,3 +30,16 @@ export interface TrialBalanceDto { rows: { accountCode: string; accountName: str
 export interface StatementSection { title: string; lines: { accountCode: string; accountName: string; amount: number }[]; total: number }
 export interface BalanceSheetDto { assets: StatementSection; liabilities: StatementSection; equity: StatementSection; periodResult: number; totalAssets: number; totalLiabilitiesAndEquity: number }
 export interface IncomeStatementDto { income: StatementSection; expenses: StatementSection; netResult: number }
+
+export const MdPerms = { PartnersRead: 'masterdata.partners.read', PartnersManage: 'masterdata.partners.manage', ItemsRead: 'masterdata.items.read', ItemsManage: 'masterdata.items.manage' } as const
+export const CrmPerms = { Read: 'crm.read', Manage: 'crm.manage' } as const
+export interface ContactDto { id: string; name: string; role: string | null; email: string | null; phone: string | null }
+export interface PartnerSummary { id: string; code: string; docType: string; docNumber: string | null; legalName: string; isCustomer: boolean; isSupplier: boolean; isActive: boolean }
+export interface PartnerDto extends PartnerSummary { tradeName: string | null; email: string | null; phone: string | null; address: string | null; paymentTermsDays: number; creditLimit: number; currencyCode: string; contacts: ContactDto[] }
+export interface UomDto { code: string; name: string; isActive: boolean }
+export interface ItemDto { id: string; code: string; name: string; kind: string; uomCode: string; isSold: boolean; isPurchased: boolean; taxAffectation: string; listPrice: number; currencyCode: string; isActive: boolean }
+export interface StageDto { code: string; name: string; position: number; probability: number; isWon: boolean; isLost: boolean }
+export interface OpportunitySummary { id: string; number: string; title: string; displayName: string; stageCode: string; status: string; amount: number; currencyCode: string; expectedClose: string | null }
+export interface ActivityDto { id: string; kind: string; subject: string; dueAt: string | null; doneAt: string | null; notes: string | null }
+export interface OpportunityDto extends OpportunitySummary { stageName: string; probability: number; contactName: string | null; contactEmail: string | null; lostReason: string | null; history: { fromStage: string | null; toStage: string; username: string | null; at: string }[]; activities: ActivityDto[] }
+export interface PipelineRow { stageCode: string; stageName: string; probability: number; count: number; amount: number; weighted: number }
