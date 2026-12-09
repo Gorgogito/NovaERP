@@ -1,0 +1,47 @@
+using Npgsql;
+using NovaERP.BuildingBlocks;
+using NovaERP.Modules.Platform;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Módulos registrados explícitamente (sin reflexión). Cada rebanada agrega el suyo aquí.
+IModule[] modules = [new PlatformModule()];
+
+builder.Services.AddOpenApi();
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .WithOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+    .AllowAnyHeader().AllowAnyMethod()));
+foreach (var m in modules) m.Register(builder.Services, builder.Configuration);
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment()) app.MapOpenApi();
+app.UseCors();
+
+// Vivo: el proceso responde. Listo: sus dependencias (PostgreSQL) responden.
+app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
+app.MapGet("/health/ready", async (IConfiguration cfg, CancellationToken ct) =>
+{
+    var cs = cfg.GetConnectionString("Default");
+    if (string.IsNullOrWhiteSpace(cs))
+        return Results.Json(new { status = "degraded", database = "not-configured" }, statusCode: 503);
+    try
+    {
+        await using var conn = new NpgsqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("select 1", conn);
+        await cmd.ExecuteScalarAsync(ct);
+        return Results.Ok(new { status = "ready", database = "ok" });
+    }
+    catch (Exception)
+    {
+        // No se expone el detalle (puede contener host/usuario).
+        return Results.Json(new { status = "degraded", database = "unreachable" }, statusCode: 503);
+    }
+});
+
+foreach (var m in modules) m.MapEndpoints(app);
+
+app.Run();
+
+public partial class Program;

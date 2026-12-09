@@ -1,0 +1,15 @@
+# Build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY global.json Directory.Build.props Directory.Packages.props NovaERP.slnx ./
+COPY src ./src
+RUN dotnet publish src/Host/NovaERP.Api/NovaERP.Api.csproj -c Release -o /app --no-self-contained
+
+# Runtime (usuario sin privilegios)
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY --from=build /app .
+ENV ASPNETCORE_URLS=http://+:8080
+USER $APP_UID
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "NovaERP.Api.dll"]

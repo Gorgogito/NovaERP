@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\NovaERP.BuildingBlocks\NovaERP.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\NovaERP.Modules.Platform.Contracts\NovaERP.Modules.Platform.Contracts.csproj" />
+  </ItemGroup>
+</Project>

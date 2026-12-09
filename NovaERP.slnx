@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/NovaERP.BuildingBlocks/NovaERP.BuildingBlocks.csproj" />
+  </Folder>
+  <Folder Name="/src/Host/">
+    <Project Path="src/Host/NovaERP.Api/NovaERP.Api.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/Platform/">
+    <Project Path="src/Modules/Platform/NovaERP.Modules.Platform.Contracts/NovaERP.Modules.Platform.Contracts.csproj" />
+    <Project Path="src/Modules/Platform/NovaERP.Modules.Platform/NovaERP.Modules.Platform.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NovaERP.ArchitectureTests/NovaERP.ArchitectureTests.csproj" />
+    <Project Path="tests/NovaERP.BuildingBlocks.Tests/NovaERP.BuildingBlocks.Tests.csproj" />
+  </Folder>
+</Solution>

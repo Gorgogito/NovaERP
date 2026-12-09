@@ -1,0 +1,42 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - run: dotnet restore NovaERP.slnx
+      - run: dotnet build NovaERP.slnx --no-restore -c Release
+      - run: dotnet test NovaERP.slnx --no-build -c Release
+      # Paquetes vulnerables (incluye dependencias transitivas) => falla
+      - name: Auditoría de vulnerabilidades NuGet
+        run: |
+          dotnet list NovaERP.slnx package --vulnerable --include-transitive 2>&1 | tee audit.txt
+          ! grep -qE "^\s+>" audit.txt
+      # Licencias: solo permisivas compatibles con MIT
+      - name: Auditoría de licencias NuGet
+        run: |
+          dotnet tool install --global nuget-license
+          nuget-license -i NovaERP.slnx -a infra/allowed-licenses.json -override infra/license-overrides.json -t
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - name: Auditoría de licencias npm
+        run: >
+          npx --yes license-checker-rseidelsohn --production --excludePrivatePackages --summary
+          --onlyAllow "MIT;ISC;Apache-2.0;BSD-2-Clause;BSD-3-Clause;0BSD;BlueOak-1.0.0;CC0-1.0"

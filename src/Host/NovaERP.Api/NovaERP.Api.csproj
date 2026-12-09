@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\BuildingBlocks\NovaERP.BuildingBlocks\NovaERP.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\Modules\Platform\NovaERP.Modules.Platform\NovaERP.Modules.Platform.csproj" />
+  </ItemGroup>
+</Project>

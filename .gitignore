@@ -1,0 +1,25 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+# Node
+node_modules/
+web/dist/
+# Secretos y entorno: NUNCA se versionan
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.p12
+*.key
+# Varios
+*.log
+.idea/
+.DS_Store
+
+# Manuales de terceros (© SAP): referencia privada, no se publican con el repositorio MIT
+docs/*.pdf

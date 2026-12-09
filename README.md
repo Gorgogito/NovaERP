@@ -1,0 +1,49 @@
+# NovaERP
+
+ERP de uso libre (licencia [MIT](LICENSE)) para Perú, con distribución SaaS y on-premise.
+Estado: **Rebanada 0 (cimientos)**. Aún no hay funcionalidad de negocio.
+
+## Estructura
+```
+src/BuildingBlocks/   Money, Entity, IModule (sin dependencias de módulos)
+src/Modules/<M>/      <M> (implementación) y <M>.Contracts (lo único que otros módulos pueden ver)
+src/Host/NovaERP.Api  Host ASP.NET Core: registra los módulos, health checks, OpenAPI
+tests/                Pruebas unitarias y de arquitectura (fronteras entre módulos)
+web/                  React + TypeScript (Vite)
+infra/                Dockerfiles, nginx, listas de licencias permitidas
+docs/                 Análisis (01-08) y decisiones de arquitectura (docs/adr)
+```
+
+## Requisitos
+.NET SDK 10 (ver `global.json`), Node 24, y opcionalmente Docker y PostgreSQL.
+
+## Ejecutar
+```bash
+dotnet build NovaERP.slnx
+dotnet test  NovaERP.slnx
+
+# API (http://localhost:5271)
+dotnet run --project src/Host/NovaERP.Api
+
+# Web (http://localhost:5173, redirige /api y /health a la API)
+cd web && npm install && npm run dev
+```
+Con base de datos, defina la cadena de conexión **fuera del repositorio**:
+```bash
+dotnet user-secrets init --project src/Host/NovaERP.Api
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Database=novaerp;Username=...;Password=..." --project src/Host/NovaERP.Api
+```
+`GET /health/live` indica que el proceso responde; `GET /health/ready` además comprueba PostgreSQL.
+
+### Docker (sin verificar todavía)
+```bash
+cp .env.example .env        # complete POSTGRES_PASSWORD
+docker compose up --build   # web en http://localhost:8080
+```
+
+## Reglas del proyecto
+- Los módulos solo se ven por sus `Contracts` (se comprueba en `tests/NovaERP.ArchitectureTests`).
+- Dinero siempre con `Money` (`decimal` + moneda); nunca `double`/`float`.
+- **No se versionan secretos** (`.env`, certificados, cadenas de conexión). Ver `.gitignore`.
+- Solo dependencias con licencia permisiva (ADR 0005); el CI audita licencias y vulnerabilidades.
+- Cada regla de negocio tributaria o laboral cita su norma, y los parámetros (UIT, RMV, tasas) viven en tablas con vigencia, no en el código.
