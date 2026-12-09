@@ -194,6 +194,30 @@ public class AccountingApiTests() : TenantApiTestBase("acc")
     }
 
     [RequiresPostgresFact]
+    public async Task Estados_financieros_cuadran_con_la_ecuacion_contable()
+    {
+        await LoadChart();
+        await Post("2026-12-01", Dr("101", 1000), Cr("501", 1000));     // aporte de capital
+        await Post("2026-12-02", Dr("121", 590), Cr("701", 500), Cr("4011", 90));   // venta con IGV
+        await Post("2026-12-03", Dr("631", 120), Cr("101", 120));       // gasto
+        await Post("2026-12-04", Dr("101", 40), Cr("121", 40));         // cobranza parcial
+
+        var inc = (await Admin.GetFromJsonAsync<IncomeStatementDto>("/api/accounting/reports/income-statement?from=2026-12-01&to=2026-12-31"))!;
+        Assert.Equal((500m, 120m, 380m), (inc.Income.Total, inc.Expenses.Total, inc.NetResult));
+
+        var bs = (await Admin.GetFromJsonAsync<BalanceSheetDto>("/api/accounting/reports/balance-sheet?asOf=2026-12-31"))!;
+        Assert.Equal(1000m - 120m + 40m + 590m - 40m, bs.TotalAssets);
+        Assert.Equal(90m, bs.Liabilities.Total);
+        Assert.Equal(1000m, bs.Equity.Total);
+        Assert.Equal(380m, bs.PeriodResult);
+        Assert.Equal(bs.TotalAssets, bs.TotalLiabilitiesAndEquity);     // activo = pasivo + patrimonio + resultado
+
+        var early = (await Admin.GetFromJsonAsync<BalanceSheetDto>("/api/accounting/reports/balance-sheet?asOf=2026-12-01"))!;
+        Assert.Equal((1000m, 1000m, 0m), (early.TotalAssets, early.TotalLiabilitiesAndEquity, early.PeriodResult));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.GetAsync("/api/accounting/reports/income-statement?from=2026-12-31&to=2026-12-01")).StatusCode);
+    }
+
+    [RequiresPostgresFact]
     public async Task Numeracion_sin_huecos_con_registros_concurrentes()
     {
         await LoadChart();

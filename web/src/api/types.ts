@@ -14,3 +14,19 @@ export const Permissions = {
 export interface NumberSeriesDto { id: string; documentType: string; code: string; nextNumber: number; padding: number; isActive: boolean }
 export interface ParameterDto { key: string; validFrom: string; value: string; source: string }
 export interface UdfDefinitionDto { id: string; entity: string; key: string; label: string; dataType: string; required: boolean; options: string[] | null; isSearchable: boolean; isActive: boolean; sortOrder: number }
+
+export const AccPerms = {
+  AccountsRead: 'accounting.accounts.read', AccountsManage: 'accounting.accounts.manage',
+  EntriesRead: 'accounting.entries.read', EntriesPost: 'accounting.entries.post',
+  PeriodsManage: 'accounting.periods.manage', ReportsRead: 'accounting.reports.read',
+} as const
+export interface AccountDto { code: string; name: string; nature: 'debit' | 'credit'; isPosting: boolean; isActive: boolean }
+export interface PeriodDto { year: number; month: number; status: 'open' | 'closed' }
+export interface JournalLineDto { lineNo: number; accountCode: string; accountName: string; debit: number; credit: number; description: string | null }
+export interface JournalEntryDto { id: string; number: string; date: string; description: string; sourceType: string; reversesId: string | null; isReversed: boolean; totalDebit: number; totalCredit: number; lines: JournalLineDto[] }
+export interface JournalEntrySummary { id: string; number: string; date: string; description: string; sourceType: string; total: number; isReversed: boolean }
+export interface LedgerDto { accountCode: string; accountName: string; nature: string; openingBalance: number; rows: { date: string; entryNumber: string; description: string; debit: number; credit: number; balance: number }[]; closingBalance: number }
+export interface TrialBalanceDto { rows: { accountCode: string; accountName: string; debit: number; credit: number; balanceDebit: number; balanceCredit: number }[]; totalDebit: number; totalCredit: number }
+export interface StatementSection { title: string; lines: { accountCode: string; accountName: string; amount: number }[]; total: number }
+export interface BalanceSheetDto { assets: StatementSection; liabilities: StatementSection; equity: StatementSection; periodResult: number; totalAssets: number; totalLiabilitiesAndEquity: number }
+export interface IncomeStatementDto { income: StatementSection; expenses: StatementSection; netResult: number }

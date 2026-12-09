@@ -43,6 +43,13 @@ public sealed record LedgerDto(string AccountCode, string AccountName, string Na
 public sealed record TrialBalanceRow(string AccountCode, string AccountName, decimal Debit, decimal Credit, decimal BalanceDebit, decimal BalanceCredit);
 public sealed record TrialBalanceDto(DateOnly From, DateOnly To, IReadOnlyList<TrialBalanceRow> Rows, decimal TotalDebit, decimal TotalCredit);
 
+public sealed record StatementLine(string AccountCode, string AccountName, decimal Amount);
+public sealed record StatementSection(string Title, IReadOnlyList<StatementLine> Lines, decimal Total);
+/// <summary>Estado de situación por elementos del PCGE (1-3 activo, 4 pasivo, 5 patrimonio). Formato de trabajo, no el oficial de SUNAT/SMV.</summary>
+public sealed record BalanceSheetDto(DateOnly AsOf, StatementSection Assets, StatementSection Liabilities, StatementSection Equity, decimal PeriodResult, decimal TotalAssets, decimal TotalLiabilitiesAndEquity);
+/// <summary>Resultados por naturaleza (cuentas 6 gastos y 7 ingresos) del rango.</summary>
+public sealed record IncomeStatementDto(DateOnly From, DateOnly To, StatementSection Income, StatementSection Expenses, decimal NetResult);
+
 /// <summary>
 /// Puerto para que otros módulos (ventas, compras, planilla…) generen asientos. Se invoca con la conexión y la
 /// transacción del documento de origen: el asiento y el documento se confirman o se revierten juntos.

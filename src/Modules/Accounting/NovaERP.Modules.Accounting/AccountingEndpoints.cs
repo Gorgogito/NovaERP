@@ -124,6 +124,13 @@ internal static partial class AccountingEndpoints
                 return await ReportQueries.LedgerAsync(c, account, from, to, ctx.RequestAborted) is { } l ? Results.Ok(l) : Results.NotFound();
             })).RequireAuthorization(AccountingPermissions.ReportsRead);
 
+        g.MapGet("/reports/income-statement", (HttpContext ctx, ITenantDatabase db, DateOnly from, DateOnly to) =>
+            db.RunAsync(ctx, async c => to < from ? Problem(400, "El rango de fechas es inválido.") : Results.Ok(await ReportQueries.IncomeStatementAsync(c, from, to, ctx.RequestAborted))))
+            .RequireAuthorization(AccountingPermissions.ReportsRead);
+
+        g.MapGet("/reports/balance-sheet", (HttpContext ctx, ITenantDatabase db, DateOnly asOf) =>
+            db.RunAsync(ctx, async c => Results.Ok(await ReportQueries.BalanceSheetAsync(c, asOf, ctx.RequestAborted)))).RequireAuthorization(AccountingPermissions.ReportsRead);
+
         g.MapGet("/reports/trial-balance", (HttpContext ctx, ITenantDatabase db, DateOnly from, DateOnly to) =>
             db.RunAsync(ctx, async c => to < from ? Problem(400, "El rango de fechas es inválido.") : Results.Ok(await ReportQueries.TrialBalanceAsync(c, from, to, ctx.RequestAborted))))
             .RequireAuthorization(AccountingPermissions.ReportsRead);

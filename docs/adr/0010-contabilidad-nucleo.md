@@ -14,4 +14,4 @@
 **Límites conocidos (no validado contablemente).**
 - La **plantilla PCGE** (`Templates/pcge-inicial.csv`) es **reducida y de memoria**: no es el PCGE oficial completo y puede tener errores de nombre o naturaleza. Se carga solo por acción explícita y auditada. **Debe revisarla un contador** (y reemplazarla por el plan completo vigente) antes de uso real.
 - Todos los importes están en moneda local; la moneda original por línea es solo informativa. No hay aún conversión automática, diferencia de cambio, asientos de apertura/cierre/ajuste, centros de costo ni formato PLE (CUO/correlativo mensual del Libro Diario) — el correlativo actual es una secuencia global.
-- Sin estados financieros todavía.
+- Los estados financieros (resultados por naturaleza y situación por elementos 1-5, con el resultado del ejercicio aparte) son **formatos de trabajo**, no los oficiales SUNAT/SMV, y no incluyen cierre de ejercicio ni clasificación corriente/no corriente.

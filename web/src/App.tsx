@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SessionProvider, useSession } from './session'
-import { Permissions } from './api/types'
+import { Permissions, AccPerms } from './api/types'
 import Login from './pages/Login'
 import Users from './pages/Users'
 import Roles from './pages/Roles'
@@ -9,8 +9,12 @@ import Currencies from './pages/Currencies'
 import Series from './pages/Series'
 import Parameters from './pages/Parameters'
 import Udf from './pages/Udf'
+import Accounts from './pages/Accounts'
+import Entries from './pages/Entries'
+import Periods from './pages/Periods'
+import Reports from './pages/Reports'
 
-type Page = 'users' | 'roles' | 'audit' | 'currencies' | 'series' | 'parameters' | 'udf'
+type Page = 'users' | 'roles' | 'audit' | 'currencies' | 'series' | 'parameters' | 'udf' | 'accounts' | 'entries' | 'periods' | 'reports'
 
 function Shell() {
   const { me, ready, signOut, can } = useSession()
@@ -18,10 +22,11 @@ function Shell() {
   if (!ready) return <p style={{ margin: '3rem' }}>Cargando…</p>
   if (!me) return <Login />
   const tabs: [Page, string, string][] = [['users', 'Usuarios', Permissions.UsersRead], ['roles', 'Roles', Permissions.RolesRead], ['audit', 'Auditoría', Permissions.AuditRead],
-    ['currencies', 'Monedas', Permissions.SettingsRead], ['series', 'Series', Permissions.SettingsRead], ['parameters', 'Parámetros', Permissions.SettingsRead], ['udf', 'Campos', Permissions.SettingsRead]]
+    ['currencies', 'Monedas', Permissions.SettingsRead], ['series', 'Series', Permissions.SettingsRead], ['parameters', 'Parámetros', Permissions.SettingsRead], ['udf', 'Campos', Permissions.SettingsRead],
+    ['accounts', 'Plan de cuentas', AccPerms.AccountsRead], ['entries', 'Asientos', AccPerms.EntriesRead], ['periods', 'Periodos', AccPerms.EntriesRead], ['reports', 'Reportes', AccPerms.ReportsRead]]
   const allowed = tabs.filter(([, , p]) => can(p))
   const current = allowed.find(([k]) => k === page) ?? allowed[0]
-  const pages: Record<Page, React.ReactNode> = { users: <Users />, roles: <Roles />, audit: <Audit />, currencies: <Currencies />, series: <Series />, parameters: <Parameters />, udf: <Udf /> }
+  const pages: Record<Page, React.ReactNode> = { users: <Users />, roles: <Roles />, audit: <Audit />, currencies: <Currencies />, series: <Series />, parameters: <Parameters />, udf: <Udf />, accounts: <Accounts />, entries: <Entries />, periods: <Periods />, reports: <Reports /> }
   return (
     <div style={{ fontFamily: 'system-ui, sans-serif', margin: '1.5rem auto', maxWidth: 960 }}>
       <header style={{ display: 'flex', gap: 12, alignItems: 'center' }}>

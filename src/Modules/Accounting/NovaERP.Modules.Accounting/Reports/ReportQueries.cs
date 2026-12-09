@@ -64,4 +64,42 @@ internal static class ReportQueries
             }
         return new(from, to, rows, rows.Sum(x => x.Debit), rows.Sum(x => x.Credit));
     }
+
+    private static async Task<List<(string Code, string Name, decimal Net)>> NetByAccountAsync(NpgsqlConnection c, string classes, DateOnly? from, DateOnly to, bool creditPositive, CancellationToken ct)
+    {
+        await using var q = new NpgsqlCommand($"""
+            select a.code, a.name, coalesce(sum({(creditPositive ? "l.credit - l.debit" : "l.debit - l.credit")}), 0)
+            from accounting.journal_lines l
+            join accounting.journal_entries e on e.id = l.entry_id
+            join accounting.accounts a on a.code = l.account_code
+            where left(a.code, 1) = any(@cl) and e.entry_date <= @t and (@f::date is null or e.entry_date >= @f::date)
+            group by a.code, a.name having sum(l.debit) + sum(l.credit) > 0 order by a.code
+            """, c);
+        q.Parameters.AddWithValue("cl", classes.Select(ch => ch.ToString()).ToArray());
+        q.Parameters.AddWithValue("t", to); q.Parameters.AddWithValue("f", (object?)from ?? DBNull.Value);
+        var list = new List<(string, string, decimal)>();
+        await using var r = await q.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) list.Add((r.GetString(0), r.GetString(1), r.GetDecimal(2)));
+        return list;
+    }
+
+    private static StatementSection Section(string title, List<(string Code, string Name, decimal Net)> rows)
+        => new(title, rows.Select(r => new StatementLine(r.Code, r.Name, r.Net)).ToList(), rows.Sum(r => r.Net));
+
+    public static async Task<IncomeStatementDto> IncomeStatementAsync(NpgsqlConnection c, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var income = Section("Ingresos (clase 7)", await NetByAccountAsync(c, "7", from, to, true, ct));
+        var expenses = Section("Gastos (clase 6)", await NetByAccountAsync(c, "6", from, to, false, ct));
+        return new(from, to, income, expenses, income.Total - expenses.Total);
+    }
+
+    /// <summary>Saldos acumulados a la fecha. El resultado del ejercicio en curso (clases 6 y 7 acumuladas) se muestra aparte para que el balance cuadre.</summary>
+    public static async Task<BalanceSheetDto> BalanceSheetAsync(NpgsqlConnection c, DateOnly asOf, CancellationToken ct)
+    {
+        var assets = Section("Activo (clases 1 a 3)", await NetByAccountAsync(c, "123", null, asOf, false, ct));
+        var liabilities = Section("Pasivo (clase 4)", await NetByAccountAsync(c, "4", null, asOf, true, ct));
+        var equity = Section("Patrimonio (clase 5)", await NetByAccountAsync(c, "5", null, asOf, true, ct));
+        var result = (await NetByAccountAsync(c, "7", null, asOf, true, ct)).Sum(x => x.Net) - (await NetByAccountAsync(c, "6", null, asOf, false, ct)).Sum(x => x.Net);
+        return new(asOf, assets, liabilities, equity, result, assets.Total, liabilities.Total + equity.Total + result);
+    }
 }
