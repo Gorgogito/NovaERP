@@ -161,13 +161,13 @@ internal static class IdentityEndpoints
         _ => Results.Problem("Credenciales inválidas.", statusCode: 401),
     };
 
-    private static IResult Problem(int status, string detail) => Results.Problem(detail, statusCode: status);
-    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    internal static IResult Problem(int status, string detail) => Results.Problem(detail, statusCode: status);
+    internal static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     internal static string? TenantOf(ClaimsPrincipal u) => u.FindFirstValue(ClaimNames.Tenant);
     internal static Guid UserIdOf(ClaimsPrincipal u) => Guid.TryParse(u.FindFirstValue("sub") ?? u.FindFirstValue(ClaimTypes.NameIdentifier), out var g) ? g : Guid.Empty;
 
     /// <summary>Ejecuta la acción sobre la base del tenant que indica el token (revalida que siga activo).</summary>
-    private static async Task<IResult> Db(HttpContext ctx, TenantConnections tc, Func<NpgsqlConnection, Task<IResult>> action)
+    internal static async Task<IResult> Db(HttpContext ctx, TenantConnections tc, Func<NpgsqlConnection, Task<IResult>> action)
     {
         var tenant = await tc.ResolveActiveAsync(TenantOf(ctx.User), ctx.RequestAborted);
         if (tenant is null) return Results.Unauthorized();

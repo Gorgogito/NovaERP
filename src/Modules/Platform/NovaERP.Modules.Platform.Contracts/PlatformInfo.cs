@@ -22,3 +22,18 @@ public sealed record SaveRoleRequest(string Code, string Name, IReadOnlyList<str
 
 public sealed record AuditEntryDto(long Id, DateTimeOffset At, Guid? UserId, string? Username, string Action,
                                    string? Entity, string? EntityId, string? DetailJson, string? Ip);
+
+// ---- Monedas y tipos de cambio ----
+public sealed record CurrencyDto(string Code, string Name, string Symbol, int Decimals, bool IsLocal, bool IsActive);
+public sealed record SaveCurrencyRequest(string Code, string Name, string Symbol, int Decimals, bool IsActive);
+public sealed record ExchangeRateDto(string CurrencyCode, DateOnly RateDate, decimal Buy, decimal Sell, string Source);
+public sealed record SaveExchangeRateRequest(string CurrencyCode, DateOnly RateDate, decimal Buy, decimal Sell, string? Source);
+
+// ---- Series de numeración ----
+public sealed record NumberSeriesDto(Guid Id, string DocumentType, string Code, long NextNumber, int Padding, bool IsActive);
+public sealed record CreateNumberSeriesRequest(string DocumentType, string Code, long StartNumber, int? Padding);
+public sealed record UpdateNumberSeriesRequest(long NextNumber, bool IsActive);
+
+// ---- Parámetros con vigencia ----
+public sealed record ParameterDto(string Key, DateOnly ValidFrom, string Value, string Source);
+public sealed record SaveParameterRequest(string Key, DateOnly ValidFrom, string Value, string Source);
