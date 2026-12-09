@@ -43,3 +43,12 @@ export interface OpportunitySummary { id: string; number: string; title: string;
 export interface ActivityDto { id: string; kind: string; subject: string; dueAt: string | null; doneAt: string | null; notes: string | null }
 export interface OpportunityDto extends OpportunitySummary { stageName: string; probability: number; contactName: string | null; contactEmail: string | null; lostReason: string | null; history: { fromStage: string | null; toStage: string; username: string | null; at: string }[]; activities: ActivityDto[] }
 export interface PipelineRow { stageCode: string; stageName: string; probability: number; count: number; amount: number; weighted: number }
+
+export const InvPerms = { Read: 'inventory.read', Manage: 'inventory.manage', Post: 'inventory.post' } as const
+export interface WarehouseDto { id: string; code: string; name: string; isActive: boolean }
+export interface StockRow { itemId: string; itemCode: string; itemName: string; warehouseId: string; warehouseCode: string; quantity: number; value: number; averageCost: number }
+export interface MovementSummary { id: string; number: string; kind: string; date: string; reason: string | null; isReversed: boolean }
+export interface MovementLineDto { lineNo: number; itemCode: string; itemName: string; warehouseCode: string; quantityDelta: number; valueDelta: number; unitCost: number }
+export interface MovementDto extends MovementSummary { sourceType: string; reversesId: string | null; lines: MovementLineDto[] }
+export interface KardexDto { itemCode: string; itemName: string; warehouseCode: string; openingQuantity: number; openingValue: number; rows: { date: string; number: string; kind: string; quantityIn: number; quantityOut: number; unitCost: number; valueDelta: number; balanceQuantity: number; balanceValue: number }[]; closingQuantity: number; closingValue: number }
+export const MOVEMENT_KINDS: [string, string][] = [['receipt', 'Entrada'], ['issue', 'Salida'], ['transfer', 'Traslado'], ['adjustment_in', 'Ajuste (+)'], ['adjustment_out', 'Ajuste (−)'], ['reversal', 'Reversa']]
