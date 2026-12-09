@@ -88,14 +88,18 @@ public sealed record SaveItemRequest(string Code, string Name, string Kind, stri
 public sealed record ItemDto(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsSold, bool IsPurchased, string TaxAffectation,
     decimal ListPrice, string CurrencyCode, bool IsActive, JsonElement Udf);
 
+public sealed record PartnerInfo(Guid Id, string Name, string DocType, string? DocNumber, bool IsCustomer, bool IsSupplier, bool IsActive, int PaymentTermsDays);
+
 /// <summary>Consulta mínima de socios para otros módulos (CRM, ventas…), sin exponer las tablas.</summary>
 public interface IPartnerLookup
 {
     /// <summary>Devuelve el nombre del socio activo, o null si no existe o está inactivo.</summary>
     Task<string?> ActiveNameAsync(DbConnection connection, Guid partnerId, CancellationToken ct = default);
+    /// <summary>Datos del socio (activo o no), o null si no existe.</summary>
+    Task<PartnerInfo?> GetAsync(DbConnection connection, Guid partnerId, CancellationToken ct = default);
 }
 
-public sealed record ItemInfo(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsActive);
+public sealed record ItemInfo(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsActive, bool IsSold, string TaxAffectation, decimal ListPrice);
 
 /// <summary>Consulta de artículos para otros módulos (inventario, ventas, compras…).</summary>
 public interface IItemLookup

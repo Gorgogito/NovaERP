@@ -15,6 +15,10 @@
     <Project Path="src/Modules/Approvals/NovaERP.Modules.Approvals.Contracts/NovaERP.Modules.Approvals.Contracts.csproj" />
     <Project Path="src/Modules/Approvals/NovaERP.Modules.Approvals/NovaERP.Modules.Approvals.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Sales/">
+    <Project Path="src/Modules/Sales/NovaERP.Modules.Sales.Contracts/NovaERP.Modules.Sales.Contracts.csproj" />
+    <Project Path="src/Modules/Sales/NovaERP.Modules.Sales/NovaERP.Modules.Sales.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Crm/">
     <Project Path="src/Modules/Crm/NovaERP.Modules.Crm.Contracts/NovaERP.Modules.Crm.Contracts.csproj" />
     <Project Path="src/Modules/Crm/NovaERP.Modules.Crm/NovaERP.Modules.Crm.csproj" />

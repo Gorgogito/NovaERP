@@ -1,0 +1,21 @@
+# ADR 0013 — Ventas: cotización, pedido y factura
+
+- **Estado:** aceptada (rebanada 5b) · **Fecha:** 2026-12-09
+
+## Contexto
+Primer flujo transaccional completo. Usa aprobaciones (ADR 0009), inventario (ADR 0012) y contabilidad (ADR 0010) solo a través de sus `*.Contracts`.
+
+## Decisiones
+- **Documentos:** cotización (`CT`) → pedido (`PE`) → factura (`F###`). Convertir una cotización crea un pedido borrador nuevo (con los precios y la fecha de hoy) y deja la cotización en `converted`.
+- **Entrega:** en esta versión **no hay documento de entrega separado**: la salida de stock se hace al facturar. La guía de remisión (GRE) y la entrega previa a la factura quedan pendientes.
+- **Estados del pedido:** `draft → pending_approval → confirmed → invoiced`, y `cancelled`. Editar un pedido pendiente cancela su solicitud de aprobación y lo vuelve a borrador.
+- **Aprobación:** al confirmar se consulta `IApprovalGate` con el total y el mayor descuento de línea. Si queda pendiente, quien confirma vuelve a llamar tras la decisión; no hay notificación automática.
+- **Importes:** precios sin IGV; el IGV se calcula sobre la base imponible total (no por línea); gravado, exonerado e inafecto se separan según la afectación del artículo. Los importes se congelan al guardar.
+- **Facturar (una sola transacción):** salida de inventario (costo promedio) → número de factura (sin saltos) → asiento (cuentas por cobrar contra ingresos por bienes/servicios e IGV; costo de ventas contra existencias) → comprobante. Si algo falla, no queda nada ni se consume número. Un pedido se factura una sola vez (`order_id` único). Los comprobantes son de solo añadir.
+- **Parámetros con vigencia:** tasa de IGV y cuentas contables. "Aplicar valores sugeridos" los registra de forma auditada, con la fuente indicada.
+
+## Salvedades
+- La tasa del IGV (18 %) y las cuentas sugeridas (121, 701, 704, 4011, 691, 201) **no están validadas por un contador**.
+- Las series de factura se limitan a `F` + 3 caracteres (formato de SUNAT para facturas, a confirmar); **boletas, notas de crédito/débito y envío al OSE no están implementados**: la factura todavía **no es un comprobante electrónico válido**.
+- No hay control de límite de crédito, moneda extranjera, descuentos globales, detracciones ni percepciones.
+- Con el pedido en borrador no se reserva stock: un pedido confirmado puede fallar al facturar por stock insuficiente.

@@ -1,0 +1,283 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Npgsql;
+using NovaERP.Modules.Accounting.Contracts;
+using NovaERP.Modules.Approvals.Contracts;
+using NovaERP.Modules.Inventory.Contracts;
+using NovaERP.Modules.MasterData.Contracts;
+using NovaERP.Modules.Platform.Contracts;
+using NovaERP.Modules.Sales.Contracts;
+
+namespace NovaERP.Modules.Sales;
+
+internal static partial class Endpoints
+{
+    private const string ApprovalDocType = "sales.order";
+    private static IResult Problem(int status, string m) => Results.Problem(m, statusCode: status);
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    [GeneratedRegex("^F[A-Z0-9]{3}$")] private static partial Regex InvoiceSeries();
+
+    public static void Map(IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/sales");
+
+        g.MapGet("/orders", (HttpContext ctx, ITenantDatabase db, string? docType, string? status, int? take) =>
+            db.RunAsync(ctx, async c => Results.Ok(await Store.ListAsync(c, docType, status, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
+        g.MapGet("/orders/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
+            db.RunAsync(ctx, async c => await Store.DetailAsync(c, null, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
+
+        g.MapPost("/orders", (SaveOrderRequest r, HttpContext ctx, ITenantDatabase db, IPartnerLookup partners, IItemLookup items, IParameters pars, INumberSeries numbering, IAuditWriter audit) =>
+            db.RunAsync(ctx, c => Save(null, r, ctx, c, partners, items, pars, numbering, audit))).RequireAuthorization(SalesPermissions.Manage);
+        g.MapPut("/orders/{id:guid}", (Guid id, SaveOrderRequest r, HttpContext ctx, ITenantDatabase db, IPartnerLookup partners, IItemLookup items, IParameters pars, INumberSeries numbering, IAuditWriter audit, IApprovalGate gate) =>
+            db.RunAsync(ctx, c => Save(id, r, ctx, c, partners, items, pars, numbering, audit, gate))).RequireAuthorization(SalesPermissions.Manage);
+
+        g.MapPost("/orders/{id:guid}/cancel", (Guid id, HttpContext ctx, ITenantDatabase db, IApprovalGate gate, IAuditWriter audit) =>
+            db.RunAsync(ctx, async c =>
+            {
+                var ct = ctx.RequestAborted;
+                await using var tx = await c.BeginTransactionAsync(ct);
+                var h = await Store.HeaderAsync(c, tx, id, true, ct);
+                if (h is null) return Results.NotFound();
+                if (h.Status is OrderStatuses.Invoiced or OrderStatuses.Cancelled or OrderStatuses.Converted) return Problem(409, "El documento ya no puede cancelarse.");
+                await gate.CancelPendingAsync(c, tx, ApprovalDocType, id, ct);
+                await Store.SetStatusAsync(c, tx, id, OrderStatuses.Cancelled, null, false, ct);
+                await audit.WriteAsync(c, tx, ctx, "sales.cancel", "sales_order", id.ToString(), new { h.Number, from = h.Status }, ct);
+                await tx.CommitAsync(ct);
+                return Results.Ok(await Store.DetailAsync(c, null, id, ct));
+            })).RequireAuthorization(SalesPermissions.Manage);
+
+        // Cotización → pedido (borrador). La cotización queda "converted".
+        g.MapPost("/orders/{id:guid}/convert", (Guid id, HttpContext ctx, ITenantDatabase db, IPartnerLookup partners, IItemLookup items, IParameters pars, INumberSeries numbering, IAuditWriter audit) =>
+            db.RunAsync(ctx, async c =>
+            {
+                var ct = ctx.RequestAborted;
+                await using var tx = await c.BeginTransactionAsync(ct);
+                var q = await Store.HeaderAsync(c, tx, id, true, ct);
+                if (q is null) return Results.NotFound();
+                if (q.DocType != SalesDocTypes.Quotation) return Problem(409, "Solo las cotizaciones se convierten en pedido.");
+                if (q.Status != OrderStatuses.Draft) return Problem(409, "Solo se convierten cotizaciones vigentes (en borrador).");
+                if (q.ValidUntil is { } v && v < Today) return Problem(409, "La cotización está vencida.");
+                var lines = await Store.LinesAsync(c, tx, id, ct);
+                var req = new SaveOrderRequest(SalesDocTypes.Order, q.PartnerId, Today, null, q.Notes, lines.Select(l => new OrderLineInput(l.ItemId, l.WarehouseId, l.Qty, l.Price, l.Disc)).ToList());
+                var built = await Build(req, c, partners, items, pars, ct);
+                if (built.Error is not null) return Problem(409, built.Error);
+                await numbering.EnsureAsync(c, tx, "sales.order", "PE", ct);
+                var number = (await numbering.NextAsync(c, tx, "sales.order", "PE", ct)).Formatted;
+                var newId = Guid.NewGuid();
+                var h = built.Header! with { Id = newId, Number = number, DocType = SalesDocTypes.Order, QuotationId = id, CreatedBy = CurrentUser.Id(ctx), Status = OrderStatuses.Draft };
+                await Store.InsertHeaderAsync(c, tx, h, ct);
+                await Store.ReplaceLinesAsync(c, tx, newId, built.Lines!, ct);
+                await Store.SetStatusAsync(c, tx, id, OrderStatuses.Converted, null, false, ct);
+                await audit.WriteAsync(c, tx, ctx, "sales.convert", "sales_order", newId.ToString(), new { quotation = q.Number, order = number }, ct);
+                await tx.CommitAsync(ct);
+                return Results.Created($"/api/sales/orders/{newId}", await Store.DetailAsync(c, null, newId, ct));
+            })).RequireAuthorization(SalesPermissions.Manage);
+
+        // Confirmar pedido: pasa por el motor de aprobaciones. Si queda pendiente, se vuelve a llamar tras la decisión.
+        g.MapPost("/orders/{id:guid}/confirm", (Guid id, HttpContext ctx, ITenantDatabase db, IApprovalGate gate, IAuditWriter audit) =>
+            db.RunAsync(ctx, async c =>
+            {
+                var ct = ctx.RequestAborted;
+                await using var tx = await c.BeginTransactionAsync(ct);
+                var h = await Store.HeaderAsync(c, tx, id, true, ct);
+                if (h is null) return Results.NotFound();
+                if (h.DocType != SalesDocTypes.Order) return Problem(409, "Solo se confirman pedidos; convierta la cotización primero.");
+                if (h.Status is not (OrderStatuses.Draft or OrderStatuses.PendingApproval)) return Problem(409, $"Un pedido en estado '{h.Status}' no puede confirmarse.");
+                var lines = await Store.LinesAsync(c, tx, id, ct);
+                var facts = new Dictionary<string, decimal> { [ApprovalFacts.Amount] = h.Totals.Total, [ApprovalFacts.DiscountPct] = lines.Max(l => l.Disc) };
+                var snapshot = JsonSerializer.Serialize(new { h.Number, h.PartnerName, h.Totals.Total, lines = lines.Select(l => new { l.ItemCode, l.Qty, l.Price, l.Disc }) });
+                var outcome = await gate.EvaluateAsync(c, tx, new(ApprovalDocType, id, h.Number, CurrentUser.Id(ctx), CurrentUser.Username(ctx), facts, snapshot), ct);
+                var confirmed = outcome.State is ApprovalStates.NotRequired or ApprovalStates.Approved;
+                await Store.SetStatusAsync(c, tx, id, confirmed ? OrderStatuses.Confirmed : OrderStatuses.PendingApproval, confirmed ? null : outcome.RequestId, confirmed, ct);
+                await audit.WriteAsync(c, tx, ctx, "sales.confirm", "sales_order", id.ToString(), new { h.Number, outcome = outcome.State }, ct);
+                await tx.CommitAsync(ct);
+                return Results.Ok(await Store.DetailAsync(c, null, id, ct));
+            })).RequireAuthorization(SalesPermissions.Confirm);
+
+        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit) =>
+            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit))).RequireAuthorization(SalesPermissions.Invoice);
+
+        g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
+            db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
+        g.MapGet("/invoices/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
+            db.RunAsync(ctx, async c => await Store.InvoiceAsync(c, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
+
+        // ---------- configuración (tasa de IGV y cuentas) ----------
+        g.MapGet("/setup", (HttpContext ctx, ITenantDatabase db, IParameters pars) =>
+            db.RunAsync(ctx, async c => Results.Ok(await SetupStatusAsync(c, pars, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
+        g.MapPost("/setup/apply-defaults", (HttpContext ctx, ITenantDatabase db, IParameters pars, IAuditWriter audit) =>
+            db.RunAsync(ctx, async c =>
+            {
+                var ct = ctx.RequestAborted;
+                await using var tx = await c.BeginTransactionAsync(ct);
+                var added = new List<string>();
+                foreach (var (key, (value, source)) in SalesParameters.Defaults)
+                    if (await pars.GetAsync(c, key, Today, ct) is null && await pars.AddAsync(c, tx, key, new DateOnly(2000, 1, 1), value, source, CurrentUser.Id(ctx), ct)) added.Add(key);
+                await audit.WriteAsync(c, tx, ctx, "sales.setup", "sales_setup", "defaults", new { added }, ct);
+                await tx.CommitAsync(ct);
+                return Results.Ok(await SetupStatusAsync(c, pars, ct));
+            })).RequireAuthorization(SalesPermissions.Setup);
+    }
+
+    private static async Task<SetupStatus> SetupStatusAsync(NpgsqlConnection c, IParameters pars, CancellationToken ct)
+    {
+        var items = new List<SetupItem>();
+        foreach (var (key, (value, source)) in SalesParameters.Defaults)
+            items.Add(new(key, (await pars.GetAsync(c, key, Today, ct))?.Value, value, source));
+        return new(items.All(i => i.CurrentValue is not null), items);
+    }
+
+    // ---------- armado y validación de un documento ----------
+    private sealed record Built(HeaderRow? Header, IReadOnlyList<LineRow>? Lines, string? Error);
+
+    private static async Task<Built> Build(SaveOrderRequest r, NpgsqlConnection c, IPartnerLookup partners, IItemLookup items, IParameters pars, CancellationToken ct)
+    {
+        if (OrderRules.Validate(r, false) is { } why) return new(null, null, why);
+        var p = await partners.GetAsync(c, r.PartnerId, ct);
+        if (p is null || !p.IsActive || !p.IsCustomer) return new(null, null, "El cliente no existe, está inactivo o no está marcado como cliente.");
+        var rate = await pars.GetAsync(c, SalesParameters.IgvRate, r.IssueDate, ct);
+        if (rate is null || !decimal.TryParse(rate.Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var igvRate) || igvRate is < 0 or > 1)
+            return new(null, null, "Falta configurar la tasa del IGV (parámetro tax.igv_rate). Use la configuración de ventas.");
+        var found = await items.FindAsync(c, r.Lines.Select(l => l.ItemId), ct);
+        var rows = new List<LineRow>();
+        for (var i = 0; i < r.Lines.Count; i++)
+        {
+            var l = r.Lines[i]; var n = i + 1;
+            if (!found.TryGetValue(l.ItemId, out var it) || !it.IsActive) return new(null, null, $"Línea {n}: el artículo no existe o está inactivo.");
+            if (!it.IsSold) return new(null, null, $"Línea {n}: el artículo {it.Code} no está marcado para venta.");
+            if (it.Kind == "inventory" && l.WarehouseId is null) return new(null, null, $"Línea {n}: indique el almacén de salida para el artículo {it.Code}.");
+            var price = l.UnitPrice ?? it.ListPrice;
+            var net = SalesCalculator.LineNet(new(l.Quantity, price, l.DiscountPct, it.TaxAffectation));
+            rows.Add(new(n, it.Id, it.Code, it.Name, it.UomCode, it.Kind == "inventory" ? l.WarehouseId : null, it.Kind, l.Quantity, price, l.DiscountPct, it.TaxAffectation, net));
+        }
+        var totals = SalesCalculator.Compute(rows.Select(x => new CalcLine(x.Qty, x.Price, x.Disc, x.Aff)).ToList(), igvRate);
+        if (totals.Total <= 0) return new(null, null, "El total del documento debe ser mayor que cero.");
+        var header = new HeaderRow(Guid.Empty, "", r.DocType ?? SalesDocTypes.Order, OrderStatuses.Draft, p.Id, p.Name, p.DocType, p.DocNumber, r.IssueDate, r.ValidUntil, r.Notes?.Trim(), null, totals, igvRate, null, null);
+        return new(header, rows, null);
+    }
+
+    private static async Task<IResult> Save(Guid? id, SaveOrderRequest r, HttpContext ctx, NpgsqlConnection c, IPartnerLookup partners, IItemLookup items, IParameters pars,
+        INumberSeries numbering, IAuditWriter audit, IApprovalGate? gate = null)
+    {
+        var ct = ctx.RequestAborted;
+        if (OrderRules.Validate(r, id is null) is { } why) return Problem(400, why);
+        var built = await Build(r, c, partners, items, pars, ct);
+        if (built.Error is not null) return Problem(400, built.Error);
+
+        await using var tx = await c.BeginTransactionAsync(ct);
+        if (id is null)
+        {
+            var (type, code) = r.DocType == SalesDocTypes.Quotation ? ("sales.quotation", "CT") : ("sales.order", "PE");
+            await numbering.EnsureAsync(c, tx, type, code, ct);
+            var number = (await numbering.NextAsync(c, tx, type, code, ct)).Formatted;
+            var nid = Guid.NewGuid();
+            await Store.InsertHeaderAsync(c, tx, built.Header! with { Id = nid, Number = number, DocType = r.DocType!, CreatedBy = CurrentUser.Id(ctx) }, ct);
+            await Store.ReplaceLinesAsync(c, tx, nid, built.Lines!, ct);
+            await audit.WriteAsync(c, tx, ctx, "sales.create", "sales_order", nid.ToString(), new { number, r.DocType, total = built.Header!.Totals.Total }, ct);
+            await tx.CommitAsync(ct);
+            return Results.Created($"/api/sales/orders/{nid}", await Store.DetailAsync(c, null, nid, ct));
+        }
+        var cur = await Store.HeaderAsync(c, tx, id.Value, true, ct);
+        if (cur is null) return Results.NotFound();
+        if (cur.Status is not (OrderStatuses.Draft or OrderStatuses.PendingApproval)) return Problem(409, $"Un documento en estado '{cur.Status}' no se edita.");
+        if (gate is not null) await gate.CancelPendingAsync(c, tx, ApprovalDocType, id.Value, ct);   // editar reinicia el proceso de aprobación
+        await Store.UpdateHeaderAsync(c, tx, built.Header! with { Id = id.Value, Status = OrderStatuses.Draft }, ct);
+        await Store.ReplaceLinesAsync(c, tx, id.Value, built.Lines!, ct);
+        await audit.WriteAsync(c, tx, ctx, "sales.update", "sales_order", id.Value.ToString(), new { cur.Number, total = built.Header!.Totals.Total }, ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(await Store.DetailAsync(c, null, id.Value, ct));
+    }
+
+    // ---------- facturación: salida de stock + costo de ventas + asiento + comprobante, todo en una transacción ----------
+    private static async Task<IResult> Invoice(Guid id, InvoiceRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit)
+    {
+        var ct = ctx.RequestAborted;
+        if (r.SeriesCode is null || !InvoiceSeries().IsMatch(r.SeriesCode)) return Problem(400, "Serie inválida: las facturas usan F más tres letras o dígitos (p. ej. F001).");
+        var issue = r.IssueDate ?? Today;
+        if (issue > Today) return Problem(400, "La fecha de emisión no puede ser futura.");
+
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var h = await Store.HeaderAsync(c, tx, id, true, ct);
+        if (h is null) return Results.NotFound();
+        if (h.DocType != SalesDocTypes.Order || h.Status != OrderStatuses.Confirmed) return Problem(409, "Solo se factura un pedido confirmado (y aprobado, si lo requería).");
+        if (issue < h.IssueDate) return Problem(400, "La factura no puede tener fecha anterior al pedido.");
+        var due = r.DueDate ?? issue;
+        if (due < issue) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
+        if (h.PartnerDocType == "6" && h.PartnerDocNumber is null) return Problem(409, "El cliente no tiene RUC registrado.");
+
+        string? Acc(ParameterValue? p) => p?.Value;
+        var receivable = Acc(await pars.GetAsync(c, SalesParameters.Receivable, issue, ct));
+        var revGoods = Acc(await pars.GetAsync(c, SalesParameters.RevenueGoods, issue, ct));
+        var revServ = Acc(await pars.GetAsync(c, SalesParameters.RevenueServices, issue, ct));
+        var igvAcc = Acc(await pars.GetAsync(c, SalesParameters.Igv, issue, ct));
+        var cogsAcc = Acc(await pars.GetAsync(c, SalesParameters.Cogs, issue, ct));
+        var invAcc = Acc(await pars.GetAsync(c, SalesParameters.Inventory, issue, ct));
+        if (new[] { receivable, revGoods, revServ, igvAcc, cogsAcc, invAcc }.Any(x => x is null)) return Problem(409, "Faltan cuentas contables de ventas. Complete la configuración de ventas.");
+
+        var lines = await Store.LinesAsync(c, tx, id, ct);
+        var invoiceId = Guid.NewGuid();
+
+        // 1) salida de inventario (costo de ventas)
+        var costByLine = new Dictionary<int, decimal>();
+        string? movNumber = null; Guid? movId = null;
+        var stockLines = lines.Where(l => l.Kind == "inventory").ToList();
+        if (stockLines.Count > 0)
+        {
+            var draft = new MovementDraft("issue", issue, $"Venta {h.Number}", "sales.invoice", h.Number,
+                stockLines.Select(l => new MovementLineDraft(l.ItemId, l.WarehouseId!.Value, l.Qty)).ToList());
+            var mv = await inventory.PostAsync(c, tx, draft, CurrentUser.Id(ctx), ct);
+            if (!mv.Ok) return Problem(409, $"Inventario: {mv.Error}");
+            movNumber = mv.Movement!.Number; movId = mv.Movement.Id;
+            for (var i = 0; i < stockLines.Count; i++) costByLine[stockLines[i].LineNo] = Math.Abs(mv.Movement.Lines[i].ValueDelta);
+        }
+        var cost = costByLine.Values.Sum();
+
+        // 2) número del comprobante (gapless dentro de esta transacción)
+        await numbering.EnsureAsync(c, tx, "sales.invoice", r.SeriesCode, ct);
+        var number = (await numbering.NextAsync(c, tx, "sales.invoice", r.SeriesCode, ct)).Formatted;
+
+        // 3) asiento contable
+        var revenueGoods = lines.Where(l => l.Kind != "service").Sum(l => l.Net);
+        var revenueServices = lines.Where(l => l.Kind == "service").Sum(l => l.Net);
+        var jl = new List<JournalLineDraft> { new(receivable!, h.Totals.Total, 0, $"Factura {number}") };
+        if (revenueGoods > 0) jl.Add(new(revGoods!, 0, revenueGoods, $"Ventas de bienes {number}"));
+        if (revenueServices > 0) jl.Add(new(revServ!, 0, revenueServices, $"Ventas de servicios {number}"));
+        if (h.Totals.Igv > 0) jl.Add(new(igvAcc!, 0, h.Totals.Igv, $"IGV {number}"));
+        if (cost > 0) { jl.Add(new(cogsAcc!, cost, 0, $"Costo de ventas {number}")); jl.Add(new(invAcc!, 0, cost, $"Salida de existencias {number}")); }
+        var je = await journal.PostAsync(c, tx, new(issue, $"Factura {number} — {h.PartnerName}", "sales.invoice", number, jl), CurrentUser.Id(ctx), ct);
+        if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
+
+        // 4) comprobante
+        await using (var ins = new NpgsqlCommand("""
+            insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by)
+            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by)
+            """, c, tx))
+        {
+            ins.Parameters.AddWithValue("id", invoiceId); ins.Parameters.AddWithValue("num", number); ins.Parameters.AddWithValue("o", id); ins.Parameters.AddWithValue("p", h.PartnerId);
+            ins.Parameters.AddWithValue("pn", h.PartnerName); ins.Parameters.AddWithValue("pdt", h.PartnerDocType); ins.Parameters.AddWithValue("pdn", (object?)h.PartnerDocNumber ?? DBNull.Value);
+            ins.Parameters.AddWithValue("d", issue); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("tx", h.Totals.Taxable); ins.Parameters.AddWithValue("ex", h.Totals.Exempt);
+            ins.Parameters.AddWithValue("un", h.Totals.Unaffected); ins.Parameters.AddWithValue("igv", h.Totals.Igv); ins.Parameters.AddWithValue("tot", h.Totals.Total); ins.Parameters.AddWithValue("cost", cost);
+            ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("mv", (object?)movId ?? DBNull.Value);
+            ins.Parameters.AddWithValue("mn", (object?)movNumber ?? DBNull.Value); ins.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
+            await ins.ExecuteNonQueryAsync(ct);
+        }
+        foreach (var l in lines)
+        {
+            await using var il = new NpgsqlCommand("insert into sales.invoice_lines(invoice_id, line_no, item_code, description, quantity, unit_price, discount_pct, affectation, net_amount, cost_value) values (@i, @n, @c, @d, @q, @p, @ds, @a, @net, @cv)", c, tx);
+            il.Parameters.AddWithValue("i", invoiceId); il.Parameters.AddWithValue("n", l.LineNo); il.Parameters.AddWithValue("c", l.ItemCode); il.Parameters.AddWithValue("d", l.Description);
+            il.Parameters.AddWithValue("q", l.Qty); il.Parameters.AddWithValue("p", l.Price); il.Parameters.AddWithValue("ds", l.Disc); il.Parameters.AddWithValue("a", l.Aff);
+            il.Parameters.AddWithValue("net", l.Net); il.Parameters.AddWithValue("cv", costByLine.GetValueOrDefault(l.LineNo));
+            await il.ExecuteNonQueryAsync(ct);
+        }
+        await Store.SetStatusAsync(c, tx, id, OrderStatuses.Invoiced, h.ApprovalRequestId, false, ct);
+        await audit.WriteAsync(c, tx, ctx, "sales.invoice", "sales_invoice", invoiceId.ToString(), new { number, order = h.Number, h.Totals.Total, cost, journal = je.Entry.Number, inventory = movNumber }, ct);
+        await tx.CommitAsync(ct);
+        return Results.Created($"/api/sales/invoices/{invoiceId}", await Store.InvoiceAsync(c, invoiceId, ct));
+    }
+}

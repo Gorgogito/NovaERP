@@ -45,4 +45,7 @@ internal sealed class ParametersReader : IParameters
         var p = await SettingsStore.ParameterOnAsync((NpgsqlConnection)connection, key, date, ct);
         return p is null ? null : new ParameterValue(p.Key, p.ValidFrom, p.Value, p.Source);
     }
+
+    public Task<bool> AddAsync(DbConnection connection, DbTransaction transaction, string key, DateOnly validFrom, string value, string source, Guid? userId, CancellationToken ct = default)
+        => SettingsStore.InsertParameterAsync((NpgsqlConnection)connection, (NpgsqlTransaction)transaction, new SaveParameterRequest(key, validFrom, value, source), userId, ct);
 }
