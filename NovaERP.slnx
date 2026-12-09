@@ -11,6 +11,10 @@
     <Project Path="src/Modules/Accounting/NovaERP.Modules.Accounting.Contracts/NovaERP.Modules.Accounting.Contracts.csproj" />
     <Project Path="src/Modules/Accounting/NovaERP.Modules.Accounting/NovaERP.Modules.Accounting.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Crm/">
+    <Project Path="src/Modules/Crm/NovaERP.Modules.Crm.Contracts/NovaERP.Modules.Crm.Contracts.csproj" />
+    <Project Path="src/Modules/Crm/NovaERP.Modules.Crm/NovaERP.Modules.Crm.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/MasterData/">
     <Project Path="src/Modules/MasterData/NovaERP.Modules.MasterData.Contracts/NovaERP.Modules.MasterData.Contracts.csproj" />
     <Project Path="src/Modules/MasterData/NovaERP.Modules.MasterData/NovaERP.Modules.MasterData.csproj" />

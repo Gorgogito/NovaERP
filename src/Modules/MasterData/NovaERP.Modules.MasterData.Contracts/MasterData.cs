@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 
 namespace NovaERP.Modules.MasterData.Contracts;
@@ -86,3 +87,10 @@ public sealed record SaveItemRequest(string Code, string Name, string Kind, stri
     decimal ListPrice, string? CurrencyCode, bool IsActive, IReadOnlyDictionary<string, JsonElement>? Udf);
 public sealed record ItemDto(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsSold, bool IsPurchased, string TaxAffectation,
     decimal ListPrice, string CurrencyCode, bool IsActive, JsonElement Udf);
+
+/// <summary>Consulta mínima de socios para otros módulos (CRM, ventas…), sin exponer las tablas.</summary>
+public interface IPartnerLookup
+{
+    /// <summary>Devuelve el nombre del socio activo, o null si no existe o está inactivo.</summary>
+    Task<string?> ActiveNameAsync(DbConnection connection, Guid partnerId, CancellationToken ct = default);
+}
