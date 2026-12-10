@@ -28,3 +28,12 @@ La factura y la boleta comparten `sales.invoices` (`doc_type_code`). Las notas v
 Un comprobante rechazado por SUNAT/OSE no tiene validez. El ERP no lo revierte solo: un usuario con `sales.void` usa **Revertir**, que deshace asiento, salida de stock y saldo por cobrar y lo registra en `sales.voidings`. El contra-asiento lleva la fecha del comprobante si el periodo sigue abierto (si no, la de hoy); el stock se revierte hoy. Desde que llega el rechazo, el saldo queda retenido (no admite cobros). En una factura, el pedido vuelve a «confirmado» y se factura con otro número (el rechazado no se reutiliza). Con cobros aplicados hay que revertirlos antes. La unicidad «un comprobante vigente por pedido» la garantiza un trigger.
 
 La misma regla de saldo impide anular una nota de débito ya cobrada.
+
+### Reemitir (2026-12-10)
+
+Cuando la operación sí ocurrió, **Reemitir** (`sales.void` y `sales.invoice`) sustituye al rechazado sin tocar el kardex: contra-asiento, el mismo asiento (mismas cuentas e importes) con el número nuevo, y el comprobante nuevo hereda el movimiento de stock, su costo, el saldo y los cobros. Cantidades, precios y cuentas no cambian; los datos del cliente se toman del maestro actual. Sirve para facturas, boletas y notas.
+
+- Fecha de emisión: la original si no han pasado más de 3 días calendario; si no, la de hoy. Puede indicarse otra, nunca anterior a la original.
+- Los asientos llevan la fecha de la operación original si su periodo sigue abierto (si no, la de hoy). El comprobante guarda `operation_date` y `replaces_id`.
+- Si el reemplazo se emite en otro mes, el reemplazo SIRE de ventas avisa: el periodo del IGV lo decide el contador.
+- Los cobros siguen aplicados al mismo saldo; su asiento conserva la referencia al número rechazado.

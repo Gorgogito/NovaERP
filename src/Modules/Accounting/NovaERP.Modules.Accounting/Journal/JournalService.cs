@@ -85,6 +85,13 @@ internal sealed class JournalService(INumberSeries numbering) : IJournalPosting
         return result is { Ok: true } ? result : new(null, status == 404 ? "El asiento no existe." : message ?? "No se pudo revertir el asiento.");
     }
 
+    public async Task<PostResult> RepeatAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid entryId, EntryRepeat repeat, Guid? userId, CancellationToken ct = default)
+    {
+        if (await JournalQueries.GetAsync(c, entryId, tx, ct) is not { } original) return new(null, "El asiento no existe.");
+        var lines = original.Lines.Select(l => new JournalLineDraft(l.AccountCode, l.Debit, l.Credit, l.Description?.Replace(repeat.OldNumber, repeat.SourceRef), l.ForeignCurrency, l.ForeignAmount)).ToList();
+        return await InsertAsync(c, tx, new(repeat.Date, repeat.Description, original.SourceType, repeat.SourceRef, lines, repeat.Document), userId, reversesId: null, ct);
+    }
+
     /// <summary>Contra-asiento: mismas líneas con debe y haber invertidos.</summary>
     public async Task<(PostResult? Result, string? NotFoundOrConflict, int Status)> ReverseAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid entryId,
         DateOnly date, string? reason, Guid? userId, CancellationToken ct)

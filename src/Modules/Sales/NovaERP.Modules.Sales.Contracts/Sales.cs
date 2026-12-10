@@ -73,9 +73,12 @@ public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, Date
 public sealed record InvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal CostValue);
 public sealed record ElectronicStatusDto(Guid DocumentId, string Status, string? ResponseCode, string? ResponseDescription, string? Environment, int Attempts, string? LastError, DateTimeOffset? VoidedAt = null, bool VoidPending = false);
 public sealed record VoidRequest(string Reason);
+/// <summary>Reemisión de un rechazado. Todo es opcional: misma serie y, dentro del plazo de envío, misma fecha.</summary>
+public sealed record ReissueRequest(string? SeriesCode = null, DateOnly? IssueDate = null, DateOnly? DueDate = null);
 public sealed record InvoiceDto(Guid Id, string DocTypeCode, string Number, Guid OrderId, string OrderNumber, string PartnerName, string PartnerDocType, string? PartnerDocNumber, DateOnly IssueDate, DateOnly DueDate,
     decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines, ElectronicStatusDto? Electronic = null, IReadOnlyList<NoteSummary>? Notes = null,
-    bool Reverted = false);                                                              // anulado o revertido por rechazo
+    bool Reverted = false,                                                               // anulado, revertido o reemplazado
+    DateOnly? OperationDate = null, string? ReplacesNumber = null, string? ReplacedByNumber = null);
 public sealed record InvoiceSummary(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, decimal Total);
 
 /// <summary>Motivos admitidos de notas de crédito (catálogo 09) y débito (catálogo 10). Los demás motivos aún no se soportan.</summary>
@@ -104,7 +107,7 @@ public sealed record NoteRequest(string SeriesCode, string ReasonCode, string Re
 public sealed record NoteLineDto(int LineNo, int? InvoiceLineNo, string ItemCode, string Description, decimal Quantity, decimal UnitValue, string Affectation, decimal NetAmount);
 public sealed record NoteDto(Guid Id, string DocTypeCode, string Number, Guid InvoiceId, string InvoiceNumber, string PartnerName, string ReasonCode, string Reason, DateOnly IssueDate,
     decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber, string? InventoryNumber, IReadOnlyList<NoteLineDto> Lines, ElectronicStatusDto? Electronic = null);
-public sealed record NoteSummary(Guid Id, string DocTypeCode, string Number, string ReasonCode, DateOnly IssueDate, decimal Total, bool IsVoided, string? ElectronicStatus = null);
+public sealed record NoteSummary(Guid Id, string DocTypeCode, string Number, string ReasonCode, DateOnly IssueDate, decimal Total, bool IsVoided, string? ElectronicStatus = null, string? ReplacedByNumber = null);
 
 public sealed record SetupItem(string Key, string? CurrentValue, string SuggestedValue, string SuggestedSource);
 public sealed record SetupStatus(bool Complete, IReadOnlyList<SetupItem> Items);

@@ -119,7 +119,7 @@ internal sealed class SalesReversal(IJournalPosting journal, IInventoryPosting i
 
     public static async Task<DateOnly?> IssueDateAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct)
     {
-        await using var q = new NpgsqlCommand("select issue_date from sales.invoices where id = @id union all select issue_date from sales.notes where id = @id", c, tx);
+        await using var q = new NpgsqlCommand("select coalesce(operation_date, issue_date) from sales.invoices where id = @id union all select coalesce(operation_date, issue_date) from sales.notes where id = @id", c, tx);
         q.Parameters.AddWithValue("id", sourceId);
         await using var r = await q.ExecuteReaderAsync(ct);
         return await r.ReadAsync(ct) ? r.GetFieldValue<DateOnly>(0) : null;

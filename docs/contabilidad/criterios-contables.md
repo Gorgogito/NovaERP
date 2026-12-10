@@ -122,7 +122,7 @@ Revisado contra el código al 2026-12-10, que ya incluye la reversión por recha
 Correcto: retiene el saldo, exige estado `rejected`, el contra-asiento lleva la fecha del original, las notas revertidas dejan de consumir saldo y el pedido puede facturarse con otro número.
 
 Pendiente:
-1. **No existe «Reemitir» sin mover stock.** Hoy se revierte (stock con fecha de hoy) y se vuelve a facturar. Como el kardex no admite fechas anteriores, el reemplazo de un pedido con existencias solo puede fecharse hoy: puede quedar fuera del mes de la entrega, con costo distinto. Falta `replaces_id` y `fecha_operacion`.
+1. ~~No existe «Reemitir» sin mover stock.~~ Implementado (`reissue`, con `replaces_id` y `operation_date`). Por confirmar con el contador: en qué periodo se declara el IGV cuando el reemplazo cae en otro mes, y que el asiento del cobro previo conserve la referencia al número rechazado.
 2. Verificar que el cierre de periodo y la generación de libros se bloqueen con rechazados sin revertir (no encontré ese control).
 3. `sales.voidings` no distingue baja de rechazo salvo por el texto. Los registros deben distinguirlo: baja va en cero en RVIE; rechazado no va. Usar el estado de `einvoicing.documents` o una columna `kind`.
 4. Boleta con resumen rechazado por un dato suyo: sigue sin salida (A1.8.5).

@@ -69,6 +69,8 @@ internal static class Endpoints
             // Rechazado y revertido queda fuera del registro; sin revertir o sin respuesta, el mes no está cerrado.
             if (Status(d) == "rejected" && !d.Voided) blockers.Add($"{name} fue rechazado y no se ha revertido.");
             else if (Status(d) is "pending" or "send_error") blockers.Add($"{name} aún no tiene respuesta de SUNAT.");
+            if (r.Book == "rvie" && d.OperationDate is { } op && (op.Year, op.Month) != (r.Year, r.Month) && Status(d) != "rejected")
+                warnings.Add($"{name} reemplaza a un rechazado y la operación es de {op.Month:00}/{op.Year}: confirme con su contador en qué periodo declara el IGV.");
         }
         if (r.Book is not ("rvie" or "rce"))
         {

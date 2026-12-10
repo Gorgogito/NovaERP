@@ -35,6 +35,7 @@ export default function Sales() {
   const [voidReason, setVoidReason] = useState('')
   const [voidResult, setVoidResult] = useState<string | null>(null)
   const [voidError, setVoidError] = useState<string | null>(null)
+  const [reissue, setReissue] = useState({ series: '', date: '' })
 
   const wrap = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
   const refresh = () => Promise.all([orders.load(), invoices.load()])
@@ -58,7 +59,7 @@ export default function Sales() {
     const inv = await api.request<InvoiceDto>(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: { seriesCode: series || defaultSeries(), issueDate: null, dueDate: null } })
     setDetail(null); setVoiding(null); setVoidResult(null); setInvoice(inv); await refresh()
   })
-  const showInvoice = (id: string) => wrap(async () => { setDetail(null); setVoiding(null); setVoidResult(null); setInvoice(await api.request<InvoiceDto>(`/api/sales/invoices/${id}`)) })
+  const showInvoice = (id: string) => wrap(async () => { setDetail(null); setVoiding(null); setVoidResult(null); setReissue({ series: '', date: '' }); setInvoice(await api.request<InvoiceDto>(`/api/sales/invoices/${id}`)) })
   // Factura para clientes con RUC; boleta para el resto. El usuario puede cambiar la serie.
   const defaultSeries = () => (detail?.partnerDocType === '6' ? 'F001' : 'B001')
   const askVoid = (what: 'invoices' | 'notes', id: string) => { setVoiding({ what, id }); setVoidReason(''); setVoidResult(null); setVoidError(null) }
@@ -77,6 +78,17 @@ export default function Sales() {
   const revert = (what: 'invoices' | 'notes', id: string) => wrap(async () => {
     if (!invoice) return
     await api.request(`/api/sales/${what}/${id}/revert-rejected`, { method: 'POST' })
+    await showInvoice(invoice.id); await refresh()
+  })
+  // La operación sí ocurrió: se emite otro número y el comprobante nuevo hereda la salida de stock, el saldo y los cobros.
+  const reissueInvoice = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
+    if (!invoice) return
+    const next = await api.request<InvoiceDto>(`/api/sales/invoices/${invoice.id}/reissue`, { method: 'POST', body: { seriesCode: reissue.series || null, issueDate: reissue.date || null } })
+    await showInvoice(next.id); await refresh()
+  }) }
+  const reissueNote = (id: string) => wrap(async () => {
+    if (!invoice) return
+    await api.request(`/api/sales/notes/${id}/reissue`, { method: 'POST', body: {} })
     await showInvoice(invoice.id); await refresh()
   })
   const applyDefaults = () => wrap(async () => setSetup(await api.request<SetupStatus>('/api/sales/setup/apply-defaults', { method: 'POST' })))
@@ -147,15 +159,27 @@ export default function Sales() {
               {invoice.docTypeCode === '03' && invoice.electronic.status === 'pending' && <small> Las boletas se informan con el resumen diario (pestaña «Fact. electrónica»).</small>}</p>
           : <small>Sin comprobante electrónico.</small>}<br />
         {invoice.electronic?.voidedAt && <p role="status"><strong>Comprobante anulado.</strong> La venta, la cuenta por cobrar y la salida de inventario se revirtieron.</p>}
-        {invoice.electronic?.status === 'rejected' && (invoice.reverted
+        {invoice.replacesNumber && <p>Reemplaza a {invoice.replacesNumber}, rechazado · operación del {invoice.operationDate}</p>}
+        {invoice.electronic?.status === 'rejected' && (invoice.replacedByNumber
+          ? <p role="status"><strong>Rechazado y reemplazado</strong> por {invoice.replacedByNumber}.</p>
+          : invoice.reverted
           ? <p role="status"><strong>Rechazado y revertido.</strong> El pedido {invoice.orderNumber} puede facturarse de nuevo (con otro número) o cancelarse.</p>
-          : <p role="alert">SUNAT/OSE rechazó el comprobante: no tiene validez.{' '}
-              {can(SalesPerms.Void) && <button onClick={() => void revert('invoices', invoice.id)}>Revertir sus efectos</button>}</p>)}
+          : <div role="alert">
+              <p>SUNAT/OSE rechazó el comprobante: no tiene validez. Corrija la causa y elija una salida.</p>
+              {can(SalesPerms.Void) && can(SalesPerms.Invoice) && <form onSubmit={reissueInvoice} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input value={reissue.series} onChange={(e) => setReissue({ ...reissue, series: e.target.value.toUpperCase() })} placeholder={invoice.number.split('-')[0]} aria-label="Serie del reemplazo" style={{ width: 70 }} />
+                <input type="date" value={reissue.date} onChange={(e) => setReissue({ ...reissue, date: e.target.value })} aria-label="Fecha del reemplazo" />
+                <button>Reemitir</button>
+                <small>Si la venta se hizo: nuevo número, mismas cantidades e importes; no mueve stock. Sin fecha, se usa la original si está en plazo (3 días) y, si no, la de hoy.</small>
+              </form>}
+              {can(SalesPerms.Void) && <p><button onClick={() => void revert('invoices', invoice.id)}>Revertir sus efectos</button>{' '}
+                <small>Si la venta no se hizo o la mercadería volvió: repone el stock y el pedido queda por facturar.</small></p>}
+            </div>)}
         {invoice.electronic?.voidPending && <p role="status">Anulación en curso: revísela en «Fact. electrónica».</p>}
         {voidResult && <p role="status">{voidResult}</p>}
         {can(TreasuryPerms.Collect) && !invoice.reverted && !invoice.electronic?.voidPending && invoice.electronic?.status !== 'rejected' &&
           <CollectNow key={`${invoice.id}-${invoice.notes?.length ?? 0}`} docTypeCode={invoice.docTypeCode} number={invoice.number} />}
-        <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} onVoid={(id) => askVoid('notes', id)} onRevert={(id) => void revert('notes', id)} />
+        <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} onVoid={(id) => askVoid('notes', id)} onRevert={(id) => void revert('notes', id)} onReissue={(id) => void reissueNote(id)} />
         {can(SalesPerms.Void) && invoice.electronic?.status === 'accepted' && !invoice.electronic.voidedAt && !invoice.electronic.voidPending && !voiding &&
           <button onClick={() => askVoid('invoices', invoice.id)}>Anular comprobante</button>}
         {voiding && <Err msg={voidError} />}

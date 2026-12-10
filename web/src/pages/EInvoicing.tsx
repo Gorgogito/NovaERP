@@ -94,7 +94,7 @@ export default function EInvoicing() {
             <button onClick={() => void downloadBatch(b, 'xml')}>XML</button>
             {(b.status === 'accepted' || b.status === 'rejected') && <button onClick={() => void downloadBatch(b, 'cdr')}>CDR</button>}
           </td></tr>)}</tbody></table>
-      {docs.data.some((d) => d.status === 'rejected') && <p><small>Un comprobante rechazado no se reenvía ni admite notas. El ERP todavía no puede revertir su venta.</small></p>}
+      {docs.data.some((d) => d.status === 'rejected') && <p><small>Un comprobante rechazado no se reenvía ni admite notas: ábralo en «Ventas» para reemitirlo o revertir sus efectos.</small></p>}
     </section>
   )
 }

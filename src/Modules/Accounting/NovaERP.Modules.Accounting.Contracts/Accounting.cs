@@ -74,7 +74,12 @@ public interface IJournalPosting
     Task<PostResult> PostAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, JournalEntryDraft draft, Guid? userId, CancellationToken ct = default);
     /// <summary>Contra-asiento de un asiento ya registrado (p. ej. al anular su documento).</summary>
     Task<PostResult> ReverseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid entryId, DateOnly date, string? reason, Guid? userId, CancellationToken ct = default);
+    /// <summary>Registra otra vez las líneas de un asiento para el documento que reemplaza al suyo (mismas cuentas e importes).</summary>
+    Task<PostResult> RepeatAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid entryId, EntryRepeat repeat, Guid? userId, CancellationToken ct = default);
 }
+
+/// <param name="OldNumber">Número que se sustituye por <paramref name="SourceRef"/> en las glosas de las líneas.</param>
+public sealed record EntryRepeat(DateOnly Date, string Description, string SourceRef, string OldNumber, JournalDocument Document);
 
 public sealed record BookJournalLine(string EntryNumber, string Kind, DateOnly EntryDate, string EntryDescription, int LineNo, string AccountCode, decimal Debit, decimal Credit,
     string? Description, string? PartyDocType, string? PartyDocNumber, string? DocType, string? Series, string? Number, DateOnly? IssueDate, DateOnly? DueDate);

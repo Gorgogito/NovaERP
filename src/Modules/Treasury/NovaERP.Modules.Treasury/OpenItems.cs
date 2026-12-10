@@ -32,6 +32,19 @@ internal sealed class OpenItems : IOpenItems
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task ReplaceAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, DocumentReplacement r, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            update treasury.open_items set source_id = @new, doc_type = @dt, number = @n, issue_date = @d, due_date = coalesce(@due, due_date),
+                   partner_name = @pn, party_doc_type = @pt, party_doc_number = @pd, on_hold = false where source_id = @s and cancelled_at is null;
+            update treasury.adjustments set source_id = @new, doc_type = @dt, number = @n, date = @d where source_id = @s and cancelled_at is null;
+            """, c, tx);
+        cmd.Parameters.AddWithValue("s", sourceId); cmd.Parameters.AddWithValue("new", r.SourceId); cmd.Parameters.AddWithValue("dt", r.DocType); cmd.Parameters.AddWithValue("n", r.Number);
+        cmd.Parameters.AddWithValue("d", r.IssueDate); cmd.Parameters.Add(new NpgsqlParameter("due", NpgsqlTypes.NpgsqlDbType.Date) { Value = (object?)r.DueDate ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("pn", r.PartyName); cmd.Parameters.AddWithValue("pt", (object?)r.PartyDocType ?? DBNull.Value); cmd.Parameters.AddWithValue("pd", (object?)r.PartyDocNumber ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task CancelAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default)
     {
         await using var cmd = new NpgsqlCommand("""

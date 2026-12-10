@@ -64,6 +64,9 @@ public sealed record OpenItemDraft(Guid SourceId, string Kind, Guid PartnerId, s
 /// <summary>Documento que modifica el saldo de otro (nota de crédito: importe negativo; de débito: positivo).</summary>
 public sealed record AdjustmentDraft(Guid SourceId, Guid TargetSourceId, string DocType, string Number, DateOnly Date, decimal Amount);
 
+/// <param name="DueDate">Solo para documentos; un ajuste (nota) no tiene vencimiento.</param>
+public sealed record DocumentReplacement(Guid SourceId, string DocType, string Number, DateOnly IssueDate, DateOnly? DueDate, string PartyName, string? PartyDocType, string? PartyDocNumber);
+
 /// <summary>
 /// Puerto para que ventas y compras mantengan las cuentas por cobrar y por pagar. Se invoca dentro de la transacción del documento.
 /// </summary>
@@ -71,6 +74,8 @@ public interface IOpenItems
 {
     Task AddAsync(NpgsqlConnection c, NpgsqlTransaction tx, OpenItemDraft item, CancellationToken ct = default);
     Task AdjustAsync(NpgsqlConnection c, NpgsqlTransaction tx, AdjustmentDraft adjustment, CancellationToken ct = default);
+    /// <summary>El documento (o ajuste) de un origen pasa al que lo reemplaza, con sus cobros, y queda sin retener.</summary>
+    Task ReplaceAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, DocumentReplacement replacement, CancellationToken ct = default);
     /// <summary>Deja sin efecto el documento (o ajuste) generado por ese origen.</summary>
     Task CancelAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
     /// <summary>Importe ya cobrado o pagado contra el documento.</summary>

@@ -112,13 +112,14 @@ internal static class Store
     public static async Task<InvoiceDto?> InvoiceAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
     {
         InvoiceDto? inv;
-        await using (var cmd = new NpgsqlCommand("select i.id, i.number, i.order_id, o.number, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.cost_of_sales, i.journal_number, i.inventory_number, i.doc_type_code, exists(select 1 from sales.voidings v where v.source_id = i.id) from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c))
+        await using (var cmd = new NpgsqlCommand("select i.id, i.number, i.order_id, o.number, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.cost_of_sales, i.journal_number, i.inventory_number, i.doc_type_code, exists(select 1 from sales.voidings v where v.source_id = i.id), i.operation_date, (select number from sales.invoices p where p.id = i.replaces_id), (select number from sales.invoices n where n.replaces_id = i.id) from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) return null;
             inv = new(r.GetGuid(0), r.GetString(17), r.GetString(1), r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5), S(r, 6), DateOnly.FromDateTime(r.GetDateTime(7)), DateOnly.FromDateTime(r.GetDateTime(8)),
-                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetDecimal(14), S(r, 15), S(r, 16), [], Reverted: r.GetBoolean(18));
+                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetDecimal(14), S(r, 15), S(r, 16), [], Reverted: r.GetBoolean(18),
+                OperationDate: r.IsDBNull(19) ? null : r.GetFieldValue<DateOnly>(19), ReplacesNumber: S(r, 20), ReplacedByNumber: S(r, 21));
         }
         var lines = new List<InvoiceLineDto>();
         await using (var cmd = new NpgsqlCommand("select line_no, item_code, description, quantity, unit_price, discount_pct, affectation, net_amount, cost_value from sales.invoice_lines where invoice_id = @id order by line_no", c))
@@ -128,11 +129,11 @@ internal static class Store
             while (await r.ReadAsync(ct)) lines.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.GetString(6), r.GetDecimal(7), r.GetDecimal(8)));
         }
         var notes = new List<NoteSummary>();
-        await using (var cmd = new NpgsqlCommand("select id, doc_type_code, number, reason_code, issue_date, total, exists(select 1 from sales.voidings v where v.source_id = notes.id) from sales.notes where invoice_id = @id order by created_at", c))
+        await using (var cmd = new NpgsqlCommand("select id, doc_type_code, number, reason_code, issue_date, total, exists(select 1 from sales.voidings v where v.source_id = notes.id), (select number from sales.notes x where x.replaces_id = notes.id) from sales.notes where invoice_id = @id order by created_at", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
-            while (await r.ReadAsync(ct)) notes.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetBoolean(6)));
+            while (await r.ReadAsync(ct)) notes.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetBoolean(6), ReplacedByNumber: S(r, 7)));
         }
         return inv with { Lines = lines, Notes = notes };
     }
