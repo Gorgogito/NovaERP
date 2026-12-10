@@ -15,6 +15,7 @@ public sealed class SalesModule : IModule
     {
         services.AddSingleton(new TenantMigrationSet("sales", typeof(SalesModule).Assembly, "NovaERP.Modules.Sales.Migrations.Tenant"));
         services.AddSingleton(new ModulePermissions(Name, SalesPermissions.All));
+        services.AddSingleton<NovaERP.Modules.EInvoicing.Contracts.IVoidingListener, SalesVoidingListener>();
         var policies = services.AddAuthorizationBuilder();
         foreach (var p in SalesPermissions.All)
             policies.AddPolicy(p, policy => policy.RequireAuthenticatedUser().RequireClaim("perm", p));

@@ -26,6 +26,7 @@ internal static partial class Endpoints
     {
         var g = app.MapGroup("/api/sales");
         MapNotes(g);
+        MapVoiding(g);
 
         g.MapGet("/orders", (HttpContext ctx, ITenantDatabase db, string? docType, string? status, int? take) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.ListAsync(c, docType, status, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
@@ -307,6 +308,6 @@ internal static partial class Endpoints
     {
         var dto = await Store.InvoiceAsync(c, id, ct);
         if (dto is null) return null;
-        return await einv.GetAsync(c, id, ct) is { } e ? dto with { Electronic = new(e.Id, e.Status, e.ResponseCode, e.ResponseDescription, e.Environment, e.Attempts, e.LastError) } : dto;
+        return await einv.GetAsync(c, id, ct) is { } e ? dto with { Electronic = Status(e) } : dto;
     }
 }

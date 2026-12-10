@@ -32,6 +32,7 @@ public sealed class OseEmulatorGateway : IOseGateway
     private readonly object _gate = new();
     private readonly Queue<Fault> _faults = new();
     private readonly HashSet<string> _accepted = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _voided = new(StringComparer.Ordinal);
     private readonly Func<DateOnly> _today;
     private readonly int _maxAgeDays;
 
@@ -123,7 +124,7 @@ public sealed class OseEmulatorGateway : IOseGateway
         if (!TryDate(root.Element(Cbc + "ReferenceDate"), out var reference) || !TryDate(root.Element(Cbc + "IssueDate"), out var issue)) return ("EMU-028", "Fecha inválida.");
         if (issue.ToString("yyyyMMdd", CultureInfo.InvariantCulture) != name.Date) return ("EMU-062", "La fecha del identificador no es la de generación.");
         if (reference > issue) return ("EMU-063", "La fecha de los comprobantes no puede ser posterior a la del envío.");
-        return name.Kind == "RC" ? SummaryRules(root, name.Ruc) : ("EMU-069", "El emulador todavía no procesa comunicaciones de baja.");
+        return name.Kind == "RC" ? SummaryRules(root, name.Ruc) : VoidedRules(root, name.Ruc);
     }
 
     private static bool TryDate(XElement? e, out DateOnly date) => DateOnly.TryParseExact(V(e), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
@@ -151,9 +152,34 @@ public sealed class OseEmulatorGateway : IOseGateway
         lock (_gate)
         {
             if (keys.Any(k => k.Condition == "1" && _accepted.Contains(k.Key))) return ("EMU-026", "Un comprobante ya fue informado anteriormente.");
-            foreach (var k in keys.Where(k => k.Condition == "1")) _accepted.Add(k.Key);
+            if (keys.Any(k => k.Condition == "3" && _voided.Contains(k.Key))) return ("EMU-070", "El comprobante ya fue dado de baja.");
+            foreach (var k in keys) (k.Condition == "1" ? _accepted : _voided).Add(k.Key);
         }
         return ("0", "El resumen diario ha sido aceptado");
+    }
+
+    private (string, string) VoidedRules(XElement root, string ruc)
+    {
+        var sac = SummaryXmlBuilder.Sac;
+        var lines = root.Elements(sac + "VoidedDocumentsLine").ToList();
+        if (lines.Count is 0 or > SummaryXmlBuilder.MaxLines) return ("EMU-064", "La comunicación de baja debe tener de 1 a 500 líneas.");
+        var keys = new List<string>();
+        foreach (var l in lines)
+        {
+            var type = V(l.Element(Cbc + "DocumentTypeCode")); var series = V(l.Element(sac + "DocumentSerialID"));
+            // Las boletas y sus notas se anulan solo por el resumen diario (R.S. 000048-2026).
+            if (type is not ("01" or "07" or "08") || series.Length != 4 || series[0] != 'F') return ("EMU-071", "La comunicación de baja solo admite facturas y sus notas (serie F).");
+            if (!long.TryParse(V(l.Element(sac + "DocumentNumberID")), out var n) || n < 1 || n > 99_999_999) return ("EMU-066", "Correlativo inválido en una línea de la baja.");
+            if (V(l.Element(sac + "VoidReasonDescription")).Length == 0) return ("EMU-072", "La baja debe indicar el motivo.");
+            keys.Add($"{ruc}-{type}-{series}-{n:00000000}");
+        }
+        if (keys.Distinct().Count() != keys.Count) return ("EMU-026", "Hay comprobantes repetidos en la baja.");
+        lock (_gate)
+        {
+            if (keys.Any(_voided.Contains)) return ("EMU-070", "El comprobante ya fue dado de baja.");
+            foreach (var k in keys) _voided.Add(k);
+        }
+        return ("0", "La comunicación de baja ha sido aceptada");
     }
 
     private (string Code, string Description) Validate(string zipFileName, byte[] zip)

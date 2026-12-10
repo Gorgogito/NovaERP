@@ -6,8 +6,9 @@ public static class SalesPermissions
     public const string Manage = "sales.manage";        // crear, editar, cancelar, convertir
     public const string Confirm = "sales.confirm";      // confirmar pedidos
     public const string Invoice = "sales.invoice";      // emitir comprobantes
+    public const string Void = "sales.void";          // anular comprobantes
     public const string Setup = "sales.setup";          // cuentas contables e IGV
-    public static readonly IReadOnlyList<string> All = [Read, Manage, Confirm, Invoice, Setup];
+    public static readonly IReadOnlyList<string> All = [Read, Manage, Confirm, Invoice, Void, Setup];
 }
 
 /// <summary>Códigos SUNAT verificados (docs/09): catálogo 01 (tipo de documento), 07 (afectación del IGV) y 05 (tributo).</summary>
@@ -70,7 +71,8 @@ public sealed record OrderSummary(Guid Id, string Number, string DocType, string
 
 public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate);
 public sealed record InvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal CostValue);
-public sealed record ElectronicStatusDto(Guid DocumentId, string Status, string? ResponseCode, string? ResponseDescription, string? Environment, int Attempts, string? LastError);
+public sealed record ElectronicStatusDto(Guid DocumentId, string Status, string? ResponseCode, string? ResponseDescription, string? Environment, int Attempts, string? LastError, DateTimeOffset? VoidedAt = null, bool VoidPending = false);
+public sealed record VoidRequest(string Reason);
 public sealed record InvoiceDto(Guid Id, string DocTypeCode, string Number, Guid OrderId, string OrderNumber, string PartnerName, string PartnerDocType, string? PartnerDocNumber, DateOnly IssueDate, DateOnly DueDate,
     decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines, ElectronicStatusDto? Electronic = null, IReadOnlyList<NoteSummary>? Notes = null);
 public sealed record InvoiceSummary(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, decimal Total);
@@ -101,7 +103,7 @@ public sealed record NoteRequest(string SeriesCode, string ReasonCode, string Re
 public sealed record NoteLineDto(int LineNo, int? InvoiceLineNo, string ItemCode, string Description, decimal Quantity, decimal UnitValue, string Affectation, decimal NetAmount);
 public sealed record NoteDto(Guid Id, string DocTypeCode, string Number, Guid InvoiceId, string InvoiceNumber, string PartnerName, string ReasonCode, string Reason, DateOnly IssueDate,
     decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber, string? InventoryNumber, IReadOnlyList<NoteLineDto> Lines, ElectronicStatusDto? Electronic = null);
-public sealed record NoteSummary(Guid Id, string DocTypeCode, string Number, string ReasonCode, DateOnly IssueDate, decimal Total);
+public sealed record NoteSummary(Guid Id, string DocTypeCode, string Number, string ReasonCode, DateOnly IssueDate, decimal Total, bool IsVoided);
 
 public sealed record SetupItem(string Key, string? CurrentValue, string SuggestedValue, string SuggestedSource);
 public sealed record SetupStatus(bool Complete, IReadOnlyList<SetupItem> Items);

@@ -3,7 +3,7 @@ import { useLoad, Err } from './useLoad'
 import Notes from './Notes'
 import { useSession } from '../session'
 import { fmt } from '../money'
-import { SalesPerms, ORDER_STATUS, EDOC_STATUS, DOC_NAME, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
+import { SalesPerms, ORDER_STATUS, EDOC_STATUS, DOC_NAME, BATCH_STATUS, type BatchInfo, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
 
 interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
 const blank = (): Line => ({ itemId: '', warehouseId: '', quantity: '1', unitPrice: '', discountPct: '0' })
@@ -28,6 +28,9 @@ export default function Sales() {
   const [lines, setLines] = useState<Line[]>([blank()])
   const [series, setSeries] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const [voiding, setVoiding] = useState<{ what: 'invoices' | 'notes'; id: string } | null>(null)
+  const [voidReason, setVoidReason] = useState('')
+  const [voidResult, setVoidResult] = useState<string | null>(null)
 
   const wrap = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
   const refresh = () => Promise.all([orders.load(), invoices.load()])
@@ -51,9 +54,17 @@ export default function Sales() {
     const inv = await api.request<InvoiceDto>(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: { seriesCode: series || defaultSeries(), issueDate: null, dueDate: null } })
     setDetail(null); setInvoice(inv); await refresh()
   })
-  const showInvoice = (id: string) => wrap(async () => { setDetail(null); setInvoice(await api.request<InvoiceDto>(`/api/sales/invoices/${id}`)) })
+  const showInvoice = (id: string) => wrap(async () => { setDetail(null); setVoiding(null); setInvoice(await api.request<InvoiceDto>(`/api/sales/invoices/${id}`)) })
   // Factura para clientes con RUC; boleta para el resto. El usuario puede cambiar la serie.
   const defaultSeries = () => (detail?.partnerDocType === '6' ? 'F001' : 'B001')
+  const askVoid = (what: 'invoices' | 'notes', id: string) => { setVoiding({ what, id }); setVoidReason(''); setVoidResult(null) }
+  const confirmVoid = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
+    if (!voiding || !invoice) return
+    const batch = await api.request<BatchInfo>(`/api/sales/${voiding.what}/${voiding.id}/void`, { method: 'POST', body: { reason: voidReason } })
+    setVoiding(null)
+    await showInvoice(invoice.id)
+    setVoidResult(`Baja ${batch.code}: ${BATCH_STATUS[batch.status] ?? batch.status}${batch.lastError ? ` · ${batch.lastError}` : ''}`)
+  }) }
   const applyDefaults = () => wrap(async () => setSetup(await api.request<SetupStatus>('/api/sales/setup/apply-defaults', { method: 'POST' })))
 
   return (
@@ -121,7 +132,15 @@ export default function Sales() {
               {invoice.electronic.environment === 'SIMULACION' && <small> (ambiente de simulación, no válido ante SUNAT)</small>}
               {invoice.docTypeCode === '03' && invoice.electronic.status === 'pending' && <small> Las boletas se informan con el resumen diario (pestaña «Fact. electrónica»).</small>}</p>
           : <small>Sin comprobante electrónico.</small>}<br />
-        <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} />
+        {invoice.electronic?.voidedAt && <p role="status"><strong>Comprobante anulado.</strong> La venta y la salida de inventario se revirtieron.</p>}
+        {invoice.electronic?.voidPending && <p role="status">Anulación en curso: revísela en «Fact. electrónica».</p>}
+        {voidResult && <p role="status">{voidResult}</p>}
+        <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} onVoid={(id) => askVoid('notes', id)} />
+        {can(SalesPerms.Void) && invoice.electronic?.status === 'accepted' && !invoice.electronic.voidedAt && !invoice.electronic.voidPending && !voiding &&
+          <button onClick={() => askVoid('invoices', invoice.id)}>Anular comprobante</button>}
+        {voiding && <form onSubmit={confirmVoid} style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
+          <input placeholder="Motivo de la anulación" value={voidReason} onChange={(e) => setVoidReason(e.target.value)} minLength={3} maxLength={100} required style={{ flex: 1 }} />
+          <button>Confirmar anulación</button><button type="button" onClick={() => setVoiding(null)}>Cancelar</button></form>}
         <button onClick={() => setInvoice(null)}>Cerrar</button>
       </div>}
     </section>

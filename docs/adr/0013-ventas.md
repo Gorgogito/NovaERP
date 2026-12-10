@@ -19,3 +19,6 @@ Primer flujo transaccional completo. Usa aprobaciones (ADR 0009), inventario (AD
 - Las series de factura se limitan a `F` + 3 caracteres (confirmado: serie de 4 caracteres que inicia con F, correlativo hasta 8 posiciones; ver `docs/09`). Los códigos de tipo de documento y de afectación del IGV **sí** se verificaron contra el anexo oficial de SUNAT (`docs/09`); **boletas, notas de crédito/débito y envío al OSE no están implementados**: la factura todavía **no es un comprobante electrónico válido**.
 - No hay control de límite de crédito, moneda extranjera, descuentos globales, detracciones ni percepciones.
 - Con el pedido en borrador no se reserva stock: un pedido confirmado puede fallar al facturar por stock insuficiente.
+
+## Ampliación: boletas, notas y anulación
+La factura y la boleta comparten `sales.invoices` (`doc_type_code`). Las notas viven en `sales.notes` y las anulaciones aplicadas en `sales.voidings`; nada se edita ni se borra. Las notas de crédito revierten las cuentas de ingreso de la venta (el PCGE ofrece cuentas específicas de devoluciones y descuentos) y las notas de débito usan 77 (intereses) y 75 (penalidades) por parámetro. **Debe validarlo un contador.** Ver detalles en el ADR 0006.

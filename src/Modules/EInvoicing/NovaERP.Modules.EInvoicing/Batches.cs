@@ -122,7 +122,7 @@ internal sealed partial class ElectronicInvoicingService
     /// Avanza un envío: firma (si falta), lo envía (si no tiene ticket) y consulta el resultado. Idempotente y seguro de repetir.
     /// Nunca lanza por fallas del OSE: quedan en el estado del envío.
     /// </summary>
-    public async Task<BatchInfo?> ProcessBatchAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
+    public async Task<BatchInfo?> ProcessBatchAsync(NpgsqlConnection c, Guid id, CancellationToken ct = default)
     {
         string kind; DateOnly issueDate; int seq; byte[] unsigned; byte[]? signed; string? ticket;
         await using (var claim = new NpgsqlCommand("""
@@ -193,7 +193,7 @@ internal sealed partial class ElectronicInvoicingService
     }
 
     /// <summary>Registra la constancia del envío y su efecto sobre los comprobantes, en una sola transacción.</summary>
-    private static async Task ApplyResultAsync(NpgsqlConnection c, Guid id, ReceiptInfo cdr, byte[] receipt, CancellationToken ct)
+    private async Task ApplyResultAsync(NpgsqlConnection c, Guid id, ReceiptInfo cdr, byte[] receipt, CancellationToken ct)
     {
         await using var tx = await c.BeginTransactionAsync(ct);
         var accepted = cdr.Accepted;
@@ -221,6 +221,76 @@ internal sealed partial class ElectronicInvoicingService
             docs.Parameters.AddWithValue("env", (object?)cdr.Environment ?? DBNull.Value);
             await docs.ExecuteNonQueryAsync(ct);
         }
+
+        // Bajas: si se aceptó, se marca la anulación y el módulo dueño revierte sus asientos y stock en la misma transacción.
+        var voids = new List<(Guid Document, Guid Source, string Reason, Guid? User)>();
+        await using (var q = new NpgsqlCommand("select d.id, d.source_id, coalesce(i.reason, ''), b.created_by from einvoicing.batch_items i join einvoicing.documents d on d.id = i.document_id join einvoicing.batches b on b.id = i.batch_id where i.batch_id = @id and i.condition = 3 order by i.line_no", c, tx))
+        {
+            q.Parameters.AddWithValue("id", id);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) voids.Add((r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3)));
+        }
+        foreach (var v in voids)
+        {
+            if (accepted)
+                foreach (var listener in sp.GetServices<IVoidingListener>())
+                    if (await listener.OnVoidedAsync(c, tx, v.Source, v.Reason, v.User, ct) is { } problem)
+                    {
+                        // La baja fue aceptada pero no se pudo reflejar: no se registra nada y queda para reintentar.
+                        await tx.RollbackAsync(ct);
+                        await ReleaseBatch(c, id, "La baja fue aceptada, pero no se pudo registrar: " + problem, ct);
+                        return;
+                    }
+            await using var mark = new NpgsqlCommand(accepted
+                ? "update einvoicing.documents set voided_at = now(), last_error = null where id = @d"
+                : "update einvoicing.documents set last_error = 'La baja fue rechazada: ' || @why where id = @d", c, tx);
+            mark.Parameters.AddWithValue("d", v.Document);
+            if (!accepted) mark.Parameters.AddWithValue("why", $"{cdr.ResponseCode} {cdr.Description}");
+            await mark.ExecuteNonQueryAsync(ct);
+        }
         await tx.CommitAsync(ct);
+    }
+
+    /// <summary>Plazo para anular: 7 días calendario contados desde el día siguiente a la aceptación (docs/09).</summary>
+    private const int VoidingDays = 7;
+
+    public async Task<VoidResult> RequestVoidAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default)
+    {
+        await LockBatchesAsync(c, tx, ct);
+        var issuer = await IssuerAsync(c, tx, ct);
+        if (issuer is null) return new(null, "Faltan los datos del emisor.");
+        ElectronicDocInfo? doc;
+        await using (var q = new NpgsqlCommand($"select {InfoCols} from einvoicing.documents where source_id = @s", c, tx))
+        {
+            q.Parameters.AddWithValue("s", sourceId);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            doc = await r.ReadAsync(ct) ? ReadInfo(r) : null;
+        }
+        if (doc is null) return new(null, "El documento no tiene comprobante electrónico.");
+        if (doc.VoidedAt is not null) return new(null, "El comprobante ya está anulado.");
+        if (doc.VoidPending) return new(null, "Ya hay una anulación en curso para este comprobante.");
+        if (doc.Status != EDocStatuses.Accepted) return new(null, "Solo se anula un comprobante aceptado.");
+
+        DateOnly issued; DateOnly acceptedOn; string series; long number; string? summary;
+        await using (var q = new NpgsqlCommand("select coalesce(issue_date, created_at::date), coalesce(accepted_at, created_at), series, number, summary_data::text from einvoicing.documents where id = @id", c, tx))
+        {
+            q.Parameters.AddWithValue("id", doc.Id);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            await r.ReadAsync(ct);
+            issued = r.GetFieldValue<DateOnly>(0); acceptedOn = DateOnly.FromDateTime(r.GetFieldValue<DateTimeOffset>(1).UtcDateTime.AddHours(-5)); series = r.GetString(2); number = r.GetInt64(3); summary = r.IsDBNull(4) ? null : r.GetString(4);
+        }
+        if (Today.DayNumber - acceptedOn.DayNumber > VoidingDays)
+            return new(null, $"Pasó el plazo de {VoidingDays} días para anular: corrija con una nota de crédito.");
+
+        // Boletas y sus notas: resumen diario con estado «anulado». Facturas y sus notas: comunicación de baja.
+        var batchId = doc.Delivery == "summary"
+            ? await InsertBatchAsync(c, tx, BatchKinds.Summary, issued,
+                code => SummaryXmlBuilder.DailySummary(code, issued, Today, PartyOf(issuer),
+                    [new SummaryLine(doc.DocTypeCode, doc.Number, 3, System.Text.Json.JsonSerializer.Deserialize<SummaryData>(summary!, Json)!)]),
+                [(doc.Id, 3, reason)], userId, ct)
+            : await InsertBatchAsync(c, tx, BatchKinds.Voided, issued,
+                code => SummaryXmlBuilder.VoidedDocuments(code, issued, Today, PartyOf(issuer), [new VoidedLine(doc.DocTypeCode, series, number, reason)]),
+                [(doc.Id, 3, reason)], userId, ct);
+        return new(batchId, null);
     }
 }

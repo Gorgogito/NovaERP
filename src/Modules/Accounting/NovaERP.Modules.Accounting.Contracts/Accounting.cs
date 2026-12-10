@@ -57,4 +57,6 @@ public sealed record IncomeStatementDto(DateOnly From, DateOnly To, StatementSec
 public interface IJournalPosting
 {
     Task<PostResult> PostAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, JournalEntryDraft draft, Guid? userId, CancellationToken ct = default);
+    /// <summary>Contra-asiento de un asiento ya registrado (p. ej. al anular su documento).</summary>
+    Task<PostResult> ReverseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid entryId, DateOnly date, string? reason, Guid? userId, CancellationToken ct = default);
 }

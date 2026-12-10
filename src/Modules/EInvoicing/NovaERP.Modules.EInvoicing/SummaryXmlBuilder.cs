@@ -11,6 +11,8 @@ public sealed record SummaryData(string CustomerDocType, string CustomerDocNumbe
 /// <summary>Línea del resumen: Condition según el catálogo 19 (1 adicionar, 3 anulado).</summary>
 public sealed record SummaryLine(string DocTypeCode, string Number, int Condition, SummaryData Data);
 
+public sealed record VoidedLine(string DocTypeCode, string Series, long Number, string Reason);
+
 /// <summary>
 /// XML del resumen diario de boletas y notas (RC) y de la comunicación de baja (RA). La estructura sigue las guías y anexos de SUNAT leídos
 /// (docs/09); SUNAT no publica XSD accesibles para estos documentos y las versiones (CustomizationID) están sin verificar.
@@ -50,6 +52,19 @@ public static class SummaryXmlBuilder
             new XElement(Cbc + "CustomerAssignedAccountID", issuer.DocNumber),
             new XElement(Cbc + "AdditionalAccountID", issuer.DocType),
             new XElement(Cac + "Party", new XElement(Cac + "PartyLegalEntity", new XElement(Cbc + "RegistrationName", issuer.Name)))));
+
+    public static XDocument VoidedDocuments(string id, DateOnly referenceDate, DateOnly issueDate, EInvoiceParty issuer, IReadOnlyList<VoidedLine> lines)
+    {
+        var root = Root(Voided + "VoidedDocuments", "1.0", id, referenceDate, issueDate, issuer);
+        for (var i = 0; i < lines.Count; i++)
+            root.Add(new XElement(Sac + "VoidedDocumentsLine",
+                new XElement(Cbc + "LineID", i + 1),
+                new XElement(Cbc + "DocumentTypeCode", lines[i].DocTypeCode),
+                new XElement(Sac + "DocumentSerialID", lines[i].Series),
+                new XElement(Sac + "DocumentNumberID", lines[i].Number.ToString(CultureInfo.InvariantCulture)),
+                new XElement(Sac + "VoidReasonDescription", lines[i].Reason)));
+        return new XDocument(new XDeclaration("1.0", "UTF-8", null), root);
+    }
 
     public static XDocument DailySummary(string id, DateOnly referenceDate, DateOnly issueDate, EInvoiceParty issuer, IReadOnlyList<SummaryLine> lines)
     {

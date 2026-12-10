@@ -68,7 +68,15 @@ public sealed record EInvoiceRequest(string DocTypeCode, string Series, long Num
 /// <param name="SourceId">Documento de ventas que lo originó (factura, boleta o nota).</param>
 /// <param name="Delivery">"direct" (envío individual) o "summary" (se informa en el resumen diario).</param>
 public sealed record ElectronicDocInfo(Guid Id, Guid SourceId, string DocTypeCode, string Number, string Status, string? ResponseCode, string? ResponseDescription,
-    string? Environment, int Attempts, DateTimeOffset? LastAttemptAt, string? LastError, DateTimeOffset CreatedAt, string Delivery);
+    string? Environment, int Attempts, DateTimeOffset? LastAttemptAt, string? LastError, DateTimeOffset CreatedAt, string Delivery, DateTimeOffset? VoidedAt = null, bool VoidPending = false);
+
+public sealed record VoidResult(Guid? BatchId, string? Error) { public bool Ok => BatchId is not null; }
+
+/// <summary>Lo implementa el módulo dueño del documento: reacciona cuando su baja es aceptada. Devuelve el motivo si no puede registrarla.</summary>
+public interface IVoidingListener
+{
+    Task<string?> OnVoidedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default);
+}
 
 public sealed record PrepareResult(Guid? DocumentId, string? Error) { public bool Ok => DocumentId is not null; }
 
@@ -83,4 +91,7 @@ public interface IElectronicInvoicing
     /// <summary>Firma (si falta) y envía al OSE. Nunca lanza por fallas del OSE: el resultado queda en el estado del documento.</summary>
     Task<ElectronicDocInfo?> SendAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default);
     Task<ElectronicDocInfo?> GetAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default);
+    /// <summary>Genera, dentro de la transacción del llamador, la baja de un comprobante aceptado. Se envía con <see cref="ProcessBatchAsync"/>.</summary>
+    Task<VoidResult> RequestVoidAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default);
+    Task<BatchInfo?> ProcessBatchAsync(NpgsqlConnection c, Guid batchId, CancellationToken ct = default);
 }

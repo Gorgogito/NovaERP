@@ -46,4 +46,6 @@ public sealed record KardexDto(Guid ItemId, string ItemCode, string ItemName, Gu
 public interface IInventoryPosting
 {
     Task<MovementResult> PostAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, MovementDraft draft, Guid? userId, CancellationToken ct = default);
+    /// <summary>Deshace exactamente un movimiento (cantidad y valor).</summary>
+    Task<MovementResult> ReverseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid movementId, DateOnly date, string? reason, Guid? userId, CancellationToken ct = default);
 }

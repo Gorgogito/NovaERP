@@ -159,6 +159,12 @@ internal sealed class InventoryService(INumberSeries numbering, IItemLookup item
         return new(q, v);
     }
 
+    async Task<MovementResult> IInventoryPosting.ReverseAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid movementId, DateOnly date, string? reason, Guid? userId, CancellationToken ct)
+    {
+        var (result, message, status) = await ReverseAsync(c, tx, movementId, date, reason, userId, ct);
+        return result is { Ok: true } ? result : Fail(status == 404 ? "El movimiento no existe." : message ?? "No se pudo revertir el movimiento.");
+    }
+
     /// <summary>Reversa: deshace exactamente los efectos (cantidad y valor) del movimiento original.</summary>
     public async Task<(MovementResult? Result, string? Message, int Status)> ReverseAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid movementId, DateOnly date, string? reason, Guid? userId, CancellationToken ct)
     {

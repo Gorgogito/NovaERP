@@ -128,11 +128,11 @@ internal static class Store
             while (await r.ReadAsync(ct)) lines.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.GetString(6), r.GetDecimal(7), r.GetDecimal(8)));
         }
         var notes = new List<NoteSummary>();
-        await using (var cmd = new NpgsqlCommand("select id, doc_type_code, number, reason_code, issue_date, total from sales.notes where invoice_id = @id order by created_at", c))
+        await using (var cmd = new NpgsqlCommand("select id, doc_type_code, number, reason_code, issue_date, total, exists(select 1 from sales.voidings v where v.source_id = notes.id) from sales.notes where invoice_id = @id order by created_at", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
-            while (await r.ReadAsync(ct)) notes.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5)));
+            while (await r.ReadAsync(ct)) notes.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetBoolean(6)));
         }
         return inv with { Lines = lines, Notes = notes };
     }

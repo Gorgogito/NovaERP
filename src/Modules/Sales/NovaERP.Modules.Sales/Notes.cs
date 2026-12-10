@@ -46,7 +46,7 @@ internal static partial class Endpoints
         return await einv.GetAsync(c, id, ct) is { } e ? dto with { Electronic = Status(e) } : dto;
     }
 
-    private static ElectronicStatusDto Status(ElectronicDocInfo e) => new(e.Id, e.Status, e.ResponseCode, e.ResponseDescription, e.Environment, e.Attempts, e.LastError);
+    private static ElectronicStatusDto Status(ElectronicDocInfo e) => new(e.Id, e.Status, e.ResponseCode, e.ResponseDescription, e.Environment, e.Attempts, e.LastError, e.VoidedAt, e.VoidPending);
 
     private static async Task<(Original? Invoice, List<OriginalLine> Lines)> LoadOriginalAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid id, CancellationToken ct)
     {
@@ -70,7 +70,8 @@ internal static partial class Endpoints
             join sales.invoices i on i.id = il.invoice_id
             join sales.order_lines ol on ol.order_id = i.order_id and ol.line_no = il.line_no
             left join lateral (select sum(nl.returned_qty) as qty, sum(nl.net_amount) as net from sales.note_lines nl join sales.notes n on n.id = nl.note_id
-                               where n.invoice_id = i.id and n.doc_type_code = '07' and nl.invoice_line_no = il.line_no) u on true
+                               where n.invoice_id = i.id and n.doc_type_code = '07' and nl.invoice_line_no = il.line_no
+                                 and not exists (select 1 from sales.voidings v where v.source_id = n.id)) u on true
             where il.invoice_id = @id order by il.line_no
             """, c, tx))
         {
@@ -161,6 +162,7 @@ internal static partial class Endpoints
         if (r.SeriesCode[0] != letter) return Problem(400, $"La serie de la nota debe empezar con {letter}, como el comprobante que modifica.");
         if (issue < inv.IssueDate) return Problem(400, "La nota no puede tener fecha anterior al comprobante.");
         var electronic = await einv.GetAsync(c, invoiceId, ct);
+        if (electronic is { VoidedAt: not null } or { VoidPending: true }) return Problem(409, "El comprobante está anulado o en proceso de anulación.");
         if (electronic?.Status != EDocStatuses.Accepted)
             return Problem(409, "Solo se emiten notas sobre comprobantes ya aceptados" + (letter == 'B' ? " (informe la boleta en el resumen diario)." : "."));
 
@@ -174,7 +176,7 @@ internal static partial class Endpoints
         var igv = R2(taxable * inv.IgvRate);
         if (credit && original.All(o => o.UsedNet + lines.Where(l => l.Source!.LineNo == o.LineNo).Sum(l => l.Net) == o.Net))
         {
-            await using var q = new NpgsqlCommand("select coalesce(sum(igv), 0) from sales.notes where invoice_id = @i and doc_type_code = '07'", c, tx);
+            await using var q = new NpgsqlCommand("select coalesce(sum(igv), 0) from sales.notes n where n.invoice_id = @i and n.doc_type_code = '07' and not exists (select 1 from sales.voidings v where v.source_id = n.id)", c, tx);
             q.Parameters.AddWithValue("i", invoiceId);
             igv = inv.Igv - (decimal)(await q.ExecuteScalarAsync(ct))!;
         }

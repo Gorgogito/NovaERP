@@ -71,15 +71,15 @@ export default function EInvoicing() {
       </div>
       <table><thead><tr><th>Tipo</th><th>Número</th><th>Estado</th><th>Respuesta</th><th>Intentos</th><th /></tr></thead>
         <tbody>{docs.data.map((d) => <tr key={d.id}>
-          <td>{DOC_NAME[d.docTypeCode]}</td><td>{d.number}</td><td>{EDOC_STATUS[d.status] ?? d.status}</td>
+          <td>{DOC_NAME[d.docTypeCode]}</td><td>{d.number}</td><td>{d.voidedAt ? 'Anulado' : d.voidPending ? 'Anulación en curso' : EDOC_STATUS[d.status] ?? d.status}</td>
           <td>{d.responseCode ? `${d.responseCode}: ${d.responseDescription ?? ''}` : d.lastError ?? ''}</td><td>{d.attempts}</td>
           <td style={{ display: 'flex', gap: 4 }}>
             {can(EInvPerms.Send) && d.delivery === 'direct' && (d.status === 'pending' || d.status === 'send_error') && <button onClick={() => void send(d.id)}>Enviar</button>}
             <button onClick={() => void download(d, 'xml')}>XML</button>
             {d.status !== 'pending' && d.status !== 'send_error' && <button onClick={() => void download(d, 'cdr')}>CDR</button>}
           </td></tr>)}</tbody></table>
-      <h3>Resúmenes diarios</h3>
-      <p><small>Las boletas y sus notas se informan juntas, por fecha de emisión.</small></p>
+      <h3>Resúmenes diarios y bajas</h3>
+      <p><small>Las boletas y sus notas se informan juntas, por fecha de emisión (RC). Las bajas de facturas se comunican aparte (RA).</small></p>
       {can(EInvPerms.Send) && <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
         <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Fecha de emisión de las boletas" />
         <button onClick={() => void summarize()}>Generar y enviar resumen</button></div>}

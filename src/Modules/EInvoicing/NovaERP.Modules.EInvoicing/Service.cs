@@ -41,10 +41,12 @@ internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, IC
         return new(id, null);
     }
 
-    internal const string InfoCols = "id, source_id, doc_type_code, series, number, status, response_code, response_description, environment, attempts, last_attempt_at, last_error, created_at, delivery";
+    internal const string InfoCols = "id, source_id, doc_type_code, series, number, status, response_code, response_description, environment, attempts, last_attempt_at, last_error, created_at, delivery, voided_at, " +
+        "exists(select 1 from einvoicing.batch_items i join einvoicing.batches b on b.id = i.batch_id where i.document_id = documents.id and i.condition = 3 and b.status in ('pending', 'sent', 'send_error'))";
     internal static ElectronicDocInfo ReadInfo(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), $"{r.GetString(3)}-{r.GetInt64(4):00000000}", r.GetString(5),
         r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8), r.GetInt32(9),
-        r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10), r.IsDBNull(11) ? null : r.GetString(11), r.GetFieldValue<DateTimeOffset>(12), r.GetString(13));
+        r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10), r.IsDBNull(11) ? null : r.GetString(11), r.GetFieldValue<DateTimeOffset>(12), r.GetString(13),
+        r.IsDBNull(14) ? null : r.GetFieldValue<DateTimeOffset>(14), r.GetBoolean(15));
 
     public async Task<ElectronicDocInfo?> GetAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default)
     {
