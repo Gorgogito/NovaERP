@@ -17,8 +17,34 @@ Fuente: [Anexo N.° 8 – Catálogo de códigos, anexo E de la Resolución de Su
 - Tipos de documento de identidad de socios: los códigos 0, 1, 4, 6, 7, A coinciden con la fuente. Faltan B, C y D (no domiciliados), que no se soportan todavía.
 - Factura = 01, boleta = 03.
 
-## Aún NO verificado en fuente primaria
-- **Formato de la serie.** El texto hallado solo dice que las **notas** que modifican una factura llevan serie de 4 caracteres que empieza con F (y con B las de boleta). Que las facturas usen `F` + 3 caracteres y las boletas `B` + 3 es la convención que implementé; falta la cita de la resolución específica.
-- **Correlativo:** hasta 8 posiciones iniciando en 1 (confirmado en resoluciones de SUNAT); coincide con el relleno a 8 dígitos usado.
-- Reglas de validación del OSE (códigos de error, XSD, reglas de negocio), esquema de firma y estructura del CDR: pendientes de leer la guía XML UBL 2.1 de factura y el manual del programador de SUNAT.
-- Catálogos 16, 17, 51, 52, 53 y 54 (precio, tipo de operación, leyendas, detracción): se verificarán al armar el XML.
+## Verificado en la segunda pasada (fuentes primarias de SUNAT)
+Fuentes leídas (texto extraído de los PDF oficiales):
+- [Anexo 1 «Factura electrónica», R.S. 123-2022/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2022/anexo-123-2022.pdf) y [Anexos B, C y D de la R.S. 245-2017/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2017/anexoB,C,D-245-2017.pdf): requisitos y validaciones de la factura.
+- [Anexo de la R.S. 026-2021/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2021/anexo-026-2021.pdf) y [R.S. 000032-2024/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2024/anexo-000032-2024.pdf): series de notas de crédito/débito.
+- [Anexo de la R.S. 000005-2023/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2023/anexo-000005-2023.pdf): catálogo 51 (tipo de operación).
+- [Manual del programador, setiembre 2016](http://contenido.app.sunat.gob.pe/insc/ComprobantesDePago+Electronicos/manual-programador-setiembre-2016.pdf): protocolo de envío, nombres de archivo, firma y CDR.
+
+### Reglas confirmadas
+- **Serie de la factura:** alfanumérica de **4 caracteres, el primero es la letra F** (ejemplo F001). **Correlativo:** hasta **8 caracteres**, se inicia en 1. Boletas: serie que inicia con **B**. Notas de crédito/débito: inician con F si modifican una factura y con B si modifican una boleta.
+- **Tipo de operación (catálogo 51):** `0101` Venta interna (factura y boleta). Otros: 0112, 0200, 0201… (exportación), 1001, 1002, 1003, 1004, 2001, 2100…
+- **Importes de la factura (campos 20–48):** valor unitario por ítem (sin IGV) · precio de venta unitario (con IGV) · afectación del IGV por ítem (cat. 07) · valor de venta por ítem = valor unitario × cantidad menos descuentos del ítem · total valor de venta de operaciones gravadas / inafectas / exoneradas · sumatoria de IGV · **total valor de venta** = suma de gravadas + inafectas + exoneradas (+ exportación + gratuitas) · **subtotal** = total valor de venta + IGV + otros tributos · **importe total** = subtotal ± otros cargos/descuentos. Debe existir información en al menos uno de los campos de totales por tipo de operación.
+- **Forma de pago:** «Contado» si se paga el mismo día de emisión; «Crédito» si se paga total o parcialmente después.
+- **Código de establecimiento anexo:** `0000` si no se informa uno registrado en SUNAT.
+- **Adquirente:** tipo de documento `6` (RUC) salvo excepciones de la norma; con tipo de operación `0112` pueden ser RUC o DNI.
+- **Nombre de archivo:** `RUC-TT-SSSS-CCCCCCCC.XML` y el mismo con `.ZIP` (p. ej. `20100066603-01-F001-00000001.ZIP`); el correlativo puede ir con o sin ceros a la izquierda. Resúmenes: `RUC-RC-AAAAMMDD-n` y bajas `RUC-RA-AAAAMMDD-n`.
+- **Envío (SEE Contribuyente, servicio web SOAP `billService`):** `sendBill` recibe el nombre y un ZIP con **un solo XML** y devuelve un ZIP con el XML de la constancia (CDR); `sendSummary` / `sendPack` devuelven un **ticket** que se consulta con `getStatus`. Seguridad WS-Security **UsernameToken** con credenciales de Clave SOL.
+- **Firma:** dentro de `ext:UBLExtensions/ext:UBLExtension/ext:ExtensionContent`, elemento `ds:Signature` con `Id="SignSUNAT"`, canonicalización C14N 2001, transformación *enveloped-signature*, `Reference URI=""`, `KeyInfo` con `X509Certificate`.
+- **CDR:** `ApplicationResponse` con `cac:DocumentResponse/cac:Response` (`cbc:ReferenceID`, `cbc:ResponseCode`, `cbc:Description`), `cac:DocumentReference/cbc:ID` y `cac:RecipientParty`. El archivo del CDR se llama `R-` + nombre del archivo enviado.
+
+### Sin cambios entre versiones
+El catálogo 07 aparece completo solo en el anexo de 2017; en los anexos de 2019–2026 que descargué no se redefine, y no encontré una modificación. No puedo demostrar que sea la versión vigente.
+
+## Sigue SIN verificar (no se pudo obtener)
+- **Manual del programador y guía XML UBL 2.1 vigentes** (`cpe.sunat.gob.pe`): el sitio devuelve 403 a descargas automáticas y no se eludió. Solo se leyó el manual de **2016**, que describe el SEE del contribuyente.
+- **Algoritmos de firma vigentes.** El ejemplo de 2016 usa RSA-SHA1/SHA1; hoy deberían exigirse algoritmos más fuertes (SHA-256), pero no lo pude confirmar. El emulador usa RSA-SHA256.
+- **Protocolo y endpoints propios del OSE** que se contrate (pueden diferir del SEE del contribuyente), códigos de error/observación del CDR (0 = aceptado según ejemplos; 2xxx rechazo y 4xxx observaciones **no confirmados**), esquemas XSD de SUNAT y reglas de validación completas.
+- **Flujo de boletas** (¿envío individual u resumen diario?) y de notas de crédito/débito: pendiente para cuando se implementen.
+- **Tipos de operación, precio, leyendas y detracción** distintos de venta interna.
+- **Esquemas UBL 2.1:** se obtienen del estándar OASIS, no de SUNAT.
+
+Por todo esto el emulador **no demuestra conformidad**; la homologación con el OSE elegido sigue siendo obligatoria (ADR 0006).
