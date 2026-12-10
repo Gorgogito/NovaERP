@@ -66,3 +66,63 @@ public class SupplierNoteTests() : PurchasingTestBase("supnote")
         Assert.Equal(236m - discount.Total + increase.Total, await Owed(inv.Id));
     }
 }
+
+public class ExpenseTests() : PurchasingTestBase("expense")
+{
+    private int _n;
+    private Task<HttpResponseMessage> Expense(string docType, decimal amount, bool suspended = false, string account = "632") =>
+        Admin.PostAsJsonAsync("/api/purchasing/expenses", new ExpenseRequest(Supplier, docType, "E001", (++_n).ToString(), Today, null, null, account, "Servicio de prueba", amount, true, null, suspended));
+
+    private async Task<OpenItemDto> Item(Guid source) =>
+        (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=payable&all=true"))!.Single(i => i.SourceId == source);
+
+    [RequiresPostgresFact]
+    public async Task Solo_la_factura_da_credito_fiscal_y_la_boleta_va_integra_al_gasto()
+    {
+        await Prepare();
+        var invoice = await Read<ExpenseDto>(await Expense("01", 100m, account: "636"));
+        Assert.Equal((100m, 18m, 118m, 0m), (invoice.Base, invoice.Igv, invoice.Total, invoice.Withholding));
+        var ticket = await Read<ExpenseDto>(await Expense("03", 59m));
+        Assert.Equal((59m, 0m, 59m), (ticket.Base, ticket.Igv, ticket.Total));
+        Assert.Equal((100m, 59m, 18m, -177m), (await Balance("636"), await Balance("632"), await Balance("4011"), await Balance("4212")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Expense("01", 10m, account: "4212")).StatusCode);
+
+        var undo = await Admin.PostAsJsonAsync($"/api/purchasing/expenses/{ticket.Id}/reverse", new ReversePurchaseRequest("Duplicada"));
+        Assert.Equal(HttpStatusCode.OK, undo.StatusCode);
+        Assert.Equal(0m, await Balance("632"));
+    }
+
+    [RequiresPostgresFact]
+    public async Task Recibo_por_honorarios_retiene_al_pagar_y_los_parciales_suman_exacto()
+    {
+        await Prepare();
+        var small = await Read<ExpenseDto>(await Expense("02", 1500m));
+        Assert.Equal(0m, small.Withholding);                                                   // no supera el mínimo
+        Assert.Equal(0m, (await Read<ExpenseDto>(await Expense("02", 3000m, suspended: true))).Withholding);
+        var fee = await Read<ExpenseDto>(await Expense("02", 2000.05m));
+        Assert.Equal(160m, fee.Withholding);
+
+        var account = await Admin.CashAccount();
+        var item = await Item(fee.Id);
+        var first = await Admin.Paid(account.Id, new PaymentLineInput(item.Id, 1000.03m));
+        var second = await Admin.Paid(account.Id, new PaymentLineInput(item.Id, 1000.02m));
+        Assert.Equal(2000.05m - 160m, first.Amount + second.Amount);                           // sale el neto
+        Assert.Equal(-160m, await Balance("40172"));
+        Assert.Equal(0m, (await Item(fee.Id)).Balance);
+        Assert.Equal(HttpStatusCode.OK, (await Admin.Reverse(second.Id)).StatusCode);
+        Assert.Equal(1000.02m, (await Item(fee.Id)).Balance);
+    }
+
+    [RequiresPostgresFact]
+    public async Task Pago_en_efectivo_sobre_el_umbral_exige_confirmacion()
+    {
+        await Prepare();
+        var big = await Read<ExpenseDto>(await Expense("01", 2000m));
+        var account = await Admin.CashAccount("CAJA", "101");
+        var item = await Item(big.Id);
+        Task<HttpResponseMessage> Cash(bool accept) => Admin.PostAsJsonAsync("/api/treasury/payments",
+            new PaymentRequest(null, account.Id, "cash", null, [new PaymentLineInput(item.Id, 100m)], accept));
+        Assert.Equal(HttpStatusCode.Conflict, (await Cash(false)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Cash(true)).StatusCode);
+    }
+}

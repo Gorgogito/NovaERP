@@ -35,6 +35,10 @@ public static class PurchasingParameters
     public const string Payable = "purchase.account.payable";
     public const string Services = "purchase.account.services";
     public const string CostOfSales = "purchase.account.cost_of_sales";
+    public const string FeesPayable = "purchase.account.fees_payable";
+    public const string FeesWithholding = "purchase.account.fees_withholding";
+    /// <summary>Retención de cuarta categoría: tasa y monto del recibo desde el que se aplica.</summary>
+    public const string FeesWithholdingRate = "tax.fees_withholding_rate", FeesWithholdingFrom = "tax.fees_withholding_from";
 
     public static readonly IReadOnlyDictionary<string, (string Value, string Source)> Defaults = new Dictionary<string, (string, string)>
     {
@@ -47,6 +51,10 @@ public static class PurchasingParameters
         [Payable] = ("4212", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Services] = ("639", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [CostOfSales] = ("691", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [FeesPayable] = ("424", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [FeesWithholding] = ("40172", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [FeesWithholdingRate] = ("0.08", "Retención de 4ta categoría (orientacion.sunat.gob.pe, consultado 2026-12) — verificar vigencia"),
+        [FeesWithholdingFrom] = ("1500", "Recibos mayores a S/ 1,500 (orientacion.sunat.gob.pe, consultado 2026-12) — verificar vigencia"),
     };
 }
 
@@ -86,6 +94,20 @@ public sealed record SupplierNoteRequest(string Reason, string Series, string Nu
     IReadOnlyList<SupplierNoteLineInput> Lines);
 public sealed record SupplierNoteDto(Guid Id, Guid InvoiceId, string DocTypeCode, string Number, string Reason, DateOnly IssueDate, decimal Taxable, decimal Exempt,
     decimal Unaffected, decimal Igv, decimal Total, string JournalNumber, string? InventoryNumber, bool IsReversed);
+
+/// <summary>Comprobantes de un gasto sin orden de compra (tabla 10 de SUNAT).</summary>
+public static class ExpenseDocTypes
+{
+    public const string Fees = "02";
+    public static readonly IReadOnlyList<string> All = ["01", "02", "03", "12", "14"];
+    public static bool GivesTaxCredit(string code) => code is "01" or "14";
+}
+/// <param name="Amount">Factura y servicios: importe sin IGV. Boleta, ticket y honorarios: total del comprobante.</param>
+/// <param name="Taxed">Factura y servicios: si está gravado con IGV.</param>
+public sealed record ExpenseRequest(Guid PartnerId, string DocTypeCode, string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate,
+    string AccountCode, string Description, decimal Amount, bool Taxed, decimal? Igv, bool WithholdingSuspended);
+public sealed record ExpenseDto(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, DateOnly DueDate, string AccountCode, string Description,
+    decimal Base, decimal Igv, decimal Total, decimal Withholding, string JournalNumber, bool IsReversed);
 
 public sealed record PurchaseSetupItem(string Key, string? CurrentValue, string SuggestedValue, string Source);
 public sealed record PurchaseSetupStatus(bool Complete, IReadOnlyList<PurchaseSetupItem> Items);

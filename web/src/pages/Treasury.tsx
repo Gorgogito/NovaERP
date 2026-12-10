@@ -19,6 +19,7 @@ export default function Treasury() {
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [accountId, setAccountId] = useState('')
   const [method, setMethod] = useState('transfer')
+  const [acceptCash, setAcceptCash] = useState(false)
   const [reference, setReference] = useState('')
   const [date, setDate] = useState(() => todayPe())
   const [account, setAccount] = useState<typeof emptyAccount | null>(null)
@@ -44,7 +45,7 @@ export default function Treasury() {
 
   const pay = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
     const p = await api.request<PaymentSummary>('/api/treasury/payments', { method: 'POST', body: {
-      date, accountId, method, reference: reference || null, lines: selected.map(([openItemId, v]) => ({ openItemId, amount: Number(v) })) } })
+      date, accountId, method, reference: reference || null, acceptNonDeductible: method === 'cash' && acceptCash, lines: selected.map(([openItemId, v]) => ({ openItemId, amount: Number(v) })) } })
     setAmounts({}); setReference(''); await refresh()
     setMsg(`${p.flow === 'in' ? 'Cobro' : 'Pago'} ${p.number} registrado por ${fmt(p.amount)}.`)
   }) }
@@ -89,6 +90,7 @@ export default function Treasury() {
         <input placeholder="N.º de operación" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Fecha" />
         <strong>Total {fmt(Math.abs(total))}</strong>
+        {kind === 'payable' && method === 'cash' && <label><input type="checkbox" checked={acceptCash} onChange={(e) => setAcceptCash(e.target.checked)} /> Pagar en efectivo aunque supere el umbral de bancarización (sin deducción ni crédito fiscal)</label>}
         <button>Registrar {kind === 'receivable' ? 'cobro' : 'pago'}</button>
       </form>}
 

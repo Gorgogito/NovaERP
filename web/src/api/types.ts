@@ -87,6 +87,7 @@ export interface PurchaseOrderSummary { id: string; number: string; status: stri
 export interface PurchaseInvoiceSummary { id: string; docTypeCode: string; number: string; partnerName: string; issueDate: string; dueDate: string; total: number; isReversed: boolean }
 export interface SupplierNoteDto { id: string; number: string; reason: string; issueDate: string; total: number; isReversed: boolean }
 export interface PurchaseInvoiceDto { id: string; number: string; lines: { lineNo: number; itemCode: string; description: string; quantity: number; netAmount: number }[] }
+export interface ExpenseDto { id: string; docTypeCode: string; number: string; partnerName: string; accountCode: string; total: number; withholding: number; isReversed: boolean }
 export interface PurchaseOrderDto {
   id: string; number: string; status: string; partnerId: string; partnerName: string; issueDate: string; expectedDate: string | null; notes: string | null; taxable: number; igv: number; total: number
   lines: { lineNo: number; itemId: string; itemCode: string; description: string; warehouseId: string | null; kind: string; quantity: number; unitPrice: number; discountPct: number; netAmount: number; receivedQuantity: number; billedQuantity: number }[]

@@ -22,6 +22,7 @@ internal static partial class Endpoints
     private static void MapDocuments(RouteGroupBuilder g)
     {
         MapSupplierNotes(g);
+        MapExpenses(g);
         g.MapPost("/orders/{id:guid}/receipts", (Guid id, ReceiptRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit) =>
             db.RunAsync(ctx, c => Receive(id, r, ctx, c, pars, numbering, inventory, journal, audit))).RequireAuthorization(PurchasingPermissions.Receive);
         g.MapPost("/orders/{id:guid}/invoices", (Guid id, PurchaseInvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, IJournalPosting journal, IPartnerLookup partners, IOpenItems openItems, IAuditWriter audit) =>

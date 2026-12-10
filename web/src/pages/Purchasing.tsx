@@ -4,6 +4,7 @@ import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
 import SupplierNotes from './SupplierNotes'
+import Expenses from './Expenses'
 import { PurPerms, PURCHASE_STATUS, type ItemDto, type PartnerSummary, type PurchaseInvoiceSummary, type PurchaseOrderDto, type PurchaseOrderSummary, type SetupStatus, type WarehouseDto } from '../api/types'
 
 interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
@@ -31,6 +32,7 @@ export default function Purchasing() {
   const [reversing, setReversing] = useState<{ what: 'receipts' | 'invoices'; id: string; label: string } | null>(null)
   const [reason, setReason] = useState('')
   const [notesOf, setNotesOf] = useState<string | null>(null)
+  const [expenses, setExpenses] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
 
@@ -84,6 +86,8 @@ export default function Purchasing() {
   return (
     <section>
       <h2>Compras</h2><Err msg={err ?? orders.err ?? invoices.err} />
+      <button onClick={() => setExpenses(!expenses)} aria-expanded={expenses}>Gastos sin orden de compra</button>
+      {expenses && <Expenses suppliers={suppliers.data} />}
       <div style={{ display: 'flex', gap: 8 }}>
         {can(PurPerms.Manage) && !open && <button onClick={() => { closeForm(); setOpen(true) }}>Nueva orden de compra</button>}
         <button onClick={() => void wrap(async () => setSetup(await api.request<SetupStatus>('/api/purchasing/setup')))}>Configuración</button>

@@ -32,6 +32,7 @@
 40;Tributos, contraprestaciones y aportes al sistema de pensiones y de salud por pagar;credit
 4011;Impuesto general a las ventas (IGV);credit
 4017;Impuesto a la renta;credit
+40172;Renta de cuarta categoría - retenciones;credit
 403;Instituciones públicas;credit
 407;Administradoras de fondos de pensiones;credit
 41;Remuneraciones y participaciones por pagar;credit
@@ -43,6 +44,7 @@
 4211;No emitidas;credit
 4212;Emitidas;credit
 422;Anticipos a proveedores;debit
+424;Honorarios por pagar;credit
 45;Obligaciones financieras;credit
 46;Cuentas por pagar diversas - Terceros;credit
 50;Capital;credit

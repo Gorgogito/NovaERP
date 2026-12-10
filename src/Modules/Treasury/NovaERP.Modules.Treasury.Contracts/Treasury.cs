@@ -20,7 +20,8 @@ public sealed record OpenItemDto(Guid Id, Guid SourceId, string Kind, Guid Partn
     decimal Amount, decimal Adjusted, decimal Applied, decimal Balance, int DaysOverdue, bool OnHold);
 public sealed record AgingRow(Guid PartnerId, string PartnerName, decimal Current, decimal Days1To30, decimal Days31To60, decimal Days61To90, decimal Over90, decimal Total);
 public sealed record PaymentLineInput(Guid OpenItemId, decimal Amount);
-public sealed record PaymentRequest(DateOnly? Date, Guid AccountId, string Method, string? Reference, IReadOnlyList<PaymentLineInput> Lines);
+/// <param name="AcceptNonDeductible">Confirma un pago en efectivo sobre el umbral de bancarización (pierde deducción y crédito fiscal).</param>
+public sealed record PaymentRequest(DateOnly? Date, Guid AccountId, string Method, string? Reference, IReadOnlyList<PaymentLineInput> Lines, bool AcceptNonDeductible = false);
 public sealed record ReversePaymentRequest(string Reason);
 /// <param name="Date">Fecha del extracto; null quita la conciliación.</param>
 public sealed record ReconcileRequest(DateOnly? Date);
@@ -41,6 +42,13 @@ public sealed record OpeningDocumentRequest(DateOnly Date, string Kind, Guid Par
 public sealed record OpeningBalanceRequest(DateOnly Date, decimal Amount, string? CounterAccountCode);
 public sealed record OpeningDto(Guid Id, DateOnly Date, Guid? AccountId, Guid? OpenItemId, decimal Amount, string JournalNumber, bool IsReversed);
 
+public static class TreasuryParameters
+{
+    /// <summary>Obligaciones desde este importe se pagan con un medio de pago del sistema financiero.</summary>
+    public const string BankingThreshold = "tax.banking_threshold";
+    public const decimal DefaultBankingThreshold = 2000m;
+}
+
 public static class OpenItemKinds
 {
     public const string Receivable = "receivable";   // por cobrar
@@ -50,7 +58,8 @@ public static class OpenItemKinds
 /// <summary>Documento que genera una cuenta por cobrar o por pagar.</summary>
 /// <param name="AccountCode">Cuenta de control que el cobro o pago cancelará.</param>
 public sealed record OpenItemDraft(Guid SourceId, string Kind, Guid PartnerId, string PartnerName, string DocType, string Number,
-    DateOnly IssueDate, DateOnly DueDate, decimal Amount, string AccountCode, string? PartyDocType = null, string? PartyDocNumber = null);
+    DateOnly IssueDate, DateOnly DueDate, decimal Amount, string AccountCode, string? PartyDocType = null, string? PartyDocNumber = null,
+    decimal WithholdingRate = 0, string? WithholdingAccount = null);
 
 /// <summary>Documento que modifica el saldo de otro (nota de crédito: importe negativo; de débito: positivo).</summary>
 public sealed record AdjustmentDraft(Guid SourceId, Guid TargetSourceId, string DocType, string Number, DateOnly Date, decimal Amount);
