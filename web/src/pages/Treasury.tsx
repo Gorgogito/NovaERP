@@ -51,6 +51,16 @@ export default function Treasury() {
     setAmounts(next)
   }
 
+  // Al elegir el depósito de detracción, el importe propuesto es lo que falta depositar de cada documento.
+  const chooseMethod = (m: string) => {
+    setMethod(m)
+    if (m !== 'detraction' && method !== 'detraction') return
+    setAmounts(Object.fromEntries(selected.map(([id, v]) => {
+      const i = items.data.find((x) => x.id === id)
+      return [id, i ? String(m === 'detraction' ? i.detractionPending : i.balance) : v]
+    })))
+  }
+
   const pay = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
     const p = await api.request<PaymentSummary>('/api/treasury/payments', { method: 'POST', body: {
       date, accountId, method, reference: reference || null, acceptNonDeductible: method === 'cash' && acceptCash, lines: selected.map(([openItemId, v]) => ({ openItemId, amount: Number(v) })) } })
@@ -84,18 +94,19 @@ export default function Treasury() {
       {openings && <Openings accounts={accounts.data} onChange={refresh} />}
 
       <h3>{kind === 'receivable' ? 'Documentos por cobrar' : 'Documentos por pagar'}</h3>
-      <table><thead><tr><th /><th>Documento</th><th>{kind === 'receivable' ? 'Cliente' : 'Proveedor'}</th><th>Vence</th><th>Días vencido</th><th>Importe</th><th>Saldo</th><th>{verb}</th></tr></thead>
+      <table><thead><tr><th /><th>Documento</th><th>{kind === 'receivable' ? 'Cliente' : 'Proveedor'}</th><th>Vence</th><th>Días vencido</th><th>Importe</th><th>Saldo</th><th>Detracción por depositar</th><th>{verb}</th></tr></thead>
         <tbody>{items.data.map((i) => <tr key={i.id}>
           <td>{mayPay && !i.onHold && <input type="checkbox" checked={i.id in amounts} onChange={(e) => toggle(i, e.target.checked)} aria-label={`Elegir ${i.number}`} />}</td>
           <td>{SUPPLIER_OR_SALE_DOC[i.docType] ?? i.docType} {i.number}</td><td>{i.partnerName}</td><td>{i.dueDate}</td><td>{i.daysOverdue || '—'}</td>
           <td>{fmt(i.amount + i.adjusted)}</td><td>{fmt(i.balance)}{i.balance < 0 && <small> (a favor)</small>}{i.onHold && <small> (anulación en curso)</small>}</td>
+          <td>{i.detractionPending > 0 ? fmt(i.detractionPending) : '—'}</td>
           <td>{i.id in amounts && <input inputMode="decimal" value={amounts[i.id]} onChange={(e) => setAmounts({ ...amounts, [i.id]: e.target.value })} aria-label={`Importe ${i.number}`} />}</td></tr>)}</tbody></table>
       {items.data.length === 0 && <p><small>No hay documentos con saldo.</small></p>}
 
       {selected.length > 0 && <form onSubmit={pay} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', border: '1px solid #ccc', padding: 12, margin: '8px 0' }}>
         <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required aria-label="Cuenta"><option value="">Caja o banco…</option>{accounts.data.filter((a) => a.isActive).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>
-        <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Medio">{Object.entries(PAYMENT_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        <input placeholder="N.º de operación" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
+        <select value={method} onChange={(e) => chooseMethod(e.target.value)} aria-label="Medio">{Object.entries(PAYMENT_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <input placeholder={method === 'detraction' ? 'N.º de constancia' : 'N.º de operación'} required={method === 'detraction'} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Fecha" />
         <strong>Total {fmt(Math.abs(total))}</strong>
         {withheld > 0 && <span>Retención {fmt(withheld)} · <strong>sale de caja {fmt(total - withheld)}</strong></span>}

@@ -17,7 +17,7 @@ public sealed record SaveCashAccountRequest(string Code, string Name, string Kin
 public sealed record CashAccountDto(Guid Id, string Code, string Name, string Kind, string LedgerCode, string? BankName, string? BankAccount, bool IsActive);
 /// <param name="Amount">Importe original; Adjusted: notas; Applied: cobrado o pagado; Balance: saldo (negativo = saldo a favor del tercero).</param>
 public sealed record OpenItemDto(Guid Id, Guid SourceId, string Kind, Guid PartnerId, string PartnerName, string DocType, string Number, DateOnly IssueDate, DateOnly DueDate,
-    decimal Amount, decimal Adjusted, decimal Applied, decimal Balance, int DaysOverdue, bool OnHold, decimal WithholdingRate = 0);
+    decimal Amount, decimal Adjusted, decimal Applied, decimal Balance, int DaysOverdue, bool OnHold, decimal WithholdingRate = 0, decimal DetractionPending = 0);
 public sealed record AgingRow(Guid PartnerId, string PartnerName, decimal Current, decimal Days1To30, decimal Days31To60, decimal Days61To90, decimal Over90, decimal Total);
 public sealed record PaymentLineInput(Guid OpenItemId, decimal Amount);
 /// <param name="AcceptNonDeductible">Confirma un pago en efectivo sobre el umbral de bancarización (pierde deducción y crédito fiscal).</param>
@@ -59,7 +59,7 @@ public static class OpenItemKinds
 /// <param name="AccountCode">Cuenta de control que el cobro o pago cancelará.</param>
 public sealed record OpenItemDraft(Guid SourceId, string Kind, Guid PartnerId, string PartnerName, string DocType, string Number,
     DateOnly IssueDate, DateOnly DueDate, decimal Amount, string AccountCode, string? PartyDocType = null, string? PartyDocNumber = null,
-    decimal WithholdingRate = 0, string? WithholdingAccount = null);
+    decimal WithholdingRate = 0, string? WithholdingAccount = null, decimal DetractionAmount = 0);
 
 /// <summary>Documento que modifica el saldo de otro (nota de crédito: importe negativo; de débito: positivo).</summary>
 public sealed record AdjustmentDraft(Guid SourceId, Guid TargetSourceId, string DocType, string Number, DateOnly Date, decimal Amount);

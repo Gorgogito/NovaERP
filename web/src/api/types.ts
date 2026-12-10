@@ -60,7 +60,7 @@ export interface OrderSummary { id: string; number: string; docType: string; sta
 export interface OrderDto extends OrderSummary { partnerId: string; partnerDocType: string; issueDate: string; validUntil: string | null; notes: string | null; taxable: number; exempt: number; unaffected: number; igv: number; approvalRequestId: string | null; invoiceId: string | null; lines: OrderLineDto[] }
 export interface InvoiceSummary { docTypeCode: string; id: string; number: string; partnerName: string; issueDate: string; total: number }
 export interface ElectronicStatus { documentId: string; status: string; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastError: string | null; voidedAt: string | null; voidPending: boolean }
-export interface InvoiceDto extends InvoiceSummary { orderNumber: string; dueDate: string; taxable: number; exempt: number; unaffected: number; igv: number; costOfSales: number; journalNumber: string | null; inventoryNumber: string | null; electronic: ElectronicStatus | null; notes: NoteSummary[] | null; reverted: boolean; operationDate: string | null; replacesNumber: string | null; replacedByNumber: string | null; lines: { lineNo: number; itemCode: string; description: string; quantity: number; netAmount: number }[] }
+export interface InvoiceDto extends InvoiceSummary { orderNumber: string; dueDate: string; taxable: number; exempt: number; unaffected: number; igv: number; costOfSales: number; journalNumber: string | null; inventoryNumber: string | null; electronic: ElectronicStatus | null; notes: NoteSummary[] | null; reverted: boolean; operationDate: string | null; replacesNumber: string | null; replacedByNumber: string | null; detractionCode: string | null; detractionAmount: number; lines: { lineNo: number; itemCode: string; description: string; quantity: number; netAmount: number }[] }
 export interface SetupStatus { complete: boolean; items: { key: string; currentValue: string | null; suggestedValue: string; suggestedSource: string }[] }
 export const ORDER_STATUS: Record<string, string> = { draft: 'Borrador', pending_approval: 'Pendiente de aprobación', confirmed: 'Confirmado', invoiced: 'Facturado', converted: 'Convertida', cancelled: 'Cancelado' }
 export interface TemplateStageDto { stageNo: number; approvers: string[]; required: number }
@@ -69,7 +69,7 @@ export interface RequestSummary { id: string; documentType: string; documentId: 
 export interface RequestDetail { summary: RequestSummary; stages: { seq: number; templateName: string; approvers: string[]; required: number; approvals: number; status: string; decisions: { username: string; decision: string; comment: string | null }[] }[] }
 
 export const EInvPerms = { Read: 'einvoicing.read', Send: 'einvoicing.send', Setup: 'einvoicing.setup' } as const
-export interface IssuerDto { ruc: string; legalName: string; tradeName: string | null; address: string | null }
+export interface IssuerDto { ruc: string; legalName: string; tradeName: string | null; address: string | null; detractionAccount: string | null }
 export interface ElectronicDoc { id: string; sourceId: string; docTypeCode: string; number: string; status: string; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastAttemptAt: string | null; lastError: string | null; createdAt: string; delivery: 'direct' | 'summary'; voidedAt: string | null; voidPending: boolean }
 export interface BatchInfo { id: string; kind: 'summary' | 'voided'; code: string; referenceDate: string; status: string; ticket: string | null; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastError: string | null; documents: number; createdAt: string }
 export const BATCH_STATUS: Record<string, string> = { pending: 'Pendiente de envío', sent: 'Enviado, esperando resultado', accepted: 'Aceptado', rejected: 'Rechazado', send_error: 'Error de envío (reintentar)' }
@@ -99,9 +99,15 @@ export interface PurchaseOrderDto {
 }
 
 export const TreasuryPerms = { Read: 'treasury.read', Collect: 'treasury.collect', Pay: 'treasury.pay', Reverse: 'treasury.reverse', Reconcile: 'treasury.reconcile', Setup: 'treasury.setup' }
-export const PAYMENT_METHODS: Record<string, string> = { transfer: 'Transferencia', cash: 'Efectivo', check: 'Cheque', card: 'Tarjeta', other: 'Otro' }
+export const PAYMENT_METHODS: Record<string, string> = { transfer: 'Transferencia', cash: 'Efectivo', check: 'Cheque', card: 'Tarjeta', detraction: 'Depósito de detracción', other: 'Otro' }
+/** Catálogo 54 (servicios) con la tasa por defecto; el servidor calcula con la tasa vigente. */
+export const DETRACTIONS: Record<string, string> = {
+  '012': 'Intermediación y tercerización (12 %)', '019': 'Arrendamiento de bienes (10 %)', '020': 'Mantenimiento y reparación (12 %)', '021': 'Movimiento de carga (10 %)',
+  '022': 'Otros servicios empresariales (12 %)', '024': 'Comisión mercantil (10 %)', '025': 'Fabricación por encargo (10 %)', '026': 'Transporte de personas (10 %)',
+  '030': 'Construcción (4 %)', '037': 'Demás servicios gravados (12 %)',
+}
 export const SUPPLIER_OR_SALE_DOC: Record<string, string> = { '01': 'Factura', '02': 'Recibo por honorarios', '03': 'Boleta', '12': 'Ticket', '14': 'Recibo de servicios' }
-export interface OpenItemDto { id: string; partnerName: string; docType: string; number: string; dueDate: string; amount: number; adjusted: number; applied: number; balance: number; daysOverdue: number; onHold: boolean; withholdingRate: number }
+export interface OpenItemDto { id: string; partnerName: string; docType: string; number: string; dueDate: string; amount: number; adjusted: number; applied: number; balance: number; daysOverdue: number; onHold: boolean; withholdingRate: number; detractionPending: number }
 export interface OpeningDto { id: string; date: string; accountId: string | null; openItemId: string | null; amount: number; journalNumber: string; isReversed: boolean }
 export interface AgingRow { partnerId: string; partnerName: string; current: number; days1To30: number; days31To60: number; days61To90: number; over90: number; total: number }
 export interface CashAccountDto { id: string; code: string; name: string; kind: string; ledgerCode: string; bankAccount: string | null; isActive: boolean }

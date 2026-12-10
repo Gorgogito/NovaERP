@@ -5,6 +5,7 @@ import CollectNow from './CollectNow'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { SalesPerms, TreasuryPerms, ORDER_STATUS, EDOC_STATUS, DOC_NAME, BATCH_STATUS, type BatchInfo, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
+import DetractionSelect from './DetractionSelect'
 import { todayPe } from '../dates'
 
 interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
@@ -37,6 +38,7 @@ export default function Sales() {
   const [voidError, setVoidError] = useState<string | null>(null)
   const [reissue, setReissue] = useState({ series: '', date: '' })
 
+  const [detraction, setDetraction] = useState('')
   const wrap = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
   const refresh = () => Promise.all([orders.load(), invoices.load()])
   const loadSetup = () => wrap(async () => setSetup(await api.request<SetupStatus>('/api/sales/setup')))
@@ -50,13 +52,14 @@ export default function Sales() {
       unitPrice: l.unitPrice.trim() === '' ? null : Number(l.unitPrice), discountPct: Number(l.discountPct) })) }
     await api.request('/api/sales/orders', { method: 'POST', body }); setOpen(false); setLines([blank()]); setNotes(''); await refresh()
   }) }
-  const show = (id: string) => wrap(async () => { setInvoice(null); setSeries(''); setDetail(await api.request<OrderDto>(`/api/sales/orders/${id}`)) })
+  const show = (id: string) => wrap(async () => { setInvoice(null); setSeries(''); setDetraction(''); setDetail(await api.request<OrderDto>(`/api/sales/orders/${id}`)) })
   const action = (id: string, what: 'confirm' | 'convert' | 'cancel') => wrap(async () => {
     const r = await api.request<OrderDto>(`/api/sales/orders/${id}/${what}`, { method: 'POST' })
     setDetail(what === 'convert' ? null : r); await refresh()
   })
   const issue = (id: string) => wrap(async () => {
-    const inv = await api.request<InvoiceDto>(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: { seriesCode: series || defaultSeries(), issueDate: null, dueDate: null } })
+    const inv = await api.request<InvoiceDto>(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: { seriesCode: series || defaultSeries(), issueDate: null, dueDate: null,
+      detractionCode: (series || defaultSeries()).startsWith('F') ? detraction || null : null } })
     setDetail(null); setVoiding(null); setVoidResult(null); setInvoice(inv); await refresh()
   })
   const showInvoice = (id: string) => wrap(async () => { setDetail(null); setVoiding(null); setVoidResult(null); setReissue({ series: '', date: '' }); setInvoice(await api.request<InvoiceDto>(`/api/sales/invoices/${id}`)) })
@@ -139,7 +142,7 @@ export default function Sales() {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {detail.docType === 'quotation' && detail.status === 'draft' && can(SalesPerms.Manage) && <button onClick={() => void action(detail.id, 'convert')}>Convertir en pedido</button>}
           {detail.docType === 'order' && ['draft', 'pending_approval'].includes(detail.status) && can(SalesPerms.Confirm) && <button onClick={() => void action(detail.id, 'confirm')}>Confirmar</button>}
-          {detail.status === 'confirmed' && can(SalesPerms.Invoice) && <><input value={series || defaultSeries()} onChange={(e) => setSeries(e.target.value.toUpperCase())} style={{ width: 70 }} title="Serie: F para factura, B para boleta" /><button onClick={() => void issue(detail.id)}>Emitir {(series || defaultSeries()).startsWith('B') ? 'boleta' : 'factura'}</button></>}
+          {detail.status === 'confirmed' && can(SalesPerms.Invoice) && <><input value={series || defaultSeries()} onChange={(e) => setSeries(e.target.value.toUpperCase())} style={{ width: 70 }} title="Serie: F para factura, B para boleta" />{(series || defaultSeries()).startsWith('F') && <DetractionSelect value={detraction} onChange={setDetraction} />}<button onClick={() => void issue(detail.id)}>Emitir {(series || defaultSeries()).startsWith('B') ? 'boleta' : 'factura'}</button></>}
           {!['invoiced', 'cancelled', 'converted'].includes(detail.status) && can(SalesPerms.Manage) && <button onClick={() => void action(detail.id, 'cancel')}>Cancelar</button>}
           {detail.invoiceId && <button onClick={() => void showInvoice(detail.invoiceId!)}>Ver comprobante</button>}
           <button onClick={() => setDetail(null)}>Cerrar</button></div>
@@ -158,6 +161,7 @@ export default function Sales() {
               {invoice.electronic.environment === 'SIMULACION' && <small> (ambiente de simulación, no válido ante SUNAT)</small>}
               {invoice.docTypeCode === '03' && invoice.electronic.status === 'pending' && <small> Las boletas se informan con el resumen diario (pestaña «Fact. electrónica»).</small>}</p>
           : <small>Sin comprobante electrónico.</small>}<br />
+        {invoice.detractionCode && <p role="status">Sujeta a detracción (código {invoice.detractionCode}): {fmt(invoice.detractionAmount)} a depositar en la cuenta del Banco de la Nación.</p>}
         {invoice.electronic?.voidedAt && <p role="status"><strong>Comprobante anulado.</strong> La venta, la cuenta por cobrar y la salida de inventario se revirtieron.</p>}
         {invoice.replacesNumber && <p>Reemplaza a {invoice.replacesNumber}, rechazado · operación del {invoice.operationDate}</p>}
         {invoice.electronic?.status === 'rejected' && (invoice.replacedByNumber

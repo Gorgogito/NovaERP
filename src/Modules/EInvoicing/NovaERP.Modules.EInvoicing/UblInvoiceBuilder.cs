@@ -79,6 +79,7 @@ public static class UblInvoiceBuilder
         if (!isNote) root.Add(new XElement(Cbc + "InvoiceTypeCode", new XAttribute("listID", d.OperationType), d.DocTypeCode));
         root.Add(
             new XElement(Cbc + "Note", new XAttribute("languageLocaleID", "1000"), AmountInWords.Of(d.Total, cur)),
+            d.Detraction is null ? null : new XElement(Cbc + "Note", new XAttribute("languageLocaleID", "2006"), "Operación sujeta a detracción"),
             new XElement(Cbc + "DocumentCurrencyCode", cur),
             new XElement(Cbc + "LineCountNumeric", d.Lines.Count));
         if (d.Reference is { } note)
@@ -95,11 +96,22 @@ public static class UblInvoiceBuilder
             Party(Cac + "AccountingSupplierParty", d.Issuer, true),
             Party(Cac + "AccountingCustomerParty", d.Customer, false));
 
+        // Estructura de la detracción según la guía UBL 2.1; el medio de pago (catálogo 59, 001 depósito en cuenta) debe homologarse.
+        if (!isNote && d.Detraction is { } det)
+        {
+            root.Add(new XElement(Cac + "PaymentMeans", new XElement(Cbc + "ID", "Detraccion"), new XElement(Cbc + "PaymentMeansCode", "001"),
+                new XElement(Cac + "PayeeFinancialAccount", new XElement(Cbc + "ID", det.Account))));
+            root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "Detraccion"), new XElement(Cbc + "PaymentMeansID", det.Code),
+                new XElement(Cbc + "PaymentPercent", N(det.Percent)), Amount(Cbc + "Amount", det.Amount, cur)));
+        }
+        // El monto neto pendiente de pago no incluye la detracción.
+        var netDue = d.Total - (d.Detraction?.Amount ?? 0m);
+
         if (isNote) { }
         else if (d.OnCredit && d.DueDate is { } dd)
         {
-            root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "FormaPago"), new XElement(Cbc + "PaymentMeansID", "Credito"), Amount(Cbc + "Amount", d.Total, cur)));
-            root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "FormaPago"), new XElement(Cbc + "PaymentMeansID", "Cuota001"), Amount(Cbc + "Amount", d.Total, cur),
+            root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "FormaPago"), new XElement(Cbc + "PaymentMeansID", "Credito"), Amount(Cbc + "Amount", netDue, cur)));
+            root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "FormaPago"), new XElement(Cbc + "PaymentMeansID", "Cuota001"), Amount(Cbc + "Amount", netDue, cur),
                 new XElement(Cbc + "PaymentDueDate", dd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))));
         }
         else root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "FormaPago"), new XElement(Cbc + "PaymentMeansID", "Contado")));

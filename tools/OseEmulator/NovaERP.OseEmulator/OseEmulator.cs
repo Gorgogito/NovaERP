@@ -250,8 +250,20 @@ public sealed class OseEmulatorGateway : IOseGateway
         if (issue < _today().AddDays(-maxAge)) return ("EMU-030", $"La fecha de emisión excede el plazo de envío ({maxAge} días) del emulador.");
         var currency = V(inv.Element(Cbc + "DocumentCurrencyCode"));
         if (currency is not ("PEN" or "USD" or "EUR")) return ("EMU-031", "Moneda no soportada.");
-        if (!isNote && inv.Element(Cbc + "InvoiceTypeCode")?.Attribute("listID")?.Value != "0101")
-            return ("EMU-032", "Tipo de operación no soportado por el emulador (solo 0101 venta interna).");
+        if (!isNote)
+        {
+            var operation = inv.Element(Cbc + "InvoiceTypeCode")?.Attribute("listID")?.Value;
+            if (operation is not ("0101" or "1001"))
+                return ("EMU-032", "Tipo de operación no soportado por el emulador (0101 venta interna o 1001 con detracción).");
+            var terms = inv.Elements(Cac + "PaymentTerms").FirstOrDefault(t => V(t.Element(Cbc + "ID")) == "Detraccion");
+            if ((operation == "1001") != (terms is not null)) return ("EMU-033", "La detracción y el tipo de operación 1001 van juntos.");
+            if (terms is not null)
+            {
+                var account = inv.Elements(Cac + "PaymentMeans").FirstOrDefault(m => V(m.Element(Cbc + "ID")) == "Detraccion")?.Element(Cac + "PayeeFinancialAccount");
+                if (V(account?.Element(Cbc + "ID")).Length == 0) return ("EMU-034", "Falta la cuenta del Banco de la Nación para la detracción.");
+                if (!inv.Elements(Cbc + "Note").Any(n => n.Attribute("languageLocaleID")?.Value == "2006")) return ("EMU-035", "Falta la leyenda de operación sujeta a detracción.");
+            }
+        }
 
         // importes
         var valid = new HashSet<string> { "10", "20", "30" };

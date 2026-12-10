@@ -4,9 +4,10 @@ import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
 import { PurPerms, type AccountDto, type ExpenseDto, type PartnerSummary } from '../api/types'
+import DetractionSelect from './DetractionSelect'
 
 const TYPES: Record<string, string> = { '01': 'Factura', '02': 'Recibo por honorarios', '03': 'Boleta de venta', '12': 'Ticket', '14': 'Recibo de servicios públicos' }
-const empty = () => ({ partnerId: '', docTypeCode: '01', series: '', number: '', issueDate: todayPe(), accountCode: '', description: '', amount: '', taxed: true, withholdingSuspended: false })
+const empty = () => ({ partnerId: '', docTypeCode: '01', series: '', number: '', issueDate: todayPe(), accountCode: '', description: '', amount: '', taxed: true, withholdingSuspended: false, detractionCode: '' })
 
 /** Gastos que no pasan por orden de compra. */
 export default function Expenses({ suppliers }: { suppliers: PartnerSummary[] }) {
@@ -17,7 +18,7 @@ export default function Expenses({ suppliers }: { suppliers: PartnerSummary[] })
   const expenseAccounts = accounts.data.filter((a) => a.isPosting && a.code.startsWith('6'))
   const credit = f.docTypeCode === '01' || f.docTypeCode === '14'
   const submit = (e: FormEvent) => { e.preventDefault(); void list.act(async () => {
-    await api.request('/api/purchasing/expenses', { method: 'POST', body: { ...f, amount: Number(f.amount), taxed: credit && f.taxed, dueDate: null, postingDate: null, igv: null } })
+    await api.request('/api/purchasing/expenses', { method: 'POST', body: { ...f, amount: Number(f.amount), taxed: credit && f.taxed, detractionCode: f.docTypeCode === '01' ? f.detractionCode || null : null, dueDate: null, postingDate: null, igv: null } })
     setF(empty())
   }) }
 
@@ -40,6 +41,7 @@ export default function Expenses({ suppliers }: { suppliers: PartnerSummary[] })
         <input inputMode="decimal" placeholder={credit ? 'Importe sin IGV' : 'Total'} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required style={{ width: 130 }} />
         {credit && <label><input type="checkbox" checked={f.taxed} onChange={(e) => setF({ ...f, taxed: e.target.checked })} /> Gravado con IGV</label>}
         {f.docTypeCode === '02' && <label><input type="checkbox" checked={f.withholdingSuspended} onChange={(e) => setF({ ...f, withholdingSuspended: e.target.checked })} /> Tiene suspensión de retención</label>}
+        {f.docTypeCode === '01' && <DetractionSelect value={f.detractionCode} onChange={(detractionCode) => setF({ ...f, detractionCode })} />}
         <button>Registrar gasto</button>
       </form>}
       <table><thead><tr><th>Número</th><th>Tipo</th><th>Proveedor</th><th>Cuenta</th><th>Total</th><th>Retención</th><th /></tr></thead>

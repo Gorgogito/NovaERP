@@ -190,13 +190,22 @@ internal static partial class Endpoints
             JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, r.DocTypeCode, number, r.IssueDate, due)), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
+        decimal detraction = 0;
+        if (!string.IsNullOrWhiteSpace(r.DetractionCode))
+        {
+            var spot = await Detractions.ComputeAsync(pars, c, r.DetractionCode, total, r.IssueDate, ct);
+            if (spot.Error is not null) return Problem(409, spot.Error);
+            detraction = spot.Amount;
+        }
+
         var id = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
             insert into purchasing.invoices(id, order_id, partner_id, partner_name, partner_doc_number, doc_type_code, series, doc_number, issue_date, due_date, posting_date,
-                                            taxable, exempt, unaffected, igv, total, journal_entry_id, journal_number, created_by)
-            values (@id, @o, @p, @pn, @pdn, @t, @s, @num, @d, @due, @post, @tx, @ex, @un, @igv, @tot, @je, @jn, @by)
+                                            taxable, exempt, unaffected, igv, total, journal_entry_id, journal_number, created_by, detraction_code, detraction_amount)
+            values (@id, @o, @p, @pn, @pdn, @t, @s, @num, @d, @due, @post, @tx, @ex, @un, @igv, @tot, @je, @jn, @by, @dc, @da)
             """, c, tx))
         {
+            ins.Parameters.AddWithValue("dc", detraction > 0 ? r.DetractionCode! : DBNull.Value); ins.Parameters.AddWithValue("da", detraction);
             ins.Parameters.AddWithValue("id", id); ins.Parameters.AddWithValue("o", orderId); ins.Parameters.AddWithValue("p", h.PartnerId); ins.Parameters.AddWithValue("pn", h.PartnerName);
             ins.Parameters.AddWithValue("pdn", (object?)h.PartnerDocNumber ?? DBNull.Value); ins.Parameters.AddWithValue("t", r.DocTypeCode); ins.Parameters.AddWithValue("s", series);
             ins.Parameters.AddWithValue("num", long.Parse(docNumber)); ins.Parameters.AddWithValue("d", r.IssueDate); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("post", posting);
@@ -212,7 +221,7 @@ internal static partial class Endpoints
             il.Parameters.AddWithValue("q", l.Quantity); il.Parameters.AddWithValue("a", l.Net); il.Parameters.AddWithValue("f", l.Line.Aff);
             await il.ExecuteNonQueryAsync(ct);
         }
-        await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, h.PartnerId, h.PartnerName, r.DocTypeCode, number, r.IssueDate, due, total, payable, h.PartnerDocType, h.PartnerDocNumber), ct);
+        await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, h.PartnerId, h.PartnerName, r.DocTypeCode, number, r.IssueDate, due, total, payable, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction), ct);
         await Store.RefreshStatusAsync(c, tx, h, ct);
         await audit.WriteAsync(c, tx, ctx, "purchasing.bill", "purchase_invoice", id.ToString(), new { number, order = h.Number, total, journal = je.Entry.Number }, ct);
         await tx.CommitAsync(ct);

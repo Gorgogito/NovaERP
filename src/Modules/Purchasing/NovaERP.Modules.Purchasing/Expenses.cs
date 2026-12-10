@@ -96,6 +96,14 @@ internal static partial class Endpoints
         var due = r.DueDate ?? r.IssueDate.AddDays(partner.PaymentTermsDays);
         if (due < r.IssueDate) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
         var number = $"{series}-{long.Parse(docNumber)}";
+        decimal detraction = 0;
+        if (!string.IsNullOrWhiteSpace(r.DetractionCode))
+        {
+            if (r.DocTypeCode != "01") return Problem(409, "La detracción se aplica a gastos sustentados con factura.");
+            var spot = await Detractions.ComputeAsync(pars, c, r.DetractionCode, total, r.IssueDate, ct);
+            if (spot.Error is not null) return Problem(409, spot.Error);
+            detraction = spot.Amount;
+        }
 
         await using var tx = await c.BeginTransactionAsync(ct);
         await using (var dup = new NpgsqlCommand("""
@@ -118,10 +126,11 @@ internal static partial class Endpoints
         var withholding = PurchaseAmounts.R2(total * withholdingRate);
         await using (var ins = new NpgsqlCommand("""
             insert into purchasing.expenses(id, partner_id, partner_name, partner_doc_type, partner_doc_number, doc_type_code, series, doc_number, issue_date, due_date, posting_date, account_code,
-                                            description, base, taxed, igv, total, withholding_rate, withholding, journal_entry_id, journal_number, created_by)
-            values (@id, @p, @pn, @pdt, @pdn, @t, @s, @num, @d, @due, @post, @acc, @desc, @base, @taxed, @igv, @tot, @wr, @w, @je, @jn, @by)
+                                            description, base, taxed, igv, total, withholding_rate, withholding, journal_entry_id, journal_number, created_by, detraction_code, detraction_amount)
+            values (@id, @p, @pn, @pdt, @pdn, @t, @s, @num, @d, @due, @post, @acc, @desc, @base, @taxed, @igv, @tot, @wr, @w, @je, @jn, @by, @dc, @da)
             """, c, tx))
         {
+            ins.Parameters.AddWithValue("dc", detraction > 0 ? r.DetractionCode! : DBNull.Value); ins.Parameters.AddWithValue("da", detraction);
             ins.Parameters.AddWithValue("id", id); ins.Parameters.AddWithValue("p", partner.Id); ins.Parameters.AddWithValue("pn", partner.Name); ins.Parameters.AddWithValue("pdt", partner.DocType);
             ins.Parameters.AddWithValue("pdn", (object?)partner.DocNumber ?? DBNull.Value); ins.Parameters.AddWithValue("t", r.DocTypeCode); ins.Parameters.AddWithValue("s", series);
             ins.Parameters.AddWithValue("num", long.Parse(docNumber)); ins.Parameters.AddWithValue("d", r.IssueDate); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("post", posting);
@@ -131,7 +140,7 @@ internal static partial class Endpoints
             await ins.ExecuteNonQueryAsync(ct);
         }
         await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, partner.Id, partner.Name, r.DocTypeCode, number, r.IssueDate, due, total, payable, partner.DocType, partner.DocNumber,
-            withholdingRate, withholdingRate > 0 ? withholdingAcc : null), ct);
+            withholdingRate, withholdingRate > 0 ? withholdingAcc : null, detraction), ct);
         await audit.WriteAsync(c, tx, ctx, "purchasing.expense", "purchase_expense", id.ToString(), new { number, total, withholding, journal = je.Entry.Number }, ct);
         await tx.CommitAsync(ct);
         return Results.Created($"/api/purchasing/expenses/{id}", (await ExpensesAsync(c, id, ct)).Single());

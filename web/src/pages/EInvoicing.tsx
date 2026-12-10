@@ -15,7 +15,7 @@ export default function EInvoicing() {
   const docs = useLoad<ElectronicDoc>(`/api/einvoicing/documents?take=100${filter ? `&status=${filter}` : ''}`)
   const batches = useLoad<BatchInfo>('/api/einvoicing/batches?take=50')
   const [day, setDay] = useState(() => todayPe())
-  const [issuer, setIssuer] = useState<IssuerDto>({ ruc: '', legalName: '', tradeName: '', address: '' })
+  const [issuer, setIssuer] = useState<IssuerDto>({ ruc: '', legalName: '', tradeName: '', address: '', detractionAccount: '' })
   const [issuerSaved, setIssuerSaved] = useState<boolean | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -24,13 +24,13 @@ export default function EInvoicing() {
 
   useEffect(() => {
     api.request<IssuerDto | undefined>('/api/einvoicing/issuer')
-      .then((i) => { if (i) setIssuer({ ...i, tradeName: i.tradeName ?? '', address: i.address ?? '' }); setIssuerSaved(!!i) })
+      .then((i) => { if (i) setIssuer({ ...i, tradeName: i.tradeName ?? '', address: i.address ?? '', detractionAccount: i.detractionAccount ?? '' }); setIssuerSaved(!!i) })
       .catch((e) => setErr(e instanceof Error ? e.message : 'Error'))
   }, [api])
 
   const wrap = async (fn: () => Promise<unknown>) => { setErr(null); setMsg(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
   const saveIssuer = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
-    await api.request('/api/einvoicing/issuer', { method: 'PUT', body: { ...issuer, tradeName: issuer.tradeName || null, address: issuer.address || null } })
+    await api.request('/api/einvoicing/issuer', { method: 'PUT', body: { ...issuer, tradeName: issuer.tradeName || null, address: issuer.address || null, detractionAccount: issuer.detractionAccount || null } })
     setIssuerSaved(true); setMsg('Datos del emisor guardados.')
   }) }
   const send = (id: string) => wrap(async () => { await api.request(`/api/einvoicing/documents/${id}/send`, { method: 'POST' }); await docs.load() })
@@ -68,6 +68,7 @@ export default function EInvoicing() {
         <input placeholder="Razón social" value={issuer.legalName} onChange={(e) => setIssuer({ ...issuer, legalName: e.target.value })} required disabled={!can(EInvPerms.Setup)} />
         <input placeholder="Nombre comercial" value={issuer.tradeName ?? ''} onChange={(e) => setIssuer({ ...issuer, tradeName: e.target.value })} disabled={!can(EInvPerms.Setup)} />
         <input placeholder="Domicilio fiscal" value={issuer.address ?? ''} onChange={(e) => setIssuer({ ...issuer, address: e.target.value })} disabled={!can(EInvPerms.Setup)} style={{ flex: 1 }} />
+        <input placeholder="Cuenta de detracciones (Banco de la Nación)" value={issuer.detractionAccount ?? ''} onChange={(e) => setIssuer({ ...issuer, detractionAccount: e.target.value })} maxLength={20} disabled={!can(EInvPerms.Setup)} style={{ width: 280 }} />
         {can(EInvPerms.Setup) && <button>Guardar</button>}
       </form>
 

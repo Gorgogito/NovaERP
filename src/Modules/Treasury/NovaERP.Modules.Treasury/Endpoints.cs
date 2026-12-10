@@ -12,7 +12,14 @@ namespace NovaERP.Modules.Treasury;
 internal static partial class Endpoints
 {
     private static IResult Problem(int status, string m) => Results.Problem(m, statusCode: status);
-    private static readonly string[] Methods = ["cash", "transfer", "check", "card", "other"];
+    private static readonly string[] Methods = ["cash", "transfer", "check", "card", "detraction", "other"];
+
+    /// <summary>Detracción aún sin depositar de un documento de treasury.balances (alias b); nunca más que su saldo.</summary>
+    private const string DetractionPending = """
+        greatest(least((select i.detraction_amount from treasury.open_items i where i.id = b.id)
+            - coalesce((select sum(x.amount) from treasury.applications x join treasury.payments h on h.id = x.payment_id
+                        where x.open_item_id = b.id and h.reversed_at is null and h.method = 'detraction'), 0), b.balance), 0)
+        """;
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -98,10 +105,10 @@ internal static partial class Endpoints
 
     private static async Task<IReadOnlyList<OpenItemDto>> OpenItemsAsync(NpgsqlConnection c, string kind, Guid? partnerId, bool all, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("""
+        await using var cmd = new NpgsqlCommand($"""
             select id, source_id, kind, partner_id, partner_name, doc_type, number, issue_date, due_date, amount, adjusted, applied, balance, on_hold,
-                   (select i.withholding_rate from treasury.open_items i where i.id = balances.id)
-            from treasury.balances where kind = @k and (@p::uuid is null or partner_id = @p::uuid) and (@all or balance <> 0)
+                   (select i.withholding_rate from treasury.open_items i where i.id = b.id), {DetractionPending}
+            from treasury.balances b where kind = @k and (@p::uuid is null or partner_id = @p::uuid) and (@all or balance <> 0)
             order by due_date, number limit 500
             """, c);
         cmd.Parameters.AddWithValue("k", kind); cmd.Parameters.AddWithValue("p", (object?)partnerId ?? DBNull.Value); cmd.Parameters.AddWithValue("all", all);
@@ -112,7 +119,7 @@ internal static partial class Endpoints
         {
             var due = r.GetFieldValue<DateOnly>(8);
             list.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetFieldValue<DateOnly>(7), due,
-                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), Math.Max(0, today.DayNumber - due.DayNumber), r.GetBoolean(13), r.GetDecimal(14)));
+                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), Math.Max(0, today.DayNumber - due.DayNumber), r.GetBoolean(13), r.GetDecimal(14), r.GetDecimal(15)));
         }
         return list;
     }
@@ -171,6 +178,8 @@ internal static partial class Endpoints
         if (r.Lines.Any(l => l.Amount > 0) && r.Lines.Any(l => l.Amount < 0)) return Problem(400, "No mezcle cobros/pagos con devoluciones de saldos a favor.");
         if (!Methods.Contains(r.Method)) return Problem(400, "Medio de pago inválido.");
         if (r.Reference is { Length: > 60 }) return Problem(400, "La referencia es demasiado larga.");
+        if (r.Method == "detraction" && (string.IsNullOrWhiteSpace(r.Reference) || r.Lines.Any(l => l.Amount < 0)))
+            return Problem(400, "El depósito de detracción necesita el número de constancia como referencia.");
         var date = r.Date ?? PeruTime.Today;
         if (date > PeruTime.Today || date.Year < 2000) return Problem(400, "La fecha no puede ser futura.");
 
@@ -200,6 +209,19 @@ internal static partial class Endpoints
             if (i.Hold) return Problem(409, $"{i.Number} tiene una anulación en curso.");
             if (date < i.Issue) return Problem(400, $"La fecha es anterior a la emisión de {i.Number}.");
             if (Math.Sign(l.Amount) != Math.Sign(i.Balance) || Math.Abs(l.Amount) > Math.Abs(i.Balance)) return Problem(409, $"{i.Number}: el importe excede el saldo ({i.Balance:0.00}).");
+        }
+
+        if (r.Method == "detraction")
+        {
+            var pending = new Dictionary<Guid, decimal>();
+            await using (var q = new NpgsqlCommand($"select b.id, {DetractionPending} from treasury.balances b where b.id = any(@ids)", c, tx))
+            {
+                q.Parameters.AddWithValue("ids", ids);
+                await using var rd = await q.ExecuteReaderAsync(ct);
+                while (await rd.ReadAsync(ct)) pending[rd.GetGuid(0)] = rd.GetDecimal(1);
+            }
+            foreach (var l in r.Lines)
+                if (l.Amount > pending[l.OpenItemId]) return Problem(409, $"{items[l.OpenItemId].Number}: la detracción pendiente es {pending[l.OpenItemId]:0.00}.");
         }
 
         // Bancarización: pagar en efectivo una obligación grande hace perder la deducción y el crédito fiscal.

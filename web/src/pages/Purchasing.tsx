@@ -6,6 +6,7 @@ import { todayPe } from '../dates'
 import SupplierNotes from './SupplierNotes'
 import Expenses from './Expenses'
 import { PurPerms, PURCHASE_STATUS, type ItemDto, type PartnerSummary, type PurchaseInvoiceSummary, type PurchaseOrderDto, type PurchaseOrderSummary, type SetupStatus, type WarehouseDto } from '../api/types'
+import DetractionSelect from './DetractionSelect'
 
 interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
 const blank = (): Line => ({ itemId: '', warehouseId: '', quantity: '1', unitPrice: '', discountPct: '0' })
@@ -27,7 +28,7 @@ export default function Purchasing() {
   const [lines, setLines] = useState<Line[]>([blank()])
   const [panel, setPanel] = useState<Panel>(null)
   const [qty, setQty] = useState<Record<number, string>>({})
-  const [doc, setDoc] = useState({ type: '01', series: '', number: '', issueDate: '', dueDate: '', igv: '' })
+  const [doc, setDoc] = useState({ type: '01', series: '', number: '', issueDate: '', dueDate: '', igv: '', detractionCode: '' })
   const [reference, setReference] = useState('')
   const [reversing, setReversing] = useState<{ what: 'receipts' | 'invoices'; id: string; label: string } | null>(null)
   const [reason, setReason] = useState('')
@@ -64,14 +65,14 @@ export default function Purchasing() {
   const pendingOf = (l: PurchaseOrderDto['lines'][number]) => panel === 'receive'
     ? (l.kind === 'inventory' ? l.quantity - l.receivedQuantity : 0)
     : (l.kind === 'inventory' ? l.receivedQuantity : l.quantity) - l.billedQuantity
-  const startPanel = (p: Panel) => { reset(); setPanel(p); setReference(''); setDoc({ type: '01', series: '', number: '', issueDate: todayPe(), dueDate: '', igv: '' }) }
+  const startPanel = (p: Panel) => { reset(); setPanel(p); setReference(''); setDoc({ type: '01', series: '', number: '', issueDate: todayPe(), dueDate: '', igv: '', detractionCode: '' }) }
   const submitPanel = (e: FormEvent) => { e.preventDefault(); if (!detail) return; void act(async () => {
     // Sin cambios en las cantidades se procesa todo lo pendiente.
     const chosen = Object.keys(qty).length === 0 ? null : detail.lines.filter((l) => pendingOf(l) > 0)
       .map((l) => ({ lineNo: l.lineNo, quantity: Number(qty[l.lineNo] ?? pendingOf(l)) })).filter((l) => l.quantity !== 0)
     if (panel === 'receive') await api.request(`/api/purchasing/orders/${detail.id}/receipts`, { method: 'POST', body: { date: null, reference: reference || null, lines: chosen } })
     else await api.request(`/api/purchasing/orders/${detail.id}/invoices`, { method: 'POST', body: {
-      docTypeCode: doc.type, series: doc.series, number: doc.number, issueDate: doc.issueDate, dueDate: doc.dueDate || null, postingDate: null, igv: doc.igv.trim() === '' ? null : Number(doc.igv), lines: chosen } })
+      docTypeCode: doc.type, series: doc.series, number: doc.number, issueDate: doc.issueDate, dueDate: doc.dueDate || null, postingDate: null, igv: doc.igv.trim() === '' ? null : Number(doc.igv), detractionCode: doc.detractionCode || null, lines: chosen } })
     await reload(detail.id)
   }) }
   const submitReversal = (e: FormEvent) => { e.preventDefault(); if (!detail || !reversing) return; void act(async () => {
@@ -147,6 +148,7 @@ export default function Purchasing() {
               <label>Emisión <input type="date" value={doc.issueDate} onChange={(e) => setDoc({ ...doc, issueDate: e.target.value })} required /></label>
               <label>Vencimiento <input type="date" value={doc.dueDate} min={doc.issueDate} onChange={(e) => setDoc({ ...doc, dueDate: e.target.value })} title="Vacío: según el plazo del proveedor" /></label>
               <input placeholder="IGV del comprobante (opcional)" inputMode="decimal" value={doc.igv} onChange={(e) => setDoc({ ...doc, igv: e.target.value })} />
+              <DetractionSelect value={doc.detractionCode} onChange={(detractionCode) => setDoc({ ...doc, detractionCode })} />
             </div>}
           <table><thead><tr><th>Artículo</th><th>Pendiente</th><th>Cantidad</th></tr></thead>
             <tbody>{detail.lines.filter((l) => pendingOf(l) > 0).map((l) => <tr key={l.lineNo}><td>{l.itemCode} · {l.description}</td><td>{pendingOf(l)}</td>

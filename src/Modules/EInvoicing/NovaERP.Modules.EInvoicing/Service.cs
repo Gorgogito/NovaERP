@@ -13,9 +13,9 @@ internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, IC
 
     public static async Task<IssuerDto?> IssuerAsync(NpgsqlConnection c, NpgsqlTransaction? tx, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("select ruc, legal_name, trade_name, address from einvoicing.issuer where id = 1", c, tx);
+        await using var cmd = new NpgsqlCommand("select ruc, legal_name, trade_name, address, detraction_account from einvoicing.issuer where id = 1", c, tx);
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        return await r.ReadAsync(ct) ? new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)) : null;
+        return await r.ReadAsync(ct) ? new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4)) : null;
     }
 
     public async Task<bool> IssuerConfiguredAsync(NpgsqlConnection c, CancellationToken ct = default) => await IssuerAsync(c, null, ct) is not null;
@@ -24,8 +24,11 @@ internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, IC
     {
         var issuer = await IssuerAsync(c, tx, ct);
         if (issuer is null) return new(null, "Faltan los datos del emisor (RUC y razón social) de facturación electrónica.");
+        if (r.Detraction is not null && string.IsNullOrWhiteSpace(issuer.DetractionAccount))
+            return new(null, "Registre la cuenta de detracciones del Banco de la Nación en los datos del emisor.");
         var data = new EInvoiceData(r.DocTypeCode, r.Series, r.Number, r.IssueDate, r.IssueTime, r.DueDate, r.Currency, r.OperationType,
-            new("6", issuer.Ruc, issuer.LegalName, issuer.TradeName, issuer.Address), r.Customer, r.IgvRate, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.OnCredit, r.Lines, r.Reference);
+            new("6", issuer.Ruc, issuer.LegalName, issuer.TradeName, issuer.Address), r.Customer, r.IgvRate, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.OnCredit, r.Lines, r.Reference,
+            r.Detraction is { } det ? det with { Account = issuer.DetractionAccount } : null);
         using var ms = new MemoryStream();
         UblInvoiceBuilder.Build(data).Save(ms);
         var id = Guid.NewGuid();

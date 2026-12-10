@@ -112,14 +112,15 @@ internal static class Store
     public static async Task<InvoiceDto?> InvoiceAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
     {
         InvoiceDto? inv;
-        await using (var cmd = new NpgsqlCommand("select i.id, i.number, i.order_id, o.number, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.cost_of_sales, i.journal_number, i.inventory_number, i.doc_type_code, exists(select 1 from sales.voidings v where v.source_id = i.id), i.operation_date, (select number from sales.invoices p where p.id = i.replaces_id), (select number from sales.invoices n where n.replaces_id = i.id) from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c))
+        await using (var cmd = new NpgsqlCommand("select i.id, i.number, i.order_id, o.number, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.cost_of_sales, i.journal_number, i.inventory_number, i.doc_type_code, exists(select 1 from sales.voidings v where v.source_id = i.id), i.operation_date, (select number from sales.invoices p where p.id = i.replaces_id), (select number from sales.invoices n where n.replaces_id = i.id), i.detraction_code, i.detraction_amount from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) return null;
             inv = new(r.GetGuid(0), r.GetString(17), r.GetString(1), r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5), S(r, 6), DateOnly.FromDateTime(r.GetDateTime(7)), DateOnly.FromDateTime(r.GetDateTime(8)),
                 r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetDecimal(14), S(r, 15), S(r, 16), [], Reverted: r.GetBoolean(18),
-                OperationDate: r.IsDBNull(19) ? null : r.GetFieldValue<DateOnly>(19), ReplacesNumber: S(r, 20), ReplacedByNumber: S(r, 21));
+                OperationDate: r.IsDBNull(19) ? null : r.GetFieldValue<DateOnly>(19), ReplacesNumber: S(r, 20), ReplacedByNumber: S(r, 21),
+                DetractionCode: S(r, 22), DetractionAmount: r.GetDecimal(23));
         }
         var lines = new List<InvoiceLineDto>();
         await using (var cmd = new NpgsqlCommand("select line_no, item_code, description, quantity, unit_price, discount_pct, affectation, net_amount, cost_value from sales.invoice_lines where invoice_id = @id order by line_no", c))

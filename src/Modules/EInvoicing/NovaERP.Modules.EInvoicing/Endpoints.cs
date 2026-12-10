@@ -28,6 +28,8 @@ internal static class Endpoints
                 if (!PeruDocuments.IsValidRuc(r.Ruc)) return Problem(400, "RUC inválido (11 dígitos con dígito verificador correcto).");
                 if (string.IsNullOrWhiteSpace(r.LegalName) || r.LegalName.Length > 200) return Problem(400, "Razón social inválida.");
                 if (r.TradeName is { Length: > 200 } || r.Address is { Length: > 300 }) return Problem(400, "Nombre comercial o domicilio demasiado largo.");
+                var account = r.DetractionAccount?.Trim();
+                if (account is { Length: > 0 } && (account.Length > 20 || !account.All(ch => char.IsAsciiDigit(ch) || ch == '-'))) return Problem(400, "Cuenta de detracciones inválida (dígitos y guiones).");
                 await using var tx = await c.BeginTransactionAsync(ct);
                 // Cambiar el RUC con comprobantes ya generados dejaría documentos de otro emisor: se bloquea.
                 var current = await ElectronicInvoicingService.IssuerAsync(c, tx, ct);
@@ -37,10 +39,11 @@ internal static class Endpoints
                     if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "No se puede cambiar el RUC del emisor: ya existen comprobantes electrónicos.");
                 }
                 await using (var cmd = new NpgsqlCommand("""
-                    insert into einvoicing.issuer(id, ruc, legal_name, trade_name, address) values (1, @r, @n, @t, @a)
-                    on conflict (id) do update set ruc = @r, legal_name = @n, trade_name = @t, address = @a, updated_at = now()
+                    insert into einvoicing.issuer(id, ruc, legal_name, trade_name, address, detraction_account) values (1, @r, @n, @t, @a, @d)
+                    on conflict (id) do update set ruc = @r, legal_name = @n, trade_name = @t, address = @a, detraction_account = @d, updated_at = now()
                     """, c, tx))
                 {
+                    cmd.Parameters.AddWithValue("d", string.IsNullOrEmpty(account) ? DBNull.Value : account);
                     cmd.Parameters.AddWithValue("r", r.Ruc); cmd.Parameters.AddWithValue("n", r.LegalName.Trim());
                     cmd.Parameters.AddWithValue("t", (object?)r.TradeName?.Trim() ?? DBNull.Value); cmd.Parameters.AddWithValue("a", (object?)r.Address?.Trim() ?? DBNull.Value);
                     await cmd.ExecuteNonQueryAsync(ct);
