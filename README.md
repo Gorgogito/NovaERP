@@ -1,7 +1,8 @@
 # NovaERP
 
 ERP de uso libre (licencia [MIT](LICENSE)) para Perú, con distribución SaaS y on-premise.
-Estado: **Rebanada 0 (cimientos)**. Aún no hay funcionalidad de negocio.
+Estado: **en desarrollo, no apto para producción.** Hay una primera versión de plataforma, contabilidad (PCGE), datos maestros y CRM, inventario, aprobaciones, ventas, compras, cobranzas y pagos, y facturación electrónica **solo contra un emulador del OSE (sin validez ante SUNAT)**. El tratamiento contable y tributario está sin validar por un contador.
+Faltan: libros electrónicos (PLE), activos fijos, producción, servicio, recursos humanos y planilla, y el empaquetado SaaS / on-premise.
 
 ## Estructura
 ```
