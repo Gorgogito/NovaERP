@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using NovaERP.BuildingBlocks;
 using NovaERP.Modules.EInvoicing.Contracts;
 using NovaERP.Modules.Purchasing.Contracts;
 using NovaERP.Modules.Sales.Contracts;
@@ -65,4 +66,49 @@ public class DetractionTests() : InvoicingTestBase("detraction")
         var payable = (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=payable"))!.Single();
         Assert.Equal(142m, payable.DetractionPending);
     }
+
+    private async Task<InvoiceDto> Accepted(Guid order, InvoiceRequest request)
+    {
+        var res = await Admin.PostAsJsonAsync($"/api/sales/orders/{order}/invoice", request);
+        Assert.True(res.StatusCode == HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var inv = (await res.Content.ReadFromJsonAsync<InvoiceDto>())!;
+        Assert.True(inv.Electronic!.Status == "accepted", $"{inv.Electronic.Status} {inv.Electronic.ResponseCode} {inv.Electronic.ResponseDescription} {inv.Electronic.LastError}");
+        return inv;
+    }
+
+    private async Task<string> Xml(InvoiceDto inv) =>
+        Encoding.UTF8.GetString(await Admin.GetByteArrayAsync($"/api/einvoicing/documents/{inv.Electronic!.DocumentId}/xml"));
+
+    [RequiresPostgresFact]
+    public async Task Bienes_recursos_hidrobiologicos_y_transporte_declaran_sus_datos()
+    {
+        await Prepare();
+        Assert.Equal(HttpStatusCode.OK, (await SaveIssuer(Bn)).StatusCode);
+
+        // bien del anexo 2: operación 1001
+        var goods = await Accepted(await ConfirmedOrder(10), new InvoiceRequest("F001", D, null, "009"));
+        Assert.Equal(118m, goods.DetractionAmount);                                                    // 10 % de 1180
+        Assert.Contains("listID=\"1001\"", await Xml(goods));
+        // anexo 1: el mínimo es media UIT
+        var small = await Admin.PostAsJsonAsync($"/api/sales/orders/{await ConfirmedOrder(10)}/invoice", new InvoiceRequest("F001", D, null, "001"));
+        Assert.Equal(HttpStatusCode.Conflict, small.StatusCode);
+
+        var catchData = new HydrobiologicalData("CE-12345", "Don Pedro", "Anchoveta", 3.5m, "Chimbote", D);
+        var order = await ConfirmedOrder(10);
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync($"/api/sales/orders/{order}/invoice", new InvoiceRequest("F001", D, null, "004"))).StatusCode);
+        var fishing = await Accepted(order, new InvoiceRequest("F001", D, null, "004", catchData));
+        var xml = await Xml(fishing);
+        Assert.Contains("listID=\"1002\"", xml);
+        Assert.Contains("CE-12345", xml);
+        Assert.Contains("unitCode=\"TNE\"", xml);
+
+        var trip = new CargoTransportData("150101", "Av. Argentina 100, Lima", "040101", "Parque Industrial, Arequipa", "Lima - Arequipa, 20 TM", 2000m, 1900m, 2100m);
+        var cargo = await Accepted(await ConfirmedOrder(5), new InvoiceRequest("F001", D, null, "027", Cargo: trip));
+        Assert.Equal(80m, cargo.DetractionAmount);                                                     // 4 % del valor referencial, mayor que 590
+        xml = await Xml(cargo);
+        Assert.Contains("listID=\"1004\"", xml);
+        Assert.Contains(">150101</cbc:ID>", xml);
+        Assert.Contains("catalogo54", xml);
+    }
 }
+

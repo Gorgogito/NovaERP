@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks;
 using Npgsql;
 
 namespace NovaERP.Modules.EInvoicing.Contracts;
@@ -29,7 +30,8 @@ public sealed record EInvoiceData(string DocTypeCode, string Series, long Number
 public sealed record NoteReference(string DocTypeCode, string Number, string ReasonCode, string Reason);
 
 /// <summary>Detracción de la operación (catálogo 54). La cuenta del Banco de la Nación la aporta el módulo desde los datos del emisor.</summary>
-public sealed record DetractionData(string Code, decimal Percent, decimal Amount, string? Account = null);
+public sealed record DetractionData(string Code, decimal Percent, decimal Amount, string? Account = null,
+    HydrobiologicalData? Fishing = null, CargoTransportData? Cargo = null);
 
 /// <summary>Resultado del envío al OSE. Delivered=false: no hubo respuesta del servicio (reintentable).</summary>
 public sealed record OseResponse(bool Delivered, string? ReceiptFileName, byte[]? ReceiptZip, string? TransportError);

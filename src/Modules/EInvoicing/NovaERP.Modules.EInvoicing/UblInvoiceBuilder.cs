@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks;
 using System.Globalization;
 using System.Xml.Linq;
 using NovaERP.Modules.EInvoicing.Contracts;
@@ -96,12 +97,14 @@ public static class UblInvoiceBuilder
             Party(Cac + "AccountingSupplierParty", d.Issuer, true),
             Party(Cac + "AccountingCustomerParty", d.Customer, false));
 
-        // Estructura de la detracción según la guía UBL 2.1; el medio de pago (catálogo 59, 001 depósito en cuenta) debe homologarse.
+        // Rutas y atributos según el anexo técnico de la factura electrónica (R.S. 123-2022/SUNAT); catálogo 59: 001 depósito en cuenta.
         if (!isNote && d.Detraction is { } det)
         {
-            root.Add(new XElement(Cac + "PaymentMeans", new XElement(Cbc + "ID", "Detraccion"), new XElement(Cbc + "PaymentMeansCode", "001"),
+            root.Add(new XElement(Cac + "PaymentMeans", new XElement(Cbc + "ID", "Detraccion"), new XElement(Cbc + "PaymentMeansCode", new XAttribute("listName", "Medio de pago"), new XAttribute("listAgencyName", "PE:SUNAT"),
+                    new XAttribute("listURI", CatalogUri + "59"), "001"),
                 new XElement(Cac + "PayeeFinancialAccount", new XElement(Cbc + "ID", det.Account))));
-            root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "Detraccion"), new XElement(Cbc + "PaymentMeansID", det.Code),
+            root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "Detraccion"), new XElement(Cbc + "PaymentMeansID", new XAttribute("schemeName", "Codigo de detraccion"), new XAttribute("schemeAgencyName", "PE:SUNAT"),
+                    new XAttribute("schemeURI", CatalogUri + "54"), det.Code),
                 new XElement(Cbc + "PaymentPercent", N(det.Percent)), Amount(Cbc + "Amount", det.Amount, cur)));
         }
         // El monto neto pendiente de pago no incluye la detracción.
@@ -140,6 +143,7 @@ public static class UblInvoiceBuilder
                 new XElement(Cbc + quantityName, new XAttribute("unitCode", l.UnitCode), N(l.Quantity, 4)),
                 Amount(Cbc + "LineExtensionAmount", l.NetAmount, cur),
                 new XElement(Cac + "PricingReference", new XElement(Cac + "AlternativeConditionPrice", Amount(Cbc + "PriceAmount", unitWithTax, cur, 6), new XElement(Cbc + "PriceTypeCode", "01"))));
+            if (!isNote && d.Detraction?.Cargo is { } trip) line.Add(CargoDelivery(trip, cur));
             if (l.DiscountPct > 0)
                 line.Add(new XElement(Cac + "AllowanceCharge", new XElement(Cbc + "ChargeIndicator", "false"), new XElement(Cbc + "AllowanceChargeReasonCode", "00"),
                     new XElement(Cbc + "MultiplierFactorNumeric", N(l.DiscountPct / 100m, 5)), Amount(Cbc + "Amount", gross - l.NetAmount, cur), Amount(Cbc + "BaseAmount", gross, cur)));
@@ -149,10 +153,42 @@ public static class UblInvoiceBuilder
             line.Add(
                 new XElement(Cac + "TaxTotal", Amount(Cbc + "TaxAmount", igv, cur),
                     new XElement(Cac + "TaxSubtotal", Amount(Cbc + "TaxableAmount", l.NetAmount, cur), Amount(Cbc + "TaxAmount", igv, cur), category)),
-                new XElement(Cac + "Item", new XElement(Cbc + "Description", l.Description), new XElement(Cac + "SellersItemIdentification", new XElement(Cbc + "ID", l.ItemCode))),
+                new XElement(Cac + "Item", new XElement(Cbc + "Description", l.Description), new XElement(Cac + "SellersItemIdentification", new XElement(Cbc + "ID", l.ItemCode)),
+                    !isNote && d.Detraction?.Fishing is { } catch_ ? FishingProperties(catch_) : null),
                 new XElement(Cac + "Price", Amount(Cbc + "PriceAmount", l.UnitValue, cur, 6)));
             root.Add(line);
         }
         return new XDocument(new XDeclaration("1.0", "UTF-8", null), root);
+    }
+
+    private const string CatalogUri = "urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo";
+
+    /// <summary>Datos del viaje en la línea del transporte de carga (valores referenciales 01 servicio, 02 carga efectiva, 03 carga útil).</summary>
+    private static XElement CargoDelivery(CargoTransportData t, string currency)
+    {
+        static XElement Ubigeo(string code) => new(Cbc + "ID", new XAttribute("schemeAgencyName", "PE:INEI"), new XAttribute("schemeName", "Ubigeos"), code);
+        static XElement Street(string line) => new(Cac + "AddressLine", new XElement(Cbc + "Line", line));
+        XElement Reference(string id, decimal value) => new(Cac + "DeliveryTerms", new XElement(Cbc + "ID", id), Amount(Cbc + "Amount", value, currency));
+        return new XElement(Cac + "Delivery",
+            new XElement(Cac + "DeliveryLocation", new XElement(Cac + "Address", Ubigeo(t.DestinationUbigeo), Street(t.DestinationAddress))),
+            new XElement(Cac + "Despatch", new XElement(Cbc + "Instructions", t.TripDetail),
+                new XElement(Cac + "DespatchAddress", Ubigeo(t.OriginUbigeo), Street(t.OriginAddress))),
+            Reference("01", t.ServiceReferenceValue), Reference("02", t.EffectiveLoadReferenceValue), Reference("03", t.NominalLoadReferenceValue));
+    }
+
+    /// <summary>Conceptos del catálogo 55 para los recursos hidrobiológicos (3001 a 3006).</summary>
+    private static IEnumerable<XElement> FishingProperties(HydrobiologicalData f)
+    {
+        static XElement Property(string code, string name, params object[] content) => new(Cac + "AdditionalItemProperty",
+            new XElement(Cbc + "Name", name),
+            new XElement(Cbc + "NameCode", new XAttribute("listName", "Propiedad del item"), new XAttribute("listAgencyName", "PE:SUNAT"), new XAttribute("listURI", CatalogUri + "55"), code),
+            content);
+        yield return Property("3001", "Matrícula de la embarcación", new XElement(Cbc + "Value", f.VesselPlate));
+        yield return Property("3002", "Nombre de la embarcación", new XElement(Cbc + "Value", f.VesselName));
+        yield return Property("3003", "Tipo de especie vendida", new XElement(Cbc + "Value", f.Species));
+        yield return Property("3004", "Lugar de descarga", new XElement(Cbc + "Value", f.UnloadingPlace));
+        yield return Property("3005", "Fecha de descarga",
+            new XElement(Cac + "UsabilityPeriod", new XElement(Cbc + "StartDate", f.UnloadingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))));
+        yield return Property("3006", "Cantidad de especie vendida", new XElement(Cbc + "ValueQuantity", new XAttribute("unitCode", "TNE"), N(f.Quantity)));
     }
 }

@@ -253,15 +253,36 @@ public sealed class OseEmulatorGateway : IOseGateway
         if (!isNote)
         {
             var operation = inv.Element(Cbc + "InvoiceTypeCode")?.Attribute("listID")?.Value;
-            if (operation is not ("0101" or "1001"))
-                return ("EMU-032", "Tipo de operación no soportado por el emulador (0101 venta interna o 1001 con detracción).");
+            if (operation is not ("0101" or "1001" or "1002" or "1004"))
+                return ("EMU-032", "Tipo de operación no soportado por el emulador (0101 venta interna; 1001, 1002 o 1004 con detracción).");
             var terms = inv.Elements(Cac + "PaymentTerms").FirstOrDefault(t => V(t.Element(Cbc + "ID")) == "Detraccion");
-            if ((operation == "1001") != (terms is not null)) return ("EMU-033", "La detracción y el tipo de operación 1001 van juntos.");
+            if ((operation != "0101") != (terms is not null)) return ("EMU-033", "La detracción y los tipos de operación 1001, 1002 y 1004 van juntos.");
             if (terms is not null)
             {
                 var account = inv.Elements(Cac + "PaymentMeans").FirstOrDefault(m => V(m.Element(Cbc + "ID")) == "Detraccion")?.Element(Cac + "PayeeFinancialAccount");
                 if (V(account?.Element(Cbc + "ID")).Length == 0) return ("EMU-034", "Falta la cuenta del Banco de la Nación para la detracción.");
                 if (!inv.Elements(Cbc + "Note").Any(n => n.Attribute("languageLocaleID")?.Value == "2006")) return ("EMU-035", "Falta la leyenda de operación sujeta a detracción.");
+                var code = V(terms.Element(Cbc + "PaymentMeansID"));
+                if ((code == "004") != (operation == "1002") || (code == "027") != (operation == "1004"))
+                    return ("EMU-036", "El código de detracción no corresponde al tipo de operación.");
+                foreach (var l in inv.Elements(Cac + lineName))
+                {
+                    if (operation == "1002")
+                    {
+                        var concepts = l.Elements(Cac + "Item").Elements(Cac + "AdditionalItemProperty").Select(p => V(p.Element(Cbc + "NameCode"))).ToHashSet();
+                        if (!new[] { "3001", "3002", "3003", "3004", "3005", "3006" }.All(concepts.Contains))
+                            return ("EMU-037", "Faltan datos de los recursos hidrobiológicos (conceptos 3001 a 3006).");
+                    }
+                    if (operation == "1004")
+                    {
+                        var delivery = l.Element(Cac + "Delivery");
+                        var origin = V(delivery?.Element(Cac + "Despatch")?.Element(Cac + "DespatchAddress")?.Element(Cbc + "ID"));
+                        var destination = V(delivery?.Element(Cac + "DeliveryLocation")?.Element(Cac + "Address")?.Element(Cbc + "ID"));
+                        var references = delivery?.Elements(Cac + "DeliveryTerms").Select(t => V(t.Element(Cbc + "ID"))).ToHashSet() ?? [];
+                        if (origin.Length != 6 || destination.Length != 6 || !new[] { "01", "02", "03" }.All(references.Contains))
+                            return ("EMU-038", "Faltan los datos del transporte de carga (ubigeos y valores referenciales 01 a 03).");
+                    }
+                }
             }
         }
 

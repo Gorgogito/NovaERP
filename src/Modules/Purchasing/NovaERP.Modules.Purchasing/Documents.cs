@@ -193,7 +193,7 @@ internal static partial class Endpoints
         decimal detraction = 0;
         if (!string.IsNullOrWhiteSpace(r.DetractionCode))
         {
-            var spot = await Detractions.ComputeAsync(pars, c, r.DetractionCode, total, r.IssueDate, ct);
+            var spot = await Detractions.ComputeAsync(pars, c, r.DetractionCode, total, r.IssueDate, ct, r.ReferenceValue ?? 0m);
             if (spot.Error is not null) return Problem(409, spot.Error);
             detraction = spot.Amount;
         }

@@ -74,7 +74,7 @@ public sealed record QuantityInput(int LineNo, decimal Quantity);
 public sealed record ReceiptRequest(DateOnly? Date, string? Reference, IReadOnlyList<QuantityInput>? Lines);
 /// <param name="Igv">IGV que muestra el comprobante; si difiere del calculado en más de 1.00 se rechaza.</param>
 /// <param name="Lines">null = todo lo recibido (y los servicios) sin facturar.</param>
-public sealed record PurchaseInvoiceRequest(string DocTypeCode, string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate, decimal? Igv, IReadOnlyList<QuantityInput>? Lines, string? DetractionCode = null);
+public sealed record PurchaseInvoiceRequest(string DocTypeCode, string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate, decimal? Igv, IReadOnlyList<QuantityInput>? Lines, string? DetractionCode = null, decimal? ReferenceValue = null);
 public sealed record ReversePurchaseRequest(string Reason);
 public sealed record PurchaseInvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal NetAmount, string Affectation);
 public sealed record PurchaseInvoiceDto(Guid Id, Guid OrderId, string OrderNumber, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, string? PartnerDocNumber,
@@ -105,7 +105,7 @@ public static class ExpenseDocTypes
 /// <param name="Amount">Factura y servicios: importe sin IGV. Boleta, ticket y honorarios: total del comprobante.</param>
 /// <param name="Taxed">Factura y servicios: si está gravado con IGV.</param>
 public sealed record ExpenseRequest(Guid PartnerId, string DocTypeCode, string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate,
-    string AccountCode, string Description, decimal Amount, bool Taxed, decimal? Igv, bool WithholdingSuspended, string? DetractionCode = null);
+    string AccountCode, string Description, decimal Amount, bool Taxed, decimal? Igv, bool WithholdingSuspended, string? DetractionCode = null, decimal? ReferenceValue = null);
 public sealed record ExpenseDto(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, DateOnly DueDate, string AccountCode, string Description,
     decimal Base, decimal Igv, decimal Total, decimal Withholding, string JournalNumber, bool IsReversed);
 

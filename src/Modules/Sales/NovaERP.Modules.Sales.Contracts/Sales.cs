@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks;
 namespace NovaERP.Modules.Sales.Contracts;
 
 public static class SalesPermissions
@@ -69,7 +70,8 @@ public sealed record OrderDto(Guid Id, string Number, string DocType, string Sta
     Guid? ApprovalRequestId, Guid? InvoiceId, IReadOnlyList<OrderLineDto> Lines);
 public sealed record OrderSummary(Guid Id, string Number, string DocType, string Status, string PartnerName, DateOnly IssueDate, decimal Total);
 
-public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate, string? DetractionCode = null);
+public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate, string? DetractionCode = null,
+    HydrobiologicalData? Fishing = null, CargoTransportData? Cargo = null);
 public sealed record InvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal CostValue);
 public sealed record ElectronicStatusDto(Guid DocumentId, string Status, string? ResponseCode, string? ResponseDescription, string? Environment, int Attempts, string? LastError, DateTimeOffset? VoidedAt = null, bool VoidPending = false);
 public sealed record VoidRequest(string Reason);

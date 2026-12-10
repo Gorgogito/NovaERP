@@ -100,7 +100,7 @@ internal static partial class Endpoints
         if (!string.IsNullOrWhiteSpace(r.DetractionCode))
         {
             if (r.DocTypeCode != "01") return Problem(409, "La detracción se aplica a gastos sustentados con factura.");
-            var spot = await Detractions.ComputeAsync(pars, c, r.DetractionCode, total, r.IssueDate, ct);
+            var spot = await Detractions.ComputeAsync(pars, c, r.DetractionCode, total, r.IssueDate, ct, r.ReferenceValue ?? 0m);
             if (spot.Error is not null) return Problem(409, spot.Error);
             detraction = spot.Amount;
         }

@@ -238,16 +238,17 @@ internal static partial class Endpoints
         var invAcc = Acc(await pars.GetAsync(c, SalesParameters.Inventory, issue, ct));
         if (new[] { receivable, revGoods, revServ, igvAcc, cogsAcc, invAcc }.Any(x => x is null)) return Problem(409, "Faltan cuentas contables de ventas. Complete la configuración de ventas.");
 
+        var lines = await Store.LinesAsync(c, tx, id, ct);
         DetractionData? detraction = null;
         if (!string.IsNullOrWhiteSpace(r.DetractionCode))
         {
             if (isBoleta) return Problem(409, "La detracción se declara en facturas, no en boletas.");
-            var spot = await Detractions.ComputeAsync(pars, c, r.DetractionCode, h.Totals.Total, issue, ct);
+            if (Detractions.CheckDetails(Detractions.Find(r.DetractionCode), r.Fishing, r.Cargo, lines.Count) is { } missing) return Problem(409, missing);
+            var spot = await Detractions.ComputeAsync(pars, c, r.DetractionCode, h.Totals.Total, issue, ct, r.Cargo?.ServiceReferenceValue ?? 0m);
             if (spot.Error is not null) return Problem(409, spot.Error);
-            detraction = new(r.DetractionCode, spot.Percent, spot.Amount);
+            detraction = new(r.DetractionCode, spot.Percent, spot.Amount, Fishing: r.Fishing, Cargo: r.Cargo);
         }
 
-        var lines = await Store.LinesAsync(c, tx, id, ct);
         var invoiceId = Guid.NewGuid();
 
         // 1) salida de inventario (costo de ventas)
@@ -285,13 +286,17 @@ internal static partial class Endpoints
         // 4) comprobante
         await using (var ins = new NpgsqlCommand("""
             insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
-                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, detraction_code, detraction_percent, detraction_amount)
-            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc, @dc, @dp, @da)
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, detraction_code, detraction_percent, detraction_amount, detraction_details)
+            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc, @dc, @dp, @da, @dd)
             """, c, tx))
         {
             ins.Parameters.AddWithValue("id", invoiceId); ins.Parameters.AddWithValue("num", number); ins.Parameters.AddWithValue("o", id); ins.Parameters.AddWithValue("p", h.PartnerId);
             ins.Parameters.AddWithValue("pn", h.PartnerName); ins.Parameters.AddWithValue("pdt", h.PartnerDocType); ins.Parameters.AddWithValue("pdn", (object?)h.PartnerDocNumber ?? DBNull.Value);
             ins.Parameters.AddWithValue("dc", (object?)detraction?.Code ?? DBNull.Value); ins.Parameters.AddWithValue("dp", (object?)detraction?.Percent ?? DBNull.Value); ins.Parameters.AddWithValue("da", detraction?.Amount ?? 0m);
+            ins.Parameters.Add(new NpgsqlParameter("dd", NpgsqlTypes.NpgsqlDbType.Jsonb)
+            {
+                Value = detraction is { Fishing: not null } or { Cargo: not null } ? JsonSerializer.Serialize(detraction) : DBNull.Value,
+            });
             ins.Parameters.AddWithValue("d", issue); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("tx", h.Totals.Taxable); ins.Parameters.AddWithValue("ex", h.Totals.Exempt);
             ins.Parameters.AddWithValue("un", h.Totals.Unaffected); ins.Parameters.AddWithValue("igv", h.Totals.Igv); ins.Parameters.AddWithValue("tot", h.Totals.Total); ins.Parameters.AddWithValue("cost", cost);
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("mv", (object?)movId ?? DBNull.Value);
@@ -307,7 +312,7 @@ internal static partial class Endpoints
             await il.ExecuteNonQueryAsync(ct);
         }
         // XML UBL del comprobante, en la misma transacción: si no se pudiera generar, no se emite la factura.
-        var prep = await einv.PrepareAsync(c, tx, invoiceId, new(docCode, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", detraction is null ? "0101" : "1001",
+        var prep = await einv.PrepareAsync(c, tx, invoiceId, new(docCode, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
             new(h.PartnerDocType, string.IsNullOrWhiteSpace(h.PartnerDocNumber) ? "-" : h.PartnerDocNumber, h.PartnerName), h.IgvRate, h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.Totals.Total, due > issue,
             lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");

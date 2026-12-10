@@ -251,7 +251,7 @@ Datos: pedido u orden, comprobante de anticipo, saldo por aplicar; el XML final 
 
 - **[V]** Servicios del Anexo 3, importe mayor a S/ 700: 12% (intermediación y tercerización, mantenimiento y reparación de muebles, otros servicios empresariales, demás servicios gravados, beneficio de minerales); 10% (arrendamiento de bienes, movimiento de carga, comisión mercantil, fabricación por encargo, transporte de personas); 4% (contratos de construcción) [B7].
 - **[V]** Bienes del Anexo 2 con importe mayor a S/ 700 salvo ciertos numerales; tasas por bien entre 1.5% y 15%. Anexo 1 con reglas propias [B8].
-- **[V]** Transporte de bienes por carretera: 4% sobre el mayor entre el importe y el valor referencial [B9]. Su umbral (S/ 400) **[PC]**.
+- **[V]** Transporte de bienes por carretera: 4% sobre el mayor entre el importe y el valor referencial [B9]. Umbral S/ 400 (R.S. 073-2006, modificada por R.S. 081-2006). Código 027. Qué está implementado y qué falta confirmar: ADR 0017.
 - **[PC]** El depósito se redondea a enteros; plazos de depósito; el crédito fiscal y la deducción exigen el depósito.
 
 | Caso | Debe | Haber |
