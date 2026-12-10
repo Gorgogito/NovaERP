@@ -60,6 +60,16 @@ export class ApiClient {
     return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
   }
 
+  /** Descarga un archivo (con autenticación) como Blob; null si no existe todavía (404/204). */
+  async download(path: string): Promise<Blob | null> {
+    let res = await this.raw(path, { auth: true })
+    if (res.status === 401 && (await this.refresh())) res = await this.raw(path, { auth: true })
+    if (res.status === 401) { this.clear(); throw new ApiError(401, 'La sesión expiró. Inicie sesión de nuevo.') }
+    if (res.status === 404 || res.status === 204) return null
+    if (!res.ok) throw await toError(res)
+    return res.blob()
+  }
+
   private refresh(): Promise<boolean> {
     this.refreshing ??= this.doRefresh().finally(() => { this.refreshing = null })
     return this.refreshing

@@ -45,6 +45,7 @@ El catálogo 07 aparece completo solo en el anexo de 2017; en los anexos de 2019
 - **Protocolo y endpoints propios del OSE** que se contrate (pueden diferir del SEE del contribuyente), códigos de error/observación del CDR (0 = aceptado según ejemplos; 2xxx rechazo y 4xxx observaciones **no confirmados**), esquemas XSD de SUNAT y reglas de validación completas.
 - **Flujo de boletas** (¿envío individual u resumen diario?) y de notas de crédito/débito: pendiente para cuando se implementen.
 - **Tipos de operación, precio, leyendas y detracción** distintos de venta interna.
+- **Prefijo de la firma:** el ejemplo de SUNAT (2016) usa el prefijo `ds:`; la firma generada con .NET usa el espacio de nombres XMLDSig por defecto (equivalente en XML, pero no se pudo confirmar que el OSE lo acepte; cambiar el prefijo tras firmar invalida la firma).
 - **Esquemas UBL 2.1:** se obtienen del estándar OASIS, no de SUNAT.
 
 Por todo esto el emulador **no demuestra conformidad**; la homologación con el OSE elegido sigue siendo obligatoria (ADR 0006).

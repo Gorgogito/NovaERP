@@ -1,10 +1,13 @@
+using Npgsql;
+
 namespace NovaERP.Modules.EInvoicing.Contracts;
 
 public static class EInvoicePermissions
 {
     public const string Read = "einvoicing.read";
     public const string Send = "einvoicing.send";
-    public static readonly IReadOnlyList<string> All = [Read, Send];
+    public const string Setup = "einvoicing.setup";     // datos del emisor
+    public static readonly IReadOnlyList<string> All = [Read, Send, Setup];
 }
 
 /// <summary>Parte de un comprobante (emisor o adquirente). DocType según catálogo 06 de SUNAT ("6" = RUC).</summary>
@@ -35,4 +38,28 @@ public interface IOseGateway
     string Environment { get; }
     /// <summary>Envía un ZIP con un único XML firmado y devuelve el ZIP del CDR.</summary>
     Task<OseResponse> SendBillAsync(string zipFileName, byte[] zip, CancellationToken ct = default);
+}
+
+public static class EDocStatuses { public const string Pending = "pending", Accepted = "accepted", Rejected = "rejected", SendError = "send_error"; }
+
+/// <summary>Comprobante a generar (sin el emisor: lo aporta el módulo desde sus datos de configuración).</summary>
+public sealed record EInvoiceRequest(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime, DateOnly? DueDate, string Currency, string OperationType,
+    EInvoiceParty Customer, decimal IgvRate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines);
+
+public sealed record ElectronicDocInfo(Guid Id, Guid InvoiceId, string DocTypeCode, string Number, string Status, string? ResponseCode, string? ResponseDescription,
+    string? Environment, int Attempts, DateTimeOffset? LastAttemptAt, string? LastError, DateTimeOffset CreatedAt);
+
+public sealed record PrepareResult(Guid? DocumentId, string? Error) { public bool Ok => DocumentId is not null; }
+
+public sealed record IssuerDto(string Ruc, string LegalName, string? TradeName, string? Address);
+
+/// <summary>Puerto de facturación electrónica para otros módulos (ventas).</summary>
+public interface IElectronicInvoicing
+{
+    Task<bool> IssuerConfiguredAsync(NpgsqlConnection c, CancellationToken ct = default);
+    /// <summary>Genera y guarda el XML UBL del comprobante dentro de la transacción del documento (queda en estado pendiente de envío).</summary>
+    Task<PrepareResult> PrepareAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid invoiceId, EInvoiceRequest request, CancellationToken ct = default);
+    /// <summary>Firma (si falta) y envía al OSE. Nunca lanza por fallas del OSE: el resultado queda en el estado del documento.</summary>
+    Task<ElectronicDocInfo?> SendAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default);
+    Task<ElectronicDocInfo?> GetAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default);
 }

@@ -1,0 +1,118 @@
+using System.Xml.Linq;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using NovaERP.Modules.EInvoicing.Contracts;
+
+namespace NovaERP.Modules.EInvoicing;
+
+internal sealed class ElectronicInvoicingService(IServiceProvider sp, ICertificateProvider certificates) : IElectronicInvoicing
+{
+    private static readonly TimeSpan ClaimTimeout = TimeSpan.FromMinutes(2);
+
+    public static async Task<IssuerDto?> IssuerAsync(NpgsqlConnection c, NpgsqlTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("select ruc, legal_name, trade_name, address from einvoicing.issuer where id = 1", c, tx);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        return await r.ReadAsync(ct) ? new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)) : null;
+    }
+
+    public async Task<bool> IssuerConfiguredAsync(NpgsqlConnection c, CancellationToken ct = default) => await IssuerAsync(c, null, ct) is not null;
+
+    public async Task<PrepareResult> PrepareAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid invoiceId, EInvoiceRequest r, CancellationToken ct = default)
+    {
+        var issuer = await IssuerAsync(c, tx, ct);
+        if (issuer is null) return new(null, "Faltan los datos del emisor (RUC y razón social) de facturación electrónica.");
+        var data = new EInvoiceData(r.DocTypeCode, r.Series, r.Number, r.IssueDate, r.IssueTime, r.DueDate, r.Currency, r.OperationType,
+            new("6", issuer.Ruc, issuer.LegalName, issuer.TradeName, issuer.Address), r.Customer, r.IgvRate, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.OnCredit, r.Lines);
+        using var ms = new MemoryStream();
+        UblInvoiceBuilder.Build(data).Save(ms);
+        var id = Guid.NewGuid();
+        await using var cmd = new NpgsqlCommand("insert into einvoicing.documents(id, invoice_id, doc_type_code, series, number, xml_unsigned, status) values (@id, @inv, @t, @s, @n, @x, 'pending')", c, tx);
+        cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("inv", invoiceId); cmd.Parameters.AddWithValue("t", r.DocTypeCode);
+        cmd.Parameters.AddWithValue("s", r.Series); cmd.Parameters.AddWithValue("n", r.Number); cmd.Parameters.AddWithValue("x", ms.ToArray());
+        await cmd.ExecuteNonQueryAsync(ct);
+        return new(id, null);
+    }
+
+    private const string InfoCols = "id, invoice_id, doc_type_code, series, number, status, response_code, response_description, environment, attempts, last_attempt_at, last_error, created_at";
+    internal static ElectronicDocInfo ReadInfo(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), $"{r.GetString(3)}-{r.GetInt64(4):00000000}", r.GetString(5),
+        r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8), r.GetInt32(9),
+        r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10), r.IsDBNull(11) ? null : r.GetString(11), r.GetFieldValue<DateTimeOffset>(12));
+
+    public async Task<ElectronicDocInfo?> GetAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand($"select {InfoCols} from einvoicing.documents where invoice_id = @i", c);
+        cmd.Parameters.AddWithValue("i", invoiceId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        return await r.ReadAsync(ct) ? ReadInfo(r) : null;
+    }
+
+    private static async Task Release(NpgsqlConnection c, Guid docId, string? error, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("update einvoicing.documents set sending_since = null, last_error = @e where id = @id", c);
+        cmd.Parameters.AddWithValue("id", docId); cmd.Parameters.AddWithValue("e", (object?)error ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<ElectronicDocInfo?> SendAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default)
+    {
+        // 1) reservar el envío (evita que dos envíos simultáneos choquen y que el segundo vea un «duplicado»)
+        Guid docId; string type, series; long number; byte[] unsigned; byte[]? signed;
+        await using (var claim = new NpgsqlCommand("""
+            update einvoicing.documents set sending_since = now()
+            where invoice_id = @i and status in ('pending', 'send_error') and (sending_since is null or sending_since < now() - @t)
+            returning id, doc_type_code, series, number, xml_unsigned, xml_signed
+            """, c))
+        {
+            claim.Parameters.AddWithValue("i", invoiceId); claim.Parameters.AddWithValue("t", ClaimTimeout);
+            await using var r = await claim.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) { await r.CloseAsync(); return await GetAsync(c, invoiceId, ct); }   // ya resuelto o en curso
+            docId = r.GetGuid(0); type = r.GetString(1); series = r.GetString(2); number = r.GetInt64(3); unsigned = r.GetFieldValue<byte[]>(4); signed = r.IsDBNull(5) ? null : r.GetFieldValue<byte[]>(5);
+        }
+
+        try
+        {
+            var gateway = sp.GetService<IOseGateway>();
+            if (gateway is null) { await Release(c, docId, "No hay un OSE configurado (Ose:Mode).", ct); return await GetAsync(c, invoiceId, ct); }
+
+            // 2) firmar una sola vez y guardar el XML firmado antes de enviarlo (los reintentos envían exactamente el mismo)
+            var issuer = await IssuerAsync(c, null, ct);
+            if (signed is null)
+            {
+                var cert = issuer is null ? null : certificates.Get(issuer.Ruc);
+                if (cert is null) { await Release(c, docId, "No hay certificado digital configurado para firmar.", ct); return await GetAsync(c, invoiceId, ct); }
+                signed = XmlSigner.Sign(XDocument.Load(new MemoryStream(unsigned)), cert);
+                await using var save = new NpgsqlCommand("update einvoicing.documents set xml_signed = @x where id = @id and xml_signed is null", c);
+                save.Parameters.AddWithValue("x", signed); save.Parameters.AddWithValue("id", docId);
+                await save.ExecuteNonQueryAsync(ct);
+            }
+
+            // 3) enviar
+            var baseName = FileNames.Base(issuer!.Ruc, type, series, number);
+            OseResponse resp;
+            try { resp = await gateway.SendBillAsync(FileNames.Zip(baseName), Packaging.Zip(FileNames.Xml(baseName), signed), ct); }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or TimeoutException) { resp = new(false, null, null, "Error de comunicación con el OSE: " + e.GetType().Name); }
+
+            var cdr = resp.Delivered && resp.ReceiptZip is not null ? CdrReader.Parse(resp.ReceiptZip) : null;
+            string status, error = ""; string? code = null, desc = null, env = null;
+            if (cdr is not null) { status = cdr.Accepted ? EDocStatuses.Accepted : EDocStatuses.Rejected; code = cdr.ResponseCode; desc = cdr.Description; env = cdr.Environment; }
+            else { status = EDocStatuses.SendError; error = resp.Delivered ? "El OSE respondió con una constancia ilegible." : resp.TransportError ?? "El OSE no respondió."; }
+
+            await using var upd = new NpgsqlCommand("""
+                update einvoicing.documents set status = @st, cdr = @cdr, response_code = @rc, response_description = @rd, environment = @env, last_error = @err,
+                    attempts = attempts + 1, last_attempt_at = now(), sending_since = null, accepted_at = case when @st = 'accepted' then now() else accepted_at end
+                where id = @id
+                """, c);
+            upd.Parameters.AddWithValue("st", status); upd.Parameters.AddWithValue("cdr", (object?)(cdr is not null ? resp.ReceiptZip : null) ?? DBNull.Value);
+            upd.Parameters.AddWithValue("rc", (object?)code ?? DBNull.Value); upd.Parameters.AddWithValue("rd", (object?)desc ?? DBNull.Value);
+            upd.Parameters.AddWithValue("env", (object?)env ?? DBNull.Value); upd.Parameters.AddWithValue("err", error == "" ? DBNull.Value : error); upd.Parameters.AddWithValue("id", docId);
+            await upd.ExecuteNonQueryAsync(ct);
+        }
+        catch
+        {
+            await Release(c, docId, "Error interno al enviar; se reintentará.", CancellationToken.None);
+            throw;
+        }
+        return await GetAsync(c, invoiceId, ct);
+    }
+}

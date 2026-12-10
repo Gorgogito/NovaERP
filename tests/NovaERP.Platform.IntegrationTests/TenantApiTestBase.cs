@@ -18,6 +18,8 @@ public abstract class TenantApiTestBase(string tenantSlug) : IAsyncLifetime
     protected string ServerConn = "";
     protected WebApplicationFactory<Program> Factory = null!;
     protected HttpClient Admin = null!;
+    /// <summary>Modo del OSE para el host de prueba: "emulator" (por defecto) o "none".</summary>
+    protected virtual string OseMode => "emulator";
     protected string TenantDb => "novaerp_t_" + tenantSlug;
     protected string TenantConn => new NpgsqlConnectionStringBuilder(ServerConn) { Database = TenantDb }.ConnectionString;
 
@@ -31,6 +33,8 @@ public abstract class TenantApiTestBase(string tenantSlug) : IAsyncLifetime
             b.UseSetting("ConnectionStrings:Default", new NpgsqlConnectionStringBuilder(cs) { Database = _controlDb }.ConnectionString);
             b.UseSetting("Provisioning:AdminKey", OperatorKey);
             b.UseSetting("Jwt:SigningKey", SigningKey);
+            b.UseSetting("Ose:Mode", OseMode);
+            b.UseSetting("Ose:EmulatorMaxAgeDays", "36500");      // las pruebas usan fechas fijas
         });
         var http = Factory.CreateClient();
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/admin/tenants") { Content = JsonContent.Create(new CreateTenantRequest(tenantSlug, tenantSlug, "admin", AdminPw)) };

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
-import { SalesPerms, ORDER_STATUS, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
+import { SalesPerms, ORDER_STATUS, EDOC_STATUS, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
 
 interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
 const blank = (): Line => ({ itemId: '', warehouseId: '', quantity: '1', unitPrice: '', discountPct: '0' })
@@ -112,7 +112,11 @@ export default function Sales() {
         <p>{invoice.partnerName} · emitida {invoice.issueDate} · vence {invoice.dueDate} · pedido {invoice.orderNumber}</p>
         <p>Gravado {fmt(invoice.taxable)} · Exonerado {fmt(invoice.exempt)} · Inafecto {fmt(invoice.unaffected)} · IGV {fmt(invoice.igv)} · <strong>Total {fmt(invoice.total)}</strong></p>
         <p>Costo de ventas {fmt(invoice.costOfSales)} · Asiento {invoice.journalNumber ?? '—'} · Movimiento {invoice.inventoryNumber ?? '—'}</p>
-        <small>Aún no es un comprobante electrónico: falta el envío al OSE.</small><br />
+        {invoice.electronic
+          ? <p role="status">Comprobante electrónico: <strong>{EDOC_STATUS[invoice.electronic.status] ?? invoice.electronic.status}</strong>
+              {invoice.electronic.responseCode ? ` · ${invoice.electronic.responseCode}: ${invoice.electronic.responseDescription ?? ''}` : invoice.electronic.lastError ? ` · ${invoice.electronic.lastError}` : ''}
+              {invoice.electronic.environment === 'SIMULACION' && <small> (ambiente de simulación, no válido ante SUNAT)</small>}</p>
+          : <small>Sin comprobante electrónico.</small>}<br />
         <button onClick={() => setInvoice(null)}>Cerrar</button>
       </div>}
     </section>

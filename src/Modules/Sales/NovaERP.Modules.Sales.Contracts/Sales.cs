@@ -63,8 +63,9 @@ public sealed record OrderSummary(Guid Id, string Number, string DocType, string
 
 public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate);
 public sealed record InvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal CostValue);
+public sealed record ElectronicStatusDto(Guid DocumentId, string Status, string? ResponseCode, string? ResponseDescription, string? Environment, int Attempts, string? LastError);
 public sealed record InvoiceDto(Guid Id, string Number, Guid OrderId, string OrderNumber, string PartnerName, string PartnerDocType, string? PartnerDocNumber, DateOnly IssueDate, DateOnly DueDate,
-    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines);
+    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines, ElectronicStatusDto? Electronic = null);
 public sealed record InvoiceSummary(Guid Id, string Number, string PartnerName, DateOnly IssueDate, decimal Total);
 
 public sealed record SetupItem(string Key, string? CurrentValue, string SuggestedValue, string SuggestedSource);

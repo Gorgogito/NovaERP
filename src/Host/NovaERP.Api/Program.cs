@@ -4,6 +4,9 @@ using NovaERP.Modules.Accounting;
 using NovaERP.Modules.Approvals;
 using NovaERP.Modules.Crm;
 using NovaERP.Modules.Sales;
+using NovaERP.Modules.EInvoicing;
+using NovaERP.Modules.EInvoicing.Contracts;
+using NovaERP.OseEmulator;
 using NovaERP.Modules.Inventory;
 using NovaERP.Modules.MasterData;
 using NovaERP.Modules.Platform;
@@ -11,13 +14,21 @@ using NovaERP.Modules.Platform;
 var builder = WebApplication.CreateBuilder(args);
 
 // Módulos registrados explícitamente (sin reflexión). Cada rebanada agrega el suyo aquí.
-IModule[] modules = [new PlatformModule(), new AccountingModule(), new MasterDataModule(), new CrmModule(), new InventoryModule(), new ApprovalsModule(), new SalesModule()];
+IModule[] modules = [new PlatformModule(), new AccountingModule(), new MasterDataModule(), new CrmModule(), new InventoryModule(), new ApprovalsModule(), new SalesModule(), new EInvoicingModule()];
 
 builder.Services.AddOpenApi();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
     .AllowAnyHeader().AllowAnyMethod()));
 foreach (var m in modules) m.Register(builder.Services, builder.Configuration);
+
+// OSE: por ahora solo el emulador (ADR 0006), y únicamente si se pide de forma explícita con Ose:Mode=emulator.
+// Sin esa configuración los comprobantes se generan y quedan pendientes de envío.
+if (string.Equals(builder.Configuration["Ose:Mode"], "emulator", StringComparison.OrdinalIgnoreCase))
+{
+    var maxAge = builder.Configuration.GetValue("Ose:EmulatorMaxAgeDays", 7);
+    builder.Services.AddSingleton<IOseGateway>(_ => new OseEmulatorGateway(maxAgeDays: maxAge));
+}
 
 var app = builder.Build();
 

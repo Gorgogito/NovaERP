@@ -59,10 +59,16 @@ export interface OrderLineDto { lineNo: number; itemId: string; itemCode: string
 export interface OrderSummary { id: string; number: string; docType: string; status: string; partnerName: string; issueDate: string; total: number }
 export interface OrderDto extends OrderSummary { partnerId: string; issueDate: string; validUntil: string | null; notes: string | null; taxable: number; exempt: number; unaffected: number; igv: number; approvalRequestId: string | null; invoiceId: string | null; lines: OrderLineDto[] }
 export interface InvoiceSummary { id: string; number: string; partnerName: string; issueDate: string; total: number }
-export interface InvoiceDto extends InvoiceSummary { orderNumber: string; dueDate: string; taxable: number; exempt: number; unaffected: number; igv: number; costOfSales: number; journalNumber: string | null; inventoryNumber: string | null }
+export interface ElectronicStatus { documentId: string; status: string; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastError: string | null }
+export interface InvoiceDto extends InvoiceSummary { orderNumber: string; dueDate: string; taxable: number; exempt: number; unaffected: number; igv: number; costOfSales: number; journalNumber: string | null; inventoryNumber: string | null; electronic: ElectronicStatus | null }
 export interface SetupStatus { complete: boolean; items: { key: string; currentValue: string | null; suggestedValue: string; suggestedSource: string }[] }
 export const ORDER_STATUS: Record<string, string> = { draft: 'Borrador', pending_approval: 'Pendiente de aprobación', confirmed: 'Confirmado', invoiced: 'Facturado', converted: 'Convertida', cancelled: 'Cancelado' }
 export interface TemplateStageDto { stageNo: number; approvers: string[]; required: number }
 export interface TemplateDto { id: string; documentType: string; name: string; isActive: boolean; amountMin: number | null; amountMax: number | null; discountMin: number | null; stages: TemplateStageDto[] }
 export interface RequestSummary { id: string; documentType: string; documentId: string; documentNumber: string; status: string; requestedByName: string | null; createdAt: string; facts: Record<string, number> }
 export interface RequestDetail { summary: RequestSummary; stages: { seq: number; templateName: string; approvers: string[]; required: number; approvals: number; status: string; decisions: { username: string; decision: string; comment: string | null }[] }[] }
+
+export const EInvPerms = { Read: 'einvoicing.read', Send: 'einvoicing.send', Setup: 'einvoicing.setup' } as const
+export interface IssuerDto { ruc: string; legalName: string; tradeName: string | null; address: string | null }
+export interface ElectronicDoc { id: string; invoiceId: string; docTypeCode: string; number: string; status: string; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastAttemptAt: string | null; lastError: string | null; createdAt: string }
+export const EDOC_STATUS: Record<string, string> = { pending: 'Pendiente de envío', accepted: 'Aceptado', rejected: 'Rechazado', send_error: 'Error de envío (reintentar)' }

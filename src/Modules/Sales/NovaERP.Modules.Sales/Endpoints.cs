@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Routing;
 using Npgsql;
 using NovaERP.Modules.Accounting.Contracts;
 using NovaERP.Modules.Approvals.Contracts;
+using NovaERP.Modules.EInvoicing.Contracts;
 using NovaERP.Modules.Inventory.Contracts;
 using NovaERP.Modules.MasterData.Contracts;
 using NovaERP.Modules.Platform.Contracts;
@@ -98,13 +99,13 @@ internal static partial class Endpoints
                 return Results.Ok(await Store.DetailAsync(c, null, id, ct));
             })).RequireAuthorization(SalesPermissions.Confirm);
 
-        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit))).RequireAuthorization(SalesPermissions.Invoice);
+        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv) =>
+            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
-        g.MapGet("/invoices/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
-            db.RunAsync(ctx, async c => await Store.InvoiceAsync(c, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
+        g.MapGet("/invoices/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
+            db.RunAsync(ctx, async c => await WithElectronic(c, einv, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
 
         // ---------- configuración (tasa de IGV y cuentas) ----------
         g.MapGet("/setup", (HttpContext ctx, ITenantDatabase db, IParameters pars) =>
@@ -194,7 +195,7 @@ internal static partial class Endpoints
 
     // ---------- facturación: salida de stock + costo de ventas + asiento + comprobante, todo en una transacción ----------
     private static async Task<IResult> Invoice(Guid id, InvoiceRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
-        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit)
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv)
     {
         var ct = ctx.RequestAborted;
         if (r.SeriesCode is null || !InvoiceSeries().IsMatch(r.SeriesCode)) return Problem(400, "Serie inválida: las facturas usan F más tres letras o dígitos (p. ej. F001).");
@@ -208,7 +209,9 @@ internal static partial class Endpoints
         if (issue < h.IssueDate) return Problem(400, "La factura no puede tener fecha anterior al pedido.");
         var due = r.DueDate ?? issue;
         if (due < issue) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
-        if (h.PartnerDocType == "6" && h.PartnerDocNumber is null) return Problem(409, "El cliente no tiene RUC registrado.");
+        if (h.PartnerDocType != "6" || !PeruDocuments.IsValidRuc(h.PartnerDocNumber))
+            return Problem(409, "Una factura requiere un cliente con RUC válido. Para clientes con DNI u otro documento corresponde una boleta (aún no disponible).");
+        if (!await einv.IssuerConfiguredAsync(c, ct)) return Problem(409, "Faltan los datos del emisor (RUC y razón social) de facturación electrónica. Configúrelos antes de facturar.");
 
         string? Acc(ParameterValue? p) => p?.Value;
         var receivable = Acc(await pars.GetAsync(c, SalesParameters.Receivable, issue, ct));
@@ -239,7 +242,8 @@ internal static partial class Endpoints
 
         // 2) número del comprobante (gapless dentro de esta transacción)
         await numbering.EnsureAsync(c, tx, "sales.invoice", r.SeriesCode, ct);
-        var number = (await numbering.NextAsync(c, tx, "sales.invoice", r.SeriesCode, ct)).Formatted;
+        var issued = await numbering.NextAsync(c, tx, "sales.invoice", r.SeriesCode, ct);
+        var number = issued.Formatted;
 
         // 3) asiento contable
         var revenueGoods = lines.Where(l => l.Kind != "service").Sum(l => l.Net);
@@ -275,9 +279,23 @@ internal static partial class Endpoints
             il.Parameters.AddWithValue("net", l.Net); il.Parameters.AddWithValue("cv", costByLine.GetValueOrDefault(l.LineNo));
             await il.ExecuteNonQueryAsync(ct);
         }
+        // XML UBL del comprobante, en la misma transacción: si no se pudiera generar, no se emite la factura.
+        var prep = await einv.PrepareAsync(c, tx, invoiceId, new("01", r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", "0101",
+            new("6", h.PartnerDocNumber!, h.PartnerName), h.IgvRate, h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.Totals.Total, due > issue,
+            lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList()), ct);
+        if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
         await Store.SetStatusAsync(c, tx, id, OrderStatuses.Invoiced, h.ApprovalRequestId, false, ct);
         await audit.WriteAsync(c, tx, ctx, "sales.invoice", "sales_invoice", invoiceId.ToString(), new { number, order = h.Number, h.Totals.Total, cost, journal = je.Entry.Number, inventory = movNumber }, ct);
         await tx.CommitAsync(ct);
-        return Results.Created($"/api/sales/invoices/{invoiceId}", await Store.InvoiceAsync(c, invoiceId, ct));
+        // El envío al OSE ocurre después de confirmar: una falla del OSE no deshace la factura (queda pendiente y se reintenta).
+        try { await einv.SendAsync(c, invoiceId, ct); } catch (Exception e) when (e is not OperationCanceledException) { /* el estado del comprobante ya refleja el error */ }
+        return Results.Created($"/api/sales/invoices/{invoiceId}", await WithElectronic(c, einv, invoiceId, ct));
+    }
+
+    private static async Task<InvoiceDto?> WithElectronic(NpgsqlConnection c, IElectronicInvoicing einv, Guid id, CancellationToken ct)
+    {
+        var dto = await Store.InvoiceAsync(c, id, ct);
+        if (dto is null) return null;
+        return await einv.GetAsync(c, id, ct) is { } e ? dto with { Electronic = new(e.Id, e.Status, e.ResponseCode, e.ResponseDescription, e.Environment, e.Attempts, e.LastError) } : dto;
     }
 }

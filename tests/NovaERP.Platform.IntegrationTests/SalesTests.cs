@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using NovaERP.Modules.Accounting.Contracts;
 using NovaERP.Modules.Approvals.Contracts;
+using NovaERP.Modules.EInvoicing.Contracts;
 using NovaERP.Modules.Inventory.Contracts;
 using NovaERP.Modules.MasterData.Contracts;
 using NovaERP.Modules.Platform.Contracts;
@@ -59,6 +60,7 @@ public class SalesApiTests() : TenantApiTestBase("sale")
     {
         Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync("/api/accounting/accounts/load-template", null)).StatusCode);
         if (withDefaults) Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync("/api/sales/setup/apply-defaults", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PutAsJsonAsync("/api/einvoicing/issuer", new IssuerDto("20100070970", "EMPRESA DE PRUEBA SAC", "PRUEBA", "Av. Principal 123"))).StatusCode);
         var p = await Admin.PostAsJsonAsync("/api/masterdata/partners", new SavePartnerRequest(true, false, "6", "20100070970", "Cliente SAC", null, null, null, null, 30, 0m, "PEN", true, null));
         Assert.Equal(HttpStatusCode.Created, p.StatusCode);
         _cust = (await p.Content.ReadFromJsonAsync<PartnerDto>())!.Id;

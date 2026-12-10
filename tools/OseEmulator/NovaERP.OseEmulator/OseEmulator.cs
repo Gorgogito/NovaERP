@@ -31,8 +31,13 @@ public sealed class OseEmulatorGateway : IOseGateway
     private readonly Queue<Fault> _faults = new();
     private readonly HashSet<string> _accepted = new(StringComparer.Ordinal);
     private readonly Func<DateOnly> _today;
+    private readonly int _maxAgeDays;
 
-    public OseEmulatorGateway(Func<DateOnly>? today = null) => _today = today ?? (() => DateOnly.FromDateTime(DateTime.UtcNow));
+    public OseEmulatorGateway(Func<DateOnly>? today = null, int maxAgeDays = 7)
+    {
+        _today = today ?? (() => DateOnly.FromDateTime(DateTime.UtcNow));
+        _maxAgeDays = maxAgeDays;
+    }
 
     public void InjectNext(Fault fault) { lock (_gate) _faults.Enqueue(fault); }
     public IReadOnlyCollection<string> Accepted { get { lock (_gate) return _accepted.ToArray(); } }
@@ -112,7 +117,7 @@ public sealed class OseEmulatorGateway : IOseGateway
 
         if (!DateOnly.TryParseExact(V(inv.Element(Cbc + "IssueDate")), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var issue)) return ("EMU-028", "Fecha de emisión inválida.");
         if (issue > _today()) return ("EMU-029", "La fecha de emisión no puede ser futura.");
-        if (issue < _today().AddDays(-7)) return ("EMU-030", "La fecha de emisión excede el plazo de envío (7 días) del emulador.");   // regla de plazo propia del emulador, sin verificar
+        if (issue < _today().AddDays(-_maxAgeDays)) return ("EMU-030", $"La fecha de emisión excede el plazo de envío ({_maxAgeDays} días) del emulador.");   // regla de plazo propia del emulador, sin verificar
         var currency = V(inv.Element(Cbc + "DocumentCurrencyCode"));
         if (currency is not ("PEN" or "USD" or "EUR")) return ("EMU-031", "Moneda no soportada.");
         if (inv.Element(Cbc + "InvoiceTypeCode")?.Attribute("listID")?.Value != "0101")

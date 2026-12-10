@@ -108,4 +108,30 @@ describe('ApiClient', () => {
     expect(store.data.has('nova.refresh')).toBe(false)
     expect(n).toBe(1)
   })
+
+  it('download devuelve el archivo, null si no existe y renueva la sesión ante un 401', async () => {
+    const store = memStore()
+    let n = 0
+    const { fn, calls } = fakeFetch((url) => {
+      if (url === '/api/auth/login') return json(200, tokens(1))
+      if (url === '/api/auth/refresh') return json(200, tokens(2))
+      if (url === '/api/file') return ++n === 1 ? json(401) : new Response('<xml/>', { status: 200 })
+      if (url === '/api/none') return json(404)
+      return json(204)
+    })
+    const c = new ApiClient(store, fn)
+    await c.login('acme', 'ana', 'x')
+    expect(await (await c.download('/api/file'))!.text()).toBe('<xml/>')
+    expect((calls.at(-1)!.init.headers as Record<string, string>).Authorization).toBe('Bearer a2')
+    expect(await c.download('/api/none')).toBeNull()
+    expect(await c.download('/api/empty')).toBeNull()
+  })
+
+  it('download propaga los errores del servidor', async () => {
+    const store = memStore()
+    const { fn } = fakeFetch((url) => (url === '/api/auth/login' ? json(200, tokens(1)) : json(500, { detail: 'falló' })))
+    const c = new ApiClient(store, fn)
+    await c.login('acme', 'ana', 'x')
+    await expect(c.download('/api/x')).rejects.toBeInstanceOf(ApiError)
+  })
 })

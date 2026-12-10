@@ -1,11 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <PackageReference Include="System.Security.Cryptography.Xml" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\NovaERP.BuildingBlocks\NovaERP.BuildingBlocks.csproj" />
     <ProjectReference Include="..\NovaERP.Modules.EInvoicing.Contracts\NovaERP.Modules.EInvoicing.Contracts.csproj" />
+    <ProjectReference Include="..\..\Platform\NovaERP.Modules.Platform.Contracts\NovaERP.Modules.Platform.Contracts.csproj" />
+    <ProjectReference Include="..\..\MasterData\NovaERP.Modules.MasterData.Contracts\NovaERP.Modules.MasterData.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Migrations\**\*.sql" />
     <InternalsVisibleTo Include="NovaERP.EInvoicing.Tests" />
+    <InternalsVisibleTo Include="NovaERP.Platform.IntegrationTests" />
   </ItemGroup>
 </Project>
