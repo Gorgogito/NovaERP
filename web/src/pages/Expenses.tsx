@@ -3,7 +3,7 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
-import { PurPerms, type ExpenseDto, type PartnerSummary } from '../api/types'
+import { PurPerms, type AccountDto, type ExpenseDto, type PartnerSummary } from '../api/types'
 
 const TYPES: Record<string, string> = { '01': 'Factura', '02': 'Recibo por honorarios', '03': 'Boleta de venta', '12': 'Ticket', '14': 'Recibo de servicios públicos' }
 const empty = () => ({ partnerId: '', docTypeCode: '01', series: '', number: '', issueDate: todayPe(), accountCode: '', description: '', amount: '', taxed: true, withholdingSuspended: false })
@@ -13,6 +13,8 @@ export default function Expenses({ suppliers }: { suppliers: PartnerSummary[] })
   const { api, can } = useSession()
   const list = useLoad<ExpenseDto>('/api/purchasing/expenses')
   const [f, setF] = useState(empty)
+  const accounts = useLoad<AccountDto>('/api/accounting/accounts?onlyActive=true')
+  const expenseAccounts = accounts.data.filter((a) => a.isPosting && a.code.startsWith('6'))
   const credit = f.docTypeCode === '01' || f.docTypeCode === '14'
   const submit = (e: FormEvent) => { e.preventDefault(); void list.act(async () => {
     await api.request('/api/purchasing/expenses', { method: 'POST', body: { ...f, amount: Number(f.amount), taxed: credit && f.taxed, dueDate: null, postingDate: null, igv: null } })
@@ -29,7 +31,11 @@ export default function Expenses({ suppliers }: { suppliers: PartnerSummary[] })
         <input placeholder="Serie" value={f.series} onChange={(e) => setF({ ...f, series: e.target.value.toUpperCase() })} maxLength={4} required style={{ width: 70 }} />
         <input placeholder="Número" value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} maxLength={8} required style={{ width: 100 }} />
         <label>Emisión <input type="date" value={f.issueDate} onChange={(e) => setF({ ...f, issueDate: e.target.value })} required /></label>
-        <input placeholder="Cuenta (p. ej. 636)" value={f.accountCode} onChange={(e) => setF({ ...f, accountCode: e.target.value })} required style={{ width: 130 }} />
+        {expenseAccounts.length > 0
+          ? <select value={f.accountCode} onChange={(e) => setF({ ...f, accountCode: e.target.value })} required aria-label="Cuenta del gasto" style={{ maxWidth: 260 }}>
+              <option value="">Cuenta del gasto…</option>{expenseAccounts.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}</select>
+          // Sin permiso para ver el plan de cuentas se escribe el código.
+          : <input placeholder="Cuenta (p. ej. 636)" value={f.accountCode} onChange={(e) => setF({ ...f, accountCode: e.target.value })} required style={{ width: 130 }} />}
         <input placeholder="Descripción" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={200} required />
         <input inputMode="decimal" placeholder={credit ? 'Importe sin IGV' : 'Total'} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required style={{ width: 130 }} />
         {credit && <label><input type="checkbox" checked={f.taxed} onChange={(e) => setF({ ...f, taxed: e.target.checked })} /> Gravado con IGV</label>}

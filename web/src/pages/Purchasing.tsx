@@ -131,7 +131,6 @@ export default function Purchasing() {
         {detail.invoices.length > 0 && <table><thead><tr><th>Factura</th><th>Emisión</th><th>Vence</th><th>Total</th><th /></tr></thead>
           <tbody>{detail.invoices.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td>
             <td>{i.isReversed ? 'Anulada' : <><button onClick={() => setNotesOf(i.id)}>Notas</button>{can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'invoices', id: i.id, label: i.number }) }}>Anular</button>}</>}</td></tr>)}</tbody></table>}
-        {notesOf && <SupplierNotes key={notesOf} invoiceId={notesOf} onChange={refresh} onClose={() => setNotesOf(null)} />}
 
         <Err msg={actionErr} />
         {reversing && <form onSubmit={submitReversal} style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
@@ -167,8 +166,10 @@ export default function Purchasing() {
       </div>}
 
       <h3>Facturas de proveedores</h3>
-      <table><thead><tr><th>Número</th><th>Proveedor</th><th>Emisión</th><th>Vence</th><th>Total</th><th>Estado</th></tr></thead>
-        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td><td>{i.isReversed ? 'Anulada' : 'Registrada'}</td></tr>)}</tbody></table>
+      <table><thead><tr><th>Número</th><th>Proveedor</th><th>Emisión</th><th>Vence</th><th>Total</th><th>Estado</th><th /></tr></thead>
+        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td><td>{i.isReversed ? 'Anulada' : 'Registrada'}</td>
+          <td>{!i.isReversed && <button onClick={() => setNotesOf(i.id)}>Notas</button>}</td></tr>)}</tbody></table>
+      {notesOf && <SupplierNotes key={notesOf} invoiceId={notesOf} onChange={refresh} onClose={() => setNotesOf(null)} />}
     </section>
   )
 }
