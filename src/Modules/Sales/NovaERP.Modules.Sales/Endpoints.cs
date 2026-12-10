@@ -1,3 +1,4 @@
+using NovaERP.Modules.Treasury.Contracts;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
@@ -102,8 +103,8 @@ internal static partial class Endpoints
                 return Results.Ok(await Store.DetailAsync(c, null, id, ct));
             })).RequireAuthorization(SalesPermissions.Confirm);
 
-        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners) =>
-            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, partners))).RequireAuthorization(SalesPermissions.Invoice);
+        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems) =>
+            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, partners, openItems))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
@@ -198,7 +199,7 @@ internal static partial class Endpoints
 
     // ---------- facturación: salida de stock + costo de ventas + asiento + comprobante, todo en una transacción ----------
     private static async Task<IResult> Invoice(Guid id, InvoiceRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
-        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners)
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems)
     {
         var ct = ctx.RequestAborted;
         if (r.SeriesCode is null || !InvoiceSeries().IsMatch(r.SeriesCode)) return Problem(400, "Serie inválida: F más tres letras o dígitos para facturas (p. ej. F001), B para boletas (p. ej. B001).");
@@ -298,6 +299,7 @@ internal static partial class Endpoints
             new(h.PartnerDocType, string.IsNullOrWhiteSpace(h.PartnerDocNumber) ? "-" : h.PartnerDocNumber, h.PartnerName), h.IgvRate, h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.Totals.Total, due > issue,
             lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList()), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
+        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, h.Totals.Total, receivable!), ct);
         await Store.SetStatusAsync(c, tx, id, OrderStatuses.Invoiced, h.ApprovalRequestId, false, ct);
         await audit.WriteAsync(c, tx, ctx, "sales.invoice", "sales_invoice", invoiceId.ToString(), new { number, order = h.Number, h.Totals.Total, cost, journal = je.Entry.Number, inventory = movNumber }, ct);
         await tx.CommitAsync(ct);

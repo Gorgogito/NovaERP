@@ -2,6 +2,35 @@ using Npgsql;
 
 namespace NovaERP.Modules.Treasury.Contracts;
 
+public static class TreasuryPermissions
+{
+    public const string Read = "treasury.read";
+    public const string Collect = "treasury.collect";       // cobros
+    public const string Pay = "treasury.pay";               // pagos
+    public const string Reverse = "treasury.reverse";
+    public const string Reconcile = "treasury.reconcile";
+    public const string Setup = "treasury.setup";           // cuentas de caja y bancos
+    public static readonly IReadOnlyList<string> All = [Read, Collect, Pay, Reverse, Reconcile, Setup];
+}
+
+public sealed record SaveCashAccountRequest(string Code, string Name, string Kind, string LedgerCode, string? BankName, string? BankAccount, bool IsActive);
+public sealed record CashAccountDto(Guid Id, string Code, string Name, string Kind, string LedgerCode, string? BankName, string? BankAccount, bool IsActive);
+/// <param name="Amount">Importe original; Adjusted: notas; Applied: cobrado o pagado; Balance: saldo (negativo = saldo a favor del tercero).</param>
+public sealed record OpenItemDto(Guid Id, Guid SourceId, string Kind, Guid PartnerId, string PartnerName, string DocType, string Number, DateOnly IssueDate, DateOnly DueDate,
+    decimal Amount, decimal Adjusted, decimal Applied, decimal Balance, int DaysOverdue, bool OnHold);
+public sealed record AgingRow(Guid PartnerId, string PartnerName, decimal Current, decimal Days1To30, decimal Days31To60, decimal Days61To90, decimal Over90, decimal Total);
+public sealed record PaymentLineInput(Guid OpenItemId, decimal Amount);
+public sealed record PaymentRequest(DateOnly? Date, Guid AccountId, string Method, string? Reference, IReadOnlyList<PaymentLineInput> Lines);
+public sealed record ReversePaymentRequest(string Reason);
+/// <param name="Date">Fecha del extracto; null quita la conciliación.</param>
+public sealed record ReconcileRequest(DateOnly? Date);
+public sealed record PaymentSummary(Guid Id, string Number, string Kind, string Flow, DateOnly Date, Guid PartnerId, string PartnerName, Guid AccountId, string AccountName,
+    string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed);
+public sealed record PaymentLineDto(Guid OpenItemId, string DocType, string Number, decimal Amount);
+public sealed record PaymentDto(Guid Id, string Number, string Kind, string Flow, DateOnly Date, Guid PartnerId, string PartnerName, Guid AccountId, string AccountName,
+    string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed, IReadOnlyList<PaymentLineDto> Lines);
+public sealed record AccountMovementsDto(decimal Opening, IReadOnlyList<PaymentSummary> Rows, decimal Closing);
+
 public static class OpenItemKinds
 {
     public const string Receivable = "receivable";   // por cobrar

@@ -139,7 +139,7 @@ export default function Sales() {
               {invoice.electronic.environment === 'SIMULACION' && <small> (ambiente de simulación, no válido ante SUNAT)</small>}
               {invoice.docTypeCode === '03' && invoice.electronic.status === 'pending' && <small> Las boletas se informan con el resumen diario (pestaña «Fact. electrónica»).</small>}</p>
           : <small>Sin comprobante electrónico.</small>}<br />
-        {invoice.electronic?.voidedAt && <p role="status"><strong>Comprobante anulado.</strong> La venta y la salida de inventario se revirtieron.</p>}
+        {invoice.electronic?.voidedAt && <p role="status"><strong>Comprobante anulado.</strong> La venta, la cuenta por cobrar y la salida de inventario se revirtieron.</p>}
         {invoice.electronic?.voidPending && <p role="status">Anulación en curso: revísela en «Fact. electrónica».</p>}
         {voidResult && <p role="status">{voidResult}</p>}
         <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} onVoid={(id) => askVoid('notes', id)} />

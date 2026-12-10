@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SessionProvider, useSession } from './session'
-import { Permissions, AccPerms, MdPerms, CrmPerms, InvPerms, SalesPerms, ApprPerms, EInvPerms, PurPerms } from './api/types'
+import { Permissions, AccPerms, MdPerms, CrmPerms, InvPerms, SalesPerms, ApprPerms, EInvPerms, PurPerms, TreasuryPerms } from './api/types'
 import Login from './pages/Login'
 import Users from './pages/Users'
 import Roles from './pages/Roles'
@@ -23,8 +23,9 @@ import Sales from './pages/Sales'
 import Approvals from './pages/Approvals'
 import EInvoicing from './pages/EInvoicing'
 import Purchasing from './pages/Purchasing'
+import Treasury from './pages/Treasury'
 
-type Page = 'users' | 'roles' | 'audit' | 'currencies' | 'series' | 'parameters' | 'udf' | 'accounts' | 'entries' | 'periods' | 'reports' | 'partners' | 'items' | 'crm' | 'warehouses' | 'stock' | 'movements' | 'sales' | 'approvals' | 'einvoicing' | 'purchasing'
+type Page = 'users' | 'roles' | 'audit' | 'currencies' | 'series' | 'parameters' | 'udf' | 'accounts' | 'entries' | 'periods' | 'reports' | 'partners' | 'items' | 'crm' | 'warehouses' | 'stock' | 'movements' | 'sales' | 'approvals' | 'einvoicing' | 'purchasing' | 'treasury'
 
 function Shell() {
   const { me, ready, signOut, can } = useSession()
@@ -36,10 +37,10 @@ function Shell() {
     ['accounts', 'Plan de cuentas', AccPerms.AccountsRead], ['entries', 'Asientos', AccPerms.EntriesRead], ['periods', 'Periodos', AccPerms.EntriesRead], ['reports', 'Reportes', AccPerms.ReportsRead],
     ['partners', 'Socios', MdPerms.PartnersRead], ['items', 'Artículos', MdPerms.ItemsRead], ['crm', 'CRM', CrmPerms.Read],
     ['warehouses', 'Almacenes', InvPerms.Read], ['stock', 'Existencias', InvPerms.Read], ['movements', 'Movimientos', InvPerms.Read],
-    ['sales', 'Ventas', SalesPerms.Read], ['purchasing', 'Compras', PurPerms.Read], ['approvals', 'Aprobaciones', ApprPerms.Read], ['einvoicing', 'Fact. electrónica', EInvPerms.Read]]
+    ['sales', 'Ventas', SalesPerms.Read], ['purchasing', 'Compras', PurPerms.Read], ['treasury', 'Cobranzas y pagos', TreasuryPerms.Read], ['approvals', 'Aprobaciones', ApprPerms.Read], ['einvoicing', 'Fact. electrónica', EInvPerms.Read]]
   const allowed = tabs.filter(([, , p]) => can(p))
   const current = allowed.find(([k]) => k === page) ?? allowed[0]
-  const pages: Record<Page, React.ReactNode> = { users: <Users />, roles: <Roles />, audit: <Audit />, currencies: <Currencies />, series: <Series />, parameters: <Parameters />, udf: <Udf />, accounts: <Accounts />, entries: <Entries />, periods: <Periods />, reports: <Reports />, partners: <Partners />, items: <Items />, crm: <Crm />, warehouses: <Warehouses />, stock: <Stock />, movements: <Movements />, sales: <Sales />, approvals: <Approvals />, einvoicing: <EInvoicing />, purchasing: <Purchasing /> }
+  const pages: Record<Page, React.ReactNode> = { users: <Users />, roles: <Roles />, audit: <Audit />, currencies: <Currencies />, series: <Series />, parameters: <Parameters />, udf: <Udf />, accounts: <Accounts />, entries: <Entries />, periods: <Periods />, reports: <Reports />, partners: <Partners />, items: <Items />, crm: <Crm />, warehouses: <Warehouses />, stock: <Stock />, movements: <Movements />, sales: <Sales />, approvals: <Approvals />, einvoicing: <EInvoicing />, purchasing: <Purchasing />, treasury: <Treasury /> }
   return (
     <div style={{ fontFamily: 'system-ui, sans-serif', margin: '1.5rem auto', maxWidth: 960 }}>
       <header style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>

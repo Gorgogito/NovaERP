@@ -233,6 +233,8 @@ internal sealed partial class ElectronicInvoicingService
         }
         foreach (var v in voids)
         {
+            if (!accepted)
+                foreach (var listener in sp.GetServices<IVoidingListener>()) await listener.OnVoidRejectedAsync(c, tx, v.Source, ct);
             if (accepted)
                 foreach (var listener in sp.GetServices<IVoidingListener>())
                     if (await listener.OnVoidedAsync(c, tx, v.Source, v.Reason, v.User, ct) is { } problem)

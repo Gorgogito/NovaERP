@@ -40,7 +40,15 @@ internal sealed class OpenItems : IOpenItems
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public Task<decimal> AppliedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default) => Task.FromResult(0m);
+    public async Task<decimal> AppliedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default)
+    {
+        // Se bloquea el documento: mientras dure la transacción nadie registra un cobro o pago contra él.
+        await using (var lk = new NpgsqlCommand("select 1 from treasury.open_items where source_id = @s for update", c, tx))
+        { lk.Parameters.AddWithValue("s", sourceId); await lk.ExecuteNonQueryAsync(ct); }
+        await using var cmd = new NpgsqlCommand("select coalesce(sum(applied), 0) from treasury.balances where source_id = @s", c, tx);
+        cmd.Parameters.AddWithValue("s", sourceId);
+        return (decimal)(await cmd.ExecuteScalarAsync(ct))!;
+    }
 
     public async Task SetHoldAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, bool hold, CancellationToken ct = default)
     {

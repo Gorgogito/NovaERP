@@ -1,0 +1,126 @@
+import { useState, type FormEvent } from 'react'
+import { useLoad, Err } from './useLoad'
+import { useSession } from '../session'
+import { fmt } from '../money'
+import { todayPe } from '../dates'
+import { TreasuryPerms, PAYMENT_METHODS, SUPPLIER_OR_SALE_DOC, type AccountMovements, type AgingRow, type CashAccountDto, type OpenItemDto, type PaymentSummary } from '../api/types'
+
+type Kind = 'receivable' | 'payable'
+const emptyAccount = { code: '', name: '', kind: 'bank', ledgerCode: '104', bankName: '', bankAccount: '' }
+
+export default function Treasury() {
+  const { can, api } = useSession()
+  const [kind, setKind] = useState<Kind>('receivable')
+  const items = useLoad<OpenItemDto>(`/api/treasury/open-items?kind=${kind}`)
+  const aging = useLoad<AgingRow>(`/api/treasury/aging?kind=${kind}`)
+  const payments = useLoad<PaymentSummary>(`/api/treasury/payments?kind=${kind}&take=50`)
+  const accounts = useLoad<CashAccountDto>('/api/treasury/accounts')
+  const [amounts, setAmounts] = useState<Record<string, string>>({})
+  const [accountId, setAccountId] = useState('')
+  const [method, setMethod] = useState('transfer')
+  const [reference, setReference] = useState('')
+  const [date, setDate] = useState(() => todayPe())
+  const [account, setAccount] = useState<typeof emptyAccount | null>(null)
+  const [movements, setMovements] = useState<{ name: string; data: AccountMovements } | null>(null)
+  const [reversing, setReversing] = useState<PaymentSummary | null>(null)
+  const [reason, setReason] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const wrap = async (fn: () => Promise<unknown>) => { setErr(null); setMsg(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
+  const refresh = () => Promise.all([items.load(), aging.load(), payments.load()])
+  const verb = kind === 'receivable' ? 'Cobrar' : 'Pagar'
+  const mayPay = can(kind === 'receivable' ? TreasuryPerms.Collect : TreasuryPerms.Pay)
+  const selected = Object.entries(amounts)
+  const total = selected.reduce((s, [, v]) => s + (Number(v) || 0), 0)
+  const switchKind = (k: Kind) => { setKind(k); setAmounts({}); setReversing(null); setErr(null); setMsg(null) }
+  const toggle = (i: OpenItemDto, on: boolean) => {
+    const next = { ...amounts }
+    if (on) next[i.id] = String(i.balance); else delete next[i.id]
+    setAmounts(next)
+  }
+
+  const pay = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
+    const p = await api.request<PaymentSummary>('/api/treasury/payments', { method: 'POST', body: {
+      date, accountId, method, reference: reference || null, lines: selected.map(([openItemId, v]) => ({ openItemId, amount: Number(v) })) } })
+    setAmounts({}); setReference(''); await refresh()
+    setMsg(`${p.flow === 'in' ? 'Cobro' : 'Pago'} ${p.number} registrado por ${fmt(p.amount)}.`)
+  }) }
+  const saveAccount = (e: FormEvent) => { e.preventDefault(); if (!account) return; void wrap(async () => {
+    await api.request('/api/treasury/accounts', { method: 'POST', body: { ...account, bankName: account.bankName || null, bankAccount: account.bankAccount || null, isActive: true } })
+    setAccount(null); await accounts.load()
+  }) }
+  const showMovements = (a: CashAccountDto) => wrap(async () => setMovements({ name: a.name, data: await api.request<AccountMovements>(`/api/treasury/accounts/${a.id}/movements`) }))
+  const reverse = (e: FormEvent) => { e.preventDefault(); if (!reversing) return; void wrap(async () => {
+    await api.request(`/api/treasury/payments/${reversing.id}/reverse`, { method: 'POST', body: { reason } })
+    setReversing(null); await refresh()
+  }) }
+  const reconcile = (p: PaymentSummary) => wrap(async () => {
+    await api.request(`/api/treasury/payments/${p.id}/reconcile`, { method: 'POST', body: { date: p.reconciledOn ? null : todayPe() } })
+    await payments.load()
+  })
+
+  return (
+    <section>
+      <h2>Cobranzas y pagos</h2>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button onClick={() => switchKind('receivable')} aria-current={kind === 'receivable'}>Por cobrar</button>
+        <button onClick={() => switchKind('payable')} aria-current={kind === 'payable'}>Por pagar</button>
+      </div>
+      <Err msg={err ?? items.err ?? accounts.err} />
+      {msg && <p role="status">{msg}</p>}
+
+      <h3>{kind === 'receivable' ? 'Documentos por cobrar' : 'Documentos por pagar'}</h3>
+      <table><thead><tr><th /><th>Documento</th><th>{kind === 'receivable' ? 'Cliente' : 'Proveedor'}</th><th>Vence</th><th>Días vencido</th><th>Importe</th><th>Saldo</th><th>{verb}</th></tr></thead>
+        <tbody>{items.data.map((i) => <tr key={i.id}>
+          <td>{mayPay && !i.onHold && <input type="checkbox" checked={i.id in amounts} onChange={(e) => toggle(i, e.target.checked)} aria-label={`Elegir ${i.number}`} />}</td>
+          <td>{SUPPLIER_OR_SALE_DOC[i.docType] ?? i.docType} {i.number}</td><td>{i.partnerName}</td><td>{i.dueDate}</td><td>{i.daysOverdue || '—'}</td>
+          <td>{fmt(i.amount + i.adjusted)}</td><td>{fmt(i.balance)}{i.balance < 0 && <small> (a favor)</small>}{i.onHold && <small> (anulación en curso)</small>}</td>
+          <td>{i.id in amounts && <input inputMode="decimal" value={amounts[i.id]} onChange={(e) => setAmounts({ ...amounts, [i.id]: e.target.value })} aria-label={`Importe ${i.number}`} />}</td></tr>)}</tbody></table>
+      {items.data.length === 0 && <p><small>No hay documentos con saldo.</small></p>}
+
+      {selected.length > 0 && <form onSubmit={pay} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', border: '1px solid #ccc', padding: 12, margin: '8px 0' }}>
+        <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required aria-label="Cuenta"><option value="">Caja o banco…</option>{accounts.data.filter((a) => a.isActive).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>
+        <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Medio">{Object.entries(PAYMENT_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <input placeholder="N.º de operación" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Fecha" />
+        <strong>Total {fmt(Math.abs(total))}</strong>
+        <button>Registrar {kind === 'receivable' ? 'cobro' : 'pago'}</button>
+      </form>}
+
+      <h3>Antigüedad de saldos</h3>
+      <table><thead><tr><th>Tercero</th><th>Por vencer</th><th>1–30</th><th>31–60</th><th>61–90</th><th>Más de 90</th><th>Total</th></tr></thead>
+        <tbody>{aging.data.map((a) => <tr key={a.partnerId}><td>{a.partnerName}</td><td>{fmt(a.current)}</td><td>{fmt(a.days1To30)}</td><td>{fmt(a.days31To60)}</td><td>{fmt(a.days61To90)}</td><td>{fmt(a.over90)}</td><td><strong>{fmt(a.total)}</strong></td></tr>)}</tbody></table>
+
+      <h3>{kind === 'receivable' ? 'Cobros' : 'Pagos'} registrados</h3>
+      <table><thead><tr><th>Número</th><th>Fecha</th><th>Tercero</th><th>Cuenta</th><th>Importe</th><th>Asiento</th><th>Conciliado</th><th /></tr></thead>
+        <tbody>{payments.data.map((p) => <tr key={p.id}><td>{p.number}</td><td>{p.date}</td><td>{p.partnerName}</td><td>{p.accountName}</td><td>{fmt(p.amount)}</td><td>{p.journalNumber}</td><td>{p.reconciledOn ?? '—'}</td>
+          <td style={{ display: 'flex', gap: 4 }}>{p.isReversed ? 'Revertido' : <>
+            {can(TreasuryPerms.Reconcile) && <button onClick={() => void reconcile(p)}>{p.reconciledOn ? 'Desconciliar' : 'Conciliar'}</button>}
+            {can(TreasuryPerms.Reverse) && !p.reconciledOn && <button onClick={() => { setReversing(p); setReason('') }}>Revertir</button>}</>}</td></tr>)}</tbody></table>
+      {reversing && <form onSubmit={reverse} style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
+        <input placeholder={`Motivo para revertir ${reversing.number}`} value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={200} required style={{ flex: 1 }} />
+        <button>Confirmar reversa</button><button type="button" onClick={() => setReversing(null)}>Cancelar</button></form>}
+
+      <h3>Caja y bancos</h3>
+      <table><thead><tr><th>Código</th><th>Nombre</th><th>Cuenta contable</th><th>Número</th><th /></tr></thead>
+        <tbody>{accounts.data.map((a) => <tr key={a.id}><td>{a.code}</td><td>{a.name}</td><td>{a.ledgerCode}</td><td>{a.bankAccount ?? '—'}</td><td><button onClick={() => void showMovements(a)}>Movimientos</button></td></tr>)}</tbody></table>
+      {can(TreasuryPerms.Setup) && !account && <button onClick={() => setAccount(emptyAccount)}>Nueva cuenta</button>}
+      {account && <form onSubmit={saveAccount} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
+        <input placeholder="Código" value={account.code} onChange={(e) => setAccount({ ...account, code: e.target.value })} maxLength={12} required style={{ width: 90 }} />
+        <input placeholder="Nombre" value={account.name} onChange={(e) => setAccount({ ...account, name: e.target.value })} required />
+        <select value={account.kind} onChange={(e) => setAccount({ ...account, kind: e.target.value, ledgerCode: e.target.value === 'cash' ? '101' : '104' })} aria-label="Tipo"><option value="bank">Banco</option><option value="cash">Caja</option></select>
+        <input placeholder="Cuenta contable" value={account.ledgerCode} onChange={(e) => setAccount({ ...account, ledgerCode: e.target.value })} required style={{ width: 110 }} />
+        <input placeholder="Banco" value={account.bankName} onChange={(e) => setAccount({ ...account, bankName: e.target.value })} />
+        <input placeholder="Número de cuenta" value={account.bankAccount} onChange={(e) => setAccount({ ...account, bankAccount: e.target.value })} />
+        <button>Guardar</button><button type="button" onClick={() => setAccount(null)}>Cancelar</button></form>}
+      {movements && <div style={{ border: '1px solid #888', padding: 12, marginTop: 8 }}>
+        <strong>{movements.name}</strong> · saldo inicial {fmt(movements.data.opening)} · saldo final {fmt(movements.data.closing)}
+        <p><small>Solo cobros y pagos registrados aquí; no incluye asientos manuales sobre la cuenta contable.</small></p>
+        <table><thead><tr><th>Fecha</th><th>Número</th><th>Tercero</th><th>Entra</th><th>Sale</th><th>Conciliado</th></tr></thead>
+          <tbody>{movements.data.rows.map((p) => <tr key={p.id}><td>{p.date}</td><td>{p.number}</td><td>{p.partnerName}</td><td>{p.flow === 'in' ? fmt(p.amount) : ''}</td><td>{p.flow === 'out' ? fmt(p.amount) : ''}</td><td>{p.reconciledOn ?? '—'}</td></tr>)}</tbody></table>
+        <button onClick={() => setMovements(null)}>Cerrar</button>
+      </div>}
+    </section>
+  )
+}

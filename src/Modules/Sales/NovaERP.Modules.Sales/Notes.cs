@@ -1,3 +1,4 @@
+using NovaERP.Modules.Treasury.Contracts;
 using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -28,12 +29,12 @@ internal static partial class Endpoints
     private static void MapNotes(RouteGroupBuilder g)
     {
         g.MapPost("/invoices/{id:guid}/credit-notes", (Guid id, NoteRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering,
-                IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv) =>
-            db.RunAsync(ctx, c => CreateNote(Sunat.CreditNoteCode, id, r, ctx, c, pars, numbering, inventory, journal, audit, einv))).RequireAuthorization(SalesPermissions.Invoice);
+                IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems) =>
+            db.RunAsync(ctx, c => CreateNote(Sunat.CreditNoteCode, id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, openItems))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapPost("/invoices/{id:guid}/debit-notes", (Guid id, NoteRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering,
-                IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv) =>
-            db.RunAsync(ctx, c => CreateNote(Sunat.DebitNoteCode, id, r, ctx, c, pars, numbering, inventory, journal, audit, einv))).RequireAuthorization(SalesPermissions.Invoice);
+                IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems) =>
+            db.RunAsync(ctx, c => CreateNote(Sunat.DebitNoteCode, id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, openItems))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapGet("/notes/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
             db.RunAsync(ctx, async c => await NoteWithElectronic(c, einv, id, ctx.RequestAborted) is { } n ? Results.Ok(n) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
@@ -143,7 +144,7 @@ internal static partial class Endpoints
     }
 
     private static async Task<IResult> CreateNote(string docType, Guid invoiceId, NoteRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
-        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv)
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems)
     {
         var ct = ctx.RequestAborted;
         var credit = docType == Sunat.CreditNoteCode;
@@ -268,6 +269,8 @@ internal static partial class Endpoints
             await il.ExecuteNonQueryAsync(ct);
         }
 
+        // La nota de crédito reduce el saldo por cobrar del comprobante; la de débito lo aumenta.
+        await openItems.AdjustAsync(c, tx, new(noteId, invoiceId, docType, number, issue, docType == Sunat.CreditNoteCode ? -total : total), ct);
         var prep = await einv.PrepareAsync(c, tx, noteId, new(docType, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), null, "PEN", "0101",
             new(inv.PartnerDocType, string.IsNullOrWhiteSpace(inv.PartnerDocNumber) ? "-" : inv.PartnerDocNumber, inv.PartnerName), inv.IgvRate, taxable, exempt, unaffected, igv, total, false,
             lines.Select((l, i) => new EInvoiceLine(i + 1, l.ItemCode, l.Description, l.Uom, l.Qty, l.UnitValue, 0m, l.Aff, l.Net)).ToList(),

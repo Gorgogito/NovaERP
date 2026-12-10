@@ -11,6 +11,7 @@
     <ProjectReference Include="..\..\Accounting\NovaERP.Modules.Accounting.Contracts\NovaERP.Modules.Accounting.Contracts.csproj" />
     <ProjectReference Include="..\..\Approvals\NovaERP.Modules.Approvals.Contracts\NovaERP.Modules.Approvals.Contracts.csproj" />
     <ProjectReference Include="..\..\EInvoicing\NovaERP.Modules.EInvoicing.Contracts\NovaERP.Modules.EInvoicing.Contracts.csproj" />
+    <ProjectReference Include="..\..\Treasury\NovaERP.Modules.Treasury.Contracts\NovaERP.Modules.Treasury.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Migrations\**\*.sql" />

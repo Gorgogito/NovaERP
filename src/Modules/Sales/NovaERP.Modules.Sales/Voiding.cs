@@ -1,3 +1,4 @@
+using NovaERP.Modules.Treasury.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -16,13 +17,13 @@ internal static partial class Endpoints
 {
     private static void MapVoiding(RouteGroupBuilder g)
     {
-        g.MapPost("/invoices/{id:guid}/void", (Guid id, VoidRequest r, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => RequestVoid(false, id, r, ctx, c, einv, audit))).RequireAuthorization(SalesPermissions.Void);
-        g.MapPost("/notes/{id:guid}/void", (Guid id, VoidRequest r, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => RequestVoid(true, id, r, ctx, c, einv, audit))).RequireAuthorization(SalesPermissions.Void);
+        g.MapPost("/invoices/{id:guid}/void", (Guid id, VoidRequest r, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv, IOpenItems openItems, IAuditWriter audit) =>
+            db.RunAsync(ctx, c => RequestVoid(false, id, r, ctx, c, einv, openItems, audit))).RequireAuthorization(SalesPermissions.Void);
+        g.MapPost("/notes/{id:guid}/void", (Guid id, VoidRequest r, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv, IOpenItems openItems, IAuditWriter audit) =>
+            db.RunAsync(ctx, c => RequestVoid(true, id, r, ctx, c, einv, openItems, audit))).RequireAuthorization(SalesPermissions.Void);
     }
 
-    private static async Task<IResult> RequestVoid(bool isNote, Guid id, VoidRequest r, HttpContext ctx, NpgsqlConnection c, IElectronicInvoicing einv, IAuditWriter audit)
+    private static async Task<IResult> RequestVoid(bool isNote, Guid id, VoidRequest r, HttpContext ctx, NpgsqlConnection c, IElectronicInvoicing einv, IOpenItems openItems, IAuditWriter audit)
     {
         var ct = ctx.RequestAborted;
         var reason = r.Reason?.Trim() ?? "";
@@ -45,8 +46,10 @@ internal static partial class Endpoints
             if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "El comprobante tiene notas vigentes: anúlelas primero.");
         }
 
+        if (!isNote && await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "El comprobante tiene cobros aplicados: revierta primero los cobros.");
         var request = await einv.RequestVoidAsync(c, tx, id, reason, CurrentUser.Id(ctx), ct);
         if (!request.Ok) return Problem(409, request.Error!);
+        await openItems.SetHoldAsync(c, tx, id, true, ct);                                  // sin cobros mientras la baja está en curso
         await audit.WriteAsync(c, tx, ctx, "sales.void_request", isNote ? "sales_note" : "sales_invoice", id.ToString(), new { reason }, ct);
         await tx.CommitAsync(ct);
 
@@ -57,8 +60,10 @@ internal static partial class Endpoints
 }
 
 /// <summary>Cuando la baja es aceptada: revierte el asiento y el movimiento de inventario, en la misma transacción que marca la anulación.</summary>
-internal sealed class SalesVoidingListener(IJournalPosting journal, IInventoryPosting inventory) : IVoidingListener
+internal sealed class SalesVoidingListener(IJournalPosting journal, IInventoryPosting inventory, IOpenItems openItems) : IVoidingListener
 {
+    public Task OnVoidRejectedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default) => openItems.SetHoldAsync(c, tx, sourceId, false, ct);
+
     public async Task<string?> OnVoidedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default)
     {
         Guid? entry; Guid? movement; string number;
@@ -91,6 +96,7 @@ internal sealed class SalesVoidingListener(IJournalPosting journal, IInventoryPo
         ins.Parameters.AddWithValue("mv", (object?)back?.Id ?? DBNull.Value); ins.Parameters.AddWithValue("mn", (object?)back?.Number ?? DBNull.Value);
         ins.Parameters.AddWithValue("by", (object?)userId ?? DBNull.Value);
         await ins.ExecuteNonQueryAsync(ct);
+        await openItems.CancelAsync(c, tx, sourceId, ct);
         return null;
     }
 }
