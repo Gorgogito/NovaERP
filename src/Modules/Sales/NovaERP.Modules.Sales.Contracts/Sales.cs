@@ -10,6 +10,21 @@ public static class SalesPermissions
     public static readonly IReadOnlyList<string> All = [Read, Manage, Confirm, Invoice, Setup];
 }
 
+/// <summary>Códigos SUNAT verificados (docs/09): catálogo 01 (tipo de documento), 07 (afectación del IGV) y 05 (tributo).</summary>
+public static class Sunat
+{
+    public const string InvoiceCode = "01", BoletaCode = "03", CreditNoteCode = "07", DebitNoteCode = "08";
+
+    /// <summary>Afectación interna → código del catálogo 07 (operación onerosa).</summary>
+    public static string AffectationCode(string affectation) => affectation switch { "taxed" => "10", "exempt" => "20", "unaffected" => "30", _ => throw new ArgumentOutOfRangeException(nameof(affectation)) };
+
+    /// <summary>Afectación interna → tipo de tributo del catálogo 05 (código, nombre UN/ECE 5153).</summary>
+    public static (string Code, string Name, string UnEce) TaxType(string affectation) => affectation switch
+    {
+        "taxed" => ("1000", "IGV", "VAT"), "exempt" => ("9997", "EXO", "VAT"), "unaffected" => ("9998", "INA", "FRE"), _ => throw new ArgumentOutOfRangeException(nameof(affectation)),
+    };
+}
+
 public static class SalesDocTypes { public const string Quotation = "quotation", Order = "order"; }
 
 public static class OrderStatuses

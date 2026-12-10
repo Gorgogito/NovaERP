@@ -16,6 +16,6 @@ Primer flujo transaccional completo. Usa aprobaciones (ADR 0009), inventario (AD
 
 ## Salvedades
 - La tasa del IGV (18 %) y las cuentas sugeridas (121, 701, 704, 4011, 691, 201) **no están validadas por un contador**.
-- Las series de factura se limitan a `F` + 3 caracteres (formato de SUNAT para facturas, a confirmar); **boletas, notas de crédito/débito y envío al OSE no están implementados**: la factura todavía **no es un comprobante electrónico válido**.
+- Las series de factura se limitan a `F` + 3 caracteres (convención; la fuente hallada solo lo confirma para las notas, ver `docs/09`). Los códigos de tipo de documento y de afectación del IGV **sí** se verificaron contra el anexo oficial de SUNAT (`docs/09`); **boletas, notas de crédito/débito y envío al OSE no están implementados**: la factura todavía **no es un comprobante electrónico válido**.
 - No hay control de límite de crédito, moneda extranjera, descuentos globales, detracciones ni percepciones.
 - Con el pedido en borrador no se reserva stock: un pedido confirmado puede fallar al facturar por stock insuficiente.

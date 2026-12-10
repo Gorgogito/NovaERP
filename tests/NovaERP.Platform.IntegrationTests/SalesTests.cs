@@ -267,3 +267,17 @@ public class SalesApiTests() : TenantApiTestBase("sale")
         Assert.Contains(audit, a => a.Action == "sales.invoice"); Assert.Contains(audit, a => a.Action == "sales.confirm");
     }
 }
+
+public class SunatCodesTests
+{
+    [Theory]
+    [InlineData("taxed", "10", "1000")]
+    [InlineData("exempt", "20", "9997")]
+    [InlineData("unaffected", "30", "9998")]
+    public void Afectacion_se_mapea_a_catalogos_07_y_05(string aff, string code07, string tax05)
+    {
+        Assert.Equal(code07, Sunat.AffectationCode(aff));
+        Assert.Equal(tax05, Sunat.TaxType(aff).Code);
+    }
+    [Fact] public void Afectacion_desconocida_falla() => Assert.Throws<ArgumentOutOfRangeException>(() => Sunat.AffectationCode("otra"));
+}
