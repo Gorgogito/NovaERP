@@ -123,9 +123,9 @@ Correcto: retiene el saldo, exige estado `rejected`, el contra-asiento lleva la 
 
 Pendiente:
 1. ~~No existe «Reemitir» sin mover stock.~~ Implementado (`reissue`, con `replaces_id` y `operation_date`). Por confirmar con el contador: en qué periodo se declara el IGV cuando el reemplazo cae en otro mes, y que el asiento del cobro previo conserve la referencia al número rechazado.
-2. Verificar que el cierre de periodo y la generación de libros se bloqueen con rechazados sin revertir (no encontré ese control).
-3. `sales.voidings` no distingue baja de rechazo salvo por el texto. Los registros deben distinguirlo: baja va en cero en RVIE; rechazado no va. Usar el estado de `einvoicing.documents` o una columna `kind`.
-4. Boleta con resumen rechazado por un dato suyo: sigue sin salida (A1.8.5).
+2. ~~Bloqueo del cierre con rechazados sin revertir.~~ Implementado (el cierre responde con la lista). La generación de RVIE/RCE ya se bloqueaba; los libros contables avisan.
+3. ~~Distinguir baja de rechazo.~~ Los registros lo hacen por el estado de `einvoicing.documents`: el rechazado no va y la baja va en cero.
+4. ~~Boleta con resumen rechazado por un dato suyo.~~ Implementado: «Excluir del resumen» la deja rechazada para reemitir o revertir.
 
 ### A2.1 Prioridad 1 (corregir antes de producir libros)
 

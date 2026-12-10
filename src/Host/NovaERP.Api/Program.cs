@@ -29,7 +29,7 @@ foreach (var m in modules) m.Register(builder.Services, builder.Configuration);
 // Sin esa configuración los comprobantes se generan y quedan pendientes de envío.
 if (string.Equals(builder.Configuration["Ose:Mode"], "emulator", StringComparison.OrdinalIgnoreCase))
 {
-    var maxAge = builder.Configuration.GetValue("Ose:EmulatorMaxAgeDays", 7);
+    var maxAge = builder.Configuration.GetValue<int?>("Ose:EmulatorMaxAgeDays");
     builder.Services.AddSingleton<IOseGateway>(_ => new OseEmulatorGateway(maxAgeDays: maxAge));
 }
 

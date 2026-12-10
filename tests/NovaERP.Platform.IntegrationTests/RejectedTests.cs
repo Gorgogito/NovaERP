@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Npgsql;
 using NovaERP.Modules.Accounting.Contracts;
+using NovaERP.Modules.EInvoicing.Contracts;
 using NovaERP.Modules.Inventory.Contracts;
 using NovaERP.Modules.Sales.Contracts;
 using NovaERP.Modules.Treasury.Contracts;
@@ -85,6 +86,39 @@ public class RejectedTests() : InvoicingTestBase("rejected")
             """, conn);
         cmd.Parameters.AddWithValue("id", ok.Id);
         await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync());
+    }
+
+    [RequiresPostgresFact]
+    public async Task No_se_cierra_un_mes_con_rechazados_sin_regularizar()
+    {
+        await Prepare();
+        var inv = await Rejected(await ConfirmedOrder());
+        var close = $"/api/accounting/periods/{D.Year}/{D.Month}/close";
+        var res = await Admin.PostAsync(close, null);
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        Assert.Contains(inv.Number, await res.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, (await Revert(inv.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync(close, null)).StatusCode);
+    }
+
+    [RequiresPostgresFact]
+    public async Task Boleta_de_un_resumen_rechazado_se_excluye_y_se_puede_regularizar()
+    {
+        await Prepare(docType: "1", docNumber: "12345678");
+        var inv = await Issue(await ConfirmedOrder(), "B001");
+        var doc = inv.Electronic!.DocumentId;
+        Task<HttpResponseMessage> Exclude() => Admin.PostAsJsonAsync($"/api/einvoicing/documents/{doc}/exclude", new ExcludeDocumentRequest("Dato errado"));
+        Assert.Equal(HttpStatusCode.Conflict, (await Exclude()).StatusCode);                          // aún sin resumen rechazado
+
+        Ose.InjectNext(new Fault.Reject("EMU-900", "Rechazo de prueba"));
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsJsonAsync("/api/einvoicing/summaries", new CreateSummaryRequest(D))).StatusCode);
+        var res = await Exclude();
+        Assert.True(res.StatusCode == HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        Assert.Equal("rejected", (await res.Content.ReadFromJsonAsync<ElectronicDocInfo>())!.Status);
+        Assert.True((await Admin.Open()).Single().OnHold);
+        Assert.Equal(HttpStatusCode.Conflict, (await Exclude()).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync("/api/einvoicing/summaries", new CreateSummaryRequest(D))).StatusCode);   // ya no entra en otro resumen
+        Assert.Equal(HttpStatusCode.OK, (await Revert(inv.Id)).StatusCode);
     }
 
     [RequiresPostgresFact]

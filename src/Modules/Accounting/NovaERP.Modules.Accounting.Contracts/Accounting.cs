@@ -91,3 +91,9 @@ public interface IAccountingBooks
     Task<IReadOnlyList<BookAccount>> AccountsAsync(Npgsql.NpgsqlConnection c, CancellationToken ct = default);
     Task<bool> IsPeriodClosedAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
 }
+
+/// <summary>Lo implementa un módulo que no permite cerrar un mes con documentos por regularizar. Devuelve el motivo de cada impedimento.</summary>
+public interface IPeriodCloseGuard
+{
+    Task<IReadOnlyList<string>> BlockersAsync(NpgsqlConnection c, int year, int month, CancellationToken ct = default);
+}

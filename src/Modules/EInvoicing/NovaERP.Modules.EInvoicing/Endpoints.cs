@@ -92,6 +92,23 @@ internal static class Endpoints
                 return Results.Ok(info);
             })).RequireAuthorization(EInvoicePermissions.Send);
 
+        // Una boleta (o su nota) con un dato que hace rechazar el resumen no puede corregirse: se saca del resumen
+        // quedando como rechazada, y se reemite o se revierte desde Ventas.
+        g.MapPost("/documents/{id:guid}/exclude", (Guid id, ExcludeDocumentRequest r, HttpContext ctx, ITenantDatabase db, ElectronicInvoicingService svc, IAuditWriter audit) =>
+            db.RunAsync(ctx, async c =>
+            {
+                var ct = ctx.RequestAborted;
+                var reason = r.Reason?.Trim() ?? "";
+                if (reason.Length is < 3 or > 100) return Problem(400, "Indique el motivo (3 a 100 caracteres).");
+                await using var tx = await c.BeginTransactionAsync(ct);
+                var (info, error) = await svc.ExcludeFromSummaryAsync(c, tx, id, reason, ct);
+                if (error is not null) return Problem(409, error);
+                if (info is null) return Results.NotFound();
+                await audit.WriteAsync(c, tx, ctx, "einvoicing.exclude", "einvoicing_document", id.ToString(), new { info.Number, reason }, ct);
+                await tx.CommitAsync(ct);
+                return Results.Ok(info);
+            })).RequireAuthorization(EInvoicePermissions.Send);
+
         // Reintenta en lote los pendientes y con error de envío (no los rechazados: un rechazo se corrige con un comprobante nuevo).
         g.MapPost("/documents/send-pending", (HttpContext ctx, ITenantDatabase db, IElectronicInvoicing svc, IAuditWriter audit) =>
             db.RunAsync(ctx, async c =>

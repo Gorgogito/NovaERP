@@ -17,6 +17,7 @@ public sealed class SalesModule : IModule
         services.AddSingleton(new ModulePermissions(Name, SalesPermissions.All));
         services.AddSingleton<NovaERP.Modules.EInvoicing.Contracts.IVoidingListener, SalesVoidingListener>();
         services.AddSingleton<ISalesRegister, SalesRegister>();
+        services.AddScoped<NovaERP.Modules.Accounting.Contracts.IPeriodCloseGuard, SalesPeriodCloseGuard>();
         var policies = services.AddAuthorizationBuilder();
         foreach (var p in SalesPermissions.All)
             policies.AddPolicy(p, policy => policy.RequireAuthenticatedUser().RequireClaim("perm", p));

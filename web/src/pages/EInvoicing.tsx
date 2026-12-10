@@ -19,6 +19,8 @@ export default function EInvoicing() {
   const [issuerSaved, setIssuerSaved] = useState<boolean | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [excluding, setExcluding] = useState<ElectronicDoc | null>(null)
+  const [reason, setReason] = useState('')
 
   useEffect(() => {
     api.request<IssuerDto | undefined>('/api/einvoicing/issuer')
@@ -43,6 +45,11 @@ export default function EInvoicing() {
     if (!blob) { setMsg('Todavía no hay constancia de recepción.'); return }
     save(blob, `${b.code}.${what === 'xml' ? 'xml' : 'zip'}`)
   })
+  const exclude = (e: FormEvent) => { e.preventDefault(); if (!excluding) return; void wrap(async () => {
+    await api.request(`/api/einvoicing/documents/${excluding.id}/exclude`, { method: 'POST', body: { reason } })
+    setExcluding(null); setReason(''); await docs.load()
+    setMsg(`${excluding.number} quedó como rechazada: ábrala en «Ventas» para reemitirla o revertir sus efectos.`)
+  }) }
   const download = (d: ElectronicDoc, what: 'xml' | 'cdr') => wrap(async () => {
     const blob = await api.download(`/api/einvoicing/documents/${d.id}/${what}`)
     if (!blob) { setMsg(what === 'cdr' ? 'Todavía no hay constancia de recepción.' : 'No hay archivo.'); return }
@@ -76,9 +83,15 @@ export default function EInvoicing() {
           <td>{d.responseCode ? `${d.responseCode}: ${d.responseDescription ?? ''}` : d.lastError ?? ''}</td><td>{d.attempts}</td>
           <td style={{ display: 'flex', gap: 4 }}>
             {can(EInvPerms.Send) && d.delivery === 'direct' && (d.status === 'pending' || d.status === 'send_error') && <button onClick={() => void send(d.id)}>Enviar</button>}
+            {can(EInvPerms.Send) && d.delivery === 'summary' && d.status === 'pending' && d.lastError?.startsWith('El envío fue rechazado') &&
+              <button onClick={() => { setExcluding(d); setReason('') }}>Excluir del resumen</button>}
             <button onClick={() => void download(d, 'xml')}>XML</button>
             {d.status !== 'pending' && d.status !== 'send_error' && <button onClick={() => void download(d, 'cdr')}>CDR</button>}
           </td></tr>)}</tbody></table>
+      {excluding && <form onSubmit={exclude} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+        <small style={{ flexBasis: '100%' }}>Use esto solo si {excluding.number} tiene un dato que hace rechazar el resumen. Quedará como rechazada y su número no se vuelve a usar.</small>
+        <input placeholder={`Motivo para excluir ${excluding.number}`} value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={100} required style={{ flex: 1 }} />
+        <button>Marcar como rechazada</button><button type="button" onClick={() => setExcluding(null)}>Cancelar</button></form>}
       <h3>Resúmenes diarios y bajas</h3>
       <p><small>Las boletas y sus notas se informan juntas, por fecha de emisión (RC). Las bajas de facturas se comunican aparte (RA).</small></p>
       {can(EInvPerms.Send) && <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>

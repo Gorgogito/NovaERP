@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NovaERP.Modules.Accounting.Chart;
 using NovaERP.Modules.Accounting.Contracts;
@@ -142,6 +143,12 @@ internal static partial class AccountingEndpoints
         {
             var ct = ctx.RequestAborted;
             if (year is < 2000 or > 2100 || month is < 1 or > 12) return Problem(400, "Periodo inválido.");
+            if (close)
+            {
+                var blockers = new List<string>();
+                foreach (var guard in ctx.RequestServices.GetServices<IPeriodCloseGuard>()) blockers.AddRange(await guard.BlockersAsync(c, year, month, ct));
+                if (blockers.Count > 0) return Problem(409, "No se puede cerrar el periodo. " + string.Join(" ", blockers.Take(10)));
+            }
             await using var tx = await c.BeginTransactionAsync(ct);
             await using (var ins = new NpgsqlCommand("insert into accounting.periods(year, month) values (@y, @m) on conflict do nothing", c, tx))
             {

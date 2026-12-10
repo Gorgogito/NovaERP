@@ -185,6 +185,7 @@ export default function Sales() {
         {voiding && <Err msg={voidError} />}
         {voiding && <form onSubmit={(e) => void confirmVoid(e)} style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
           <input placeholder="Motivo de la anulación" value={voidReason} onChange={(e) => setVoidReason(e.target.value)} minLength={3} maxLength={100} required style={{ flex: 1 }} />
+          <small style={{ alignSelf: 'center' }}>La baja solo procede si no se entregó al cliente.</small>
           <button>Confirmar anulación</button><button type="button" onClick={() => setVoiding(null)}>Cancelar</button></form>}
         <button onClick={() => setInvoice(null)}>Cerrar</button>
       </div>}

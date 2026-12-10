@@ -112,6 +112,40 @@ internal sealed partial class ElectronicInvoicingService
         return (ids, null);
     }
 
+    public async Task<(ElectronicDocInfo? Info, string? Error)> ExcludeFromSummaryAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid documentId, string reason, CancellationToken ct)
+    {
+        await LockBatchesAsync(c, tx, ct);
+        Guid source; bool summary; string status; string? rejection; bool inFlight;
+        await using (var q = new NpgsqlCommand("""
+            select d.source_id, d.delivery = 'summary', d.status,
+                   (select b.response_code || ' ' || b.response_description from einvoicing.batch_items i join einvoicing.batches b on b.id = i.batch_id
+                     where i.document_id = d.id and i.condition = 1 and b.status = 'rejected' order by b.created_at desc limit 1),
+                   exists(select 1 from einvoicing.batch_items i join einvoicing.batches b on b.id = i.batch_id
+                          where i.document_id = d.id and b.status in ('pending', 'sent', 'send_error'))
+            from einvoicing.documents d where d.id = @id for update
+            """, c, tx))
+        {
+            q.Parameters.AddWithValue("id", documentId);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) return (null, null);
+            source = r.GetGuid(0); summary = r.GetBoolean(1); status = r.GetString(2); rejection = r.IsDBNull(3) ? null : r.GetString(3); inFlight = r.GetBoolean(4);
+        }
+        if (!summary || status != EDocStatuses.Pending || rejection is null) return (null, "Solo se excluye una boleta o nota pendiente cuyo resumen diario fue rechazado.");
+        if (inFlight) return (null, "El documento está en un resumen en curso: espere su resultado.");
+
+        await using (var upd = new NpgsqlCommand("update einvoicing.documents set status = 'rejected', response_code = 'EXCL', response_description = @rd, last_error = null where id = @id", c, tx))
+        {
+            upd.Parameters.AddWithValue("id", documentId); upd.Parameters.AddWithValue("rd", $"Excluida del resumen rechazado ({rejection}): {reason}");
+            await upd.ExecuteNonQueryAsync(ct);
+        }
+        foreach (var listener in sp.GetServices<IVoidingListener>()) await listener.OnRejectedAsync(c, tx, source, ct);
+        await using var read = new NpgsqlCommand($"select {InfoCols} from einvoicing.documents where id = @id", c, tx);
+        read.Parameters.AddWithValue("id", documentId);
+        await using var reader = await read.ExecuteReaderAsync(ct);
+        await reader.ReadAsync(ct);
+        return (ReadInfo(reader), null);
+    }
+
     private static async Task ReleaseBatch(NpgsqlConnection c, Guid id, string? error, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("update einvoicing.batches set sending_since = null, last_error = @e where id = @id", c);

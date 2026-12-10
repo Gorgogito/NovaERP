@@ -57,6 +57,7 @@ public static class BatchStatuses { public const string Pending = "pending", Sen
 public sealed record BatchInfo(Guid Id, string Kind, string Code, DateOnly ReferenceDate, string Status, string? Ticket, string? ResponseCode, string? ResponseDescription,
     string? Environment, int Attempts, string? LastError, int Documents, DateTimeOffset CreatedAt);
 public sealed record CreateSummaryRequest(DateOnly Date);
+public sealed record ExcludeDocumentRequest(string? Reason);
 
 public static class EDocStatuses { public const string Pending = "pending", Accepted = "accepted", Rejected = "rejected", SendError = "send_error"; }
 
