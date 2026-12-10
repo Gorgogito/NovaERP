@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
 import Notes from './Notes'
+import CollectNow from './CollectNow'
 import { useSession } from '../session'
 import { fmt } from '../money'
-import { SalesPerms, ORDER_STATUS, EDOC_STATUS, DOC_NAME, BATCH_STATUS, type BatchInfo, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
+import { SalesPerms, TreasuryPerms, ORDER_STATUS, EDOC_STATUS, DOC_NAME, BATCH_STATUS, type BatchInfo, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
 import { todayPe } from '../dates'
 
 interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
@@ -152,6 +153,8 @@ export default function Sales() {
               {can(SalesPerms.Void) && <button onClick={() => void revert('invoices', invoice.id)}>Revertir sus efectos</button>}</p>)}
         {invoice.electronic?.voidPending && <p role="status">Anulación en curso: revísela en «Fact. electrónica».</p>}
         {voidResult && <p role="status">{voidResult}</p>}
+        {can(TreasuryPerms.Collect) && !invoice.reverted && !invoice.electronic?.voidPending && invoice.electronic?.status !== 'rejected' &&
+          <CollectNow key={`${invoice.id}-${invoice.notes?.length ?? 0}`} docTypeCode={invoice.docTypeCode} number={invoice.number} />}
         <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} onVoid={(id) => askVoid('notes', id)} onRevert={(id) => void revert('notes', id)} />
         {can(SalesPerms.Void) && invoice.electronic?.status === 'accepted' && !invoice.electronic.voidedAt && !invoice.electronic.voidPending && !voiding &&
           <button onClick={() => askVoid('invoices', invoice.id)}>Anular comprobante</button>}
