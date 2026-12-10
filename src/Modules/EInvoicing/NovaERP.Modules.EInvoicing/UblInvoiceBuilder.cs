@@ -137,12 +137,13 @@ public static class UblInvoiceBuilder
         {
             var l = d.Lines[i]; var igv = igvByLine[i];
             var gross = decimal.Round(l.Quantity * l.UnitValue, 2, MidpointRounding.AwayFromZero);
-            var unitWithTax = l.Affectation == "taxed" ? l.UnitValue * (1 + d.IgvRate) : l.UnitValue;
+            // Precio unitario con tributos y ya descontado: SUNAT lo recalcula así y rechaza si difiere (regla 3270).
+            var unitWithTax = l.Quantity == 0 ? 0 : (l.NetAmount + igv) / l.Quantity;
             var line = new XElement(Cac + lineName,
                 new XElement(Cbc + "ID", l.LineNo),
                 new XElement(Cbc + quantityName, new XAttribute("unitCode", l.UnitCode), N(l.Quantity, 4)),
                 Amount(Cbc + "LineExtensionAmount", l.NetAmount, cur),
-                new XElement(Cac + "PricingReference", new XElement(Cac + "AlternativeConditionPrice", Amount(Cbc + "PriceAmount", unitWithTax, cur, 6), new XElement(Cbc + "PriceTypeCode", "01"))));
+                new XElement(Cac + "PricingReference", new XElement(Cac + "AlternativeConditionPrice", Amount(Cbc + "PriceAmount", unitWithTax, cur, 10), new XElement(Cbc + "PriceTypeCode", "01"))));
             if (!isNote && d.Detraction?.Cargo is { } trip) line.Add(CargoDelivery(trip, cur));
             if (l.DiscountPct > 0)
                 line.Add(new XElement(Cac + "AllowanceCharge", new XElement(Cbc + "ChargeIndicator", "false"), new XElement(Cbc + "AllowanceChargeReasonCode", "00"),

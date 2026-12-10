@@ -145,6 +145,8 @@ public sealed class OseEmulatorGateway : IOseGateway
             var total = D(l.Element(SummaryXmlBuilder.Sac + "TotalAmount"));
             var values = l.Elements(SummaryXmlBuilder.Sac + "BillingPayment").Sum(p => D(p.Element(Cbc + "PaidAmount")));
             var igv = D(l.Element(Cac + "TaxTotal")?.Element(Cbc + "TaxAmount"));
+            if (D(l.Element(Cac + "TaxTotal")?.Element(Cac + "TaxSubtotal")?.Element(Cac + "TaxCategory")?.Element(Cbc + "Percent")) <= 0)
+                return ("EMU-069", "Falta la tasa del IGV en una línea del resumen.");
             if (Math.Abs(values + igv - total) > 0.01m) return ("EMU-046", "El importe total no es el valor de venta más los tributos.");
             keys.Add(($"{ruc}-{type}-{id[0]}-{n:00000000}", condition));
         }
@@ -300,6 +302,9 @@ public sealed class OseEmulatorGateway : IOseGateway
             if (qty <= 0 || price < 0 || net < 0) return ("EMU-042", "Cantidad, precio o importe de línea inválidos.");
             var discount = D(line.Element(Cac + "AllowanceCharge")?.Element(Cbc + "Amount")); if (discount == decimal.MinValue) discount = 0;
             if (Math.Abs(decimal.Round(qty * price, 2, MidpointRounding.AwayFromZero) - discount - net) > 0.01m) return ("EMU-043", "El valor de venta del ítem no es cantidad × valor unitario menos descuentos.");
+            var unitPrice = D(line.Element(Cac + "PricingReference")?.Element(Cac + "AlternativeConditionPrice")?.Element(Cbc + "PriceAmount"));
+            var lineTax = D(line.Element(Cac + "TaxTotal")?.Element(Cbc + "TaxAmount"));
+            if (Math.Abs(unitPrice - (net + lineTax) / qty) > 0.01m) return ("EMU-048", "El precio unitario con tributos no es (valor de venta + tributos) / cantidad.");
             sumLines += net;
             switch (code) { case "10": sumTaxed += net; break; case "20": sumExempt += net; break; default: sumUnaff += net; break; }
             sumLineIgv += D(line.Element(Cac + "TaxTotal")?.Element(Cbc + "TaxAmount"));

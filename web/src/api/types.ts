@@ -103,17 +103,19 @@ export const TreasuryPerms = { Read: 'treasury.read', Collect: 'treasury.collect
 export const PAYMENT_METHODS: Record<string, string> = { transfer: 'Transferencia', cash: 'Efectivo', check: 'Cheque', card: 'Tarjeta', detraction: 'Depósito de detracción', other: 'Otro' }
 /** Catálogo 54 (servicios) con la tasa por defecto; el servidor calcula con la tasa vigente. */
 export const DETRACTIONS: Record<string, Record<string, string>> = {
-  'Bienes (más de media UIT)': { '001': 'Azúcar y melaza de caña (10 %)', '003': 'Alcohol etílico (10 %)' },
+  'Bienes (más de media UIT)': { 
+    '001': 'Azúcar y melaza de caña (10 %)', '003': 'Alcohol etílico (10 %)', '034': 'Minerales metálicos no auríferos (10 %)', '045': 'Minerales de oro gravados (10 %)',
+  },
   'Bienes': {
     '004': 'Recursos hidrobiológicos (4 %)', '005': 'Maíz amarillo duro (4 %)', '007': 'Caña de azúcar (10 %)', '008': 'Madera (4 %)', '009': 'Arena y piedra (10 %)',
     '010': 'Residuos y desperdicios (15 %)', '011': 'Bienes gravados por renuncia a la exoneración (10 %)', '014': 'Carnes y despojos (4 %)', '016': 'Aceite de pescado (10 %)',
-    '017': 'Harina de pescado (4 %)', '023': 'Leche (4 %)', '031': 'Oro gravado (10 %)', '032': 'Páprika (10 %)', '034': 'Minerales metálicos no auríferos (10 %)',
+    '017': 'Harina de pescado (4 %)', '023': 'Leche (4 %)', '031': 'Oro gravado (10 %)', '032': 'Páprika (10 %)',
     '035': 'Bienes exonerados (1,5 %)', '036': 'Oro y minerales metálicos exonerados (1,5 %)', '039': 'Minerales no metálicos (10 %)', '041': 'Plomo (15 %)',
   },
   'Servicios': {
     '012': 'Intermediación y tercerización (12 %)', '019': 'Arrendamiento de bienes (10 %)', '020': 'Mantenimiento y reparación (12 %)', '021': 'Movimiento de carga (10 %)',
     '022': 'Otros servicios empresariales (12 %)', '024': 'Comisión mercantil (10 %)', '025': 'Fabricación por encargo (10 %)', '026': 'Transporte de personas (10 %)',
-    '030': 'Construcción (4 %)', '037': 'Demás servicios gravados (12 %)',
+    '030': 'Construcción (4 %)', '037': 'Demás servicios gravados (12 %)', '044': 'Beneficio de minerales metálicos (12 %)',
   },
   'Transporte': { '027': 'Transporte de carga por carretera (4 %)' },
 }

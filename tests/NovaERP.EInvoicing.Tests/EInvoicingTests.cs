@@ -119,6 +119,20 @@ public class UblAndEmulatorTests : IDisposable
         Assert.Equal("0101", doc.Root.Element(cbc + "InvoiceTypeCode")!.Attribute("listID")!.Value);
     }
 
+    /// <summary>Reglas 3270 (precio unitario con tributos, ya descontado) y 2992 (tasa en el resumen) de SUNAT.</summary>
+    [Fact] public void Precio_con_descuento_y_tasa_del_resumen_siguen_las_reglas_de_SUNAT()
+    {
+        var cac = UblInvoiceBuilder.Cac; var cbc = UblInvoiceBuilder.Cbc;
+        var prices = UblInvoiceBuilder.Build(Data()).Root!.Elements(cac + "InvoiceLine")
+            .Select(l => decimal.Parse(l.Element(cac + "PricingReference")!.Element(cac + "AlternativeConditionPrice")!.Element(cbc + "PriceAmount")!.Value, System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+        Assert.Equal(106.2m, prices[0]);                                   // 4 × 100 menos 10 %, más IGV, entre 4
+
+        var summary = SummaryXmlBuilder.DailySummary("RC-20261209-1", _today, _today, Data().Issuer,
+            [new SummaryLine("03", "B001-00000001", 1, new SummaryData("1", "12345678", "PEN", 100m, 0m, 0m, 18m, 118m))]);
+        Assert.Equal("18.00", summary.Descendants(cbc + "Percent").Single().Value);
+    }
+
     [Fact] public void Reparto_del_IGV_por_linea_suma_exactamente_el_IGV_del_comprobante()
     {
         var lines = new List<EInvoiceLine> { new(1, "A", "a", "NIU", 1, 33.33m, 0, "taxed", 33.33m), new(2, "B", "b", "NIU", 1, 33.33m, 0, "taxed", 33.33m), new(3, "C", "c", "NIU", 1, 33.34m, 0, "taxed", 33.34m), new(4, "D", "d", "NIU", 1, 5m, 0, "exempt", 5m) };

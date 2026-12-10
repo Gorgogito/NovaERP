@@ -6,7 +6,7 @@ namespace NovaERP.Modules.EInvoicing;
 
 /// <summary>Datos de un comprobante que viajan en el resumen diario (se guardan al generarlo).</summary>
 public sealed record SummaryData(string CustomerDocType, string CustomerDocNumber, string Currency, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total,
-    string? RefDocTypeCode = null, string? RefNumber = null);
+    string? RefDocTypeCode = null, string? RefNumber = null, decimal IgvRate = 0.18m);
 
 /// <summary>Línea del resumen: Condition según el catálogo 19 (1 adicionar, 3 anulado).</summary>
 public sealed record SummaryLine(string DocTypeCode, string Number, int Condition, SummaryData Data);
@@ -88,7 +88,7 @@ public static class SummaryXmlBuilder
                 if (amount > 0) line.Add(new XElement(Sac + "BillingPayment", Amount(Cbc + "PaidAmount", amount, d.Currency), new XElement(Cbc + "InstructionID", code)));
             line.Add(new XElement(Cac + "TaxTotal", Amount(Cbc + "TaxAmount", d.Igv, d.Currency),
                 new XElement(Cac + "TaxSubtotal", Amount(Cbc + "TaxAmount", d.Igv, d.Currency),
-                    new XElement(Cac + "TaxCategory", new XElement(Cac + "TaxScheme",
+                    new XElement(Cac + "TaxCategory", new XElement(Cbc + "Percent", N(d.IgvRate * 100m)), new XElement(Cac + "TaxScheme",
                         new XElement(Cbc + "ID", "1000"), new XElement(Cbc + "Name", "IGV"), new XElement(Cbc + "TaxTypeCode", "VAT"))))));
             root.Add(line);
         }

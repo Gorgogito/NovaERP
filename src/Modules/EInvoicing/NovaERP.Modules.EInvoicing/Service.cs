@@ -35,7 +35,7 @@ internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, IC
         // Las boletas (y sus notas, serie B) no se envían una a una: se informan en el resumen diario.
         var delivery = r.Series.StartsWith('B') ? "summary" : "direct";
         var summary = delivery == "summary"
-            ? System.Text.Json.JsonSerializer.Serialize(new SummaryData(r.Customer.DocType, r.Customer.DocNumber, r.Currency, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.Reference?.DocTypeCode, r.Reference?.Number), Json) : null;
+            ? System.Text.Json.JsonSerializer.Serialize(new SummaryData(r.Customer.DocType, r.Customer.DocNumber, r.Currency, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.Reference?.DocTypeCode, r.Reference?.Number, r.IgvRate), Json) : null;
         await using var cmd = new NpgsqlCommand("insert into einvoicing.documents(id, source_id, doc_type_code, series, number, xml_unsigned, status, delivery, issue_date, summary_data) values (@id, @src, @t, @s, @n, @x, 'pending', @dl, @d, @sd::jsonb)", c, tx);
         cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("src", sourceId); cmd.Parameters.AddWithValue("t", r.DocTypeCode);
         cmd.Parameters.AddWithValue("s", r.Series); cmd.Parameters.AddWithValue("n", r.Number); cmd.Parameters.AddWithValue("x", ms.ToArray());

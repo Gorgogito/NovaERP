@@ -34,13 +34,15 @@ public static class Detractions
     public static readonly IReadOnlyList<DetractionCode> Codes =
     [
         new("001", "Azúcar y melaza de caña", 10, DetractionGroup.Annex1Goods), new("003", "Alcohol etílico", 10, DetractionGroup.Annex1Goods),
+        // Reubicados en el anexo 1 (034) e incorporados (045) por la R.S. 086-2025/SUNAT.
+        new("034", "Minerales metálicos no auríferos", 10, DetractionGroup.Annex1Goods), new("045", "Minerales de oro y sus concentrados gravados", 10, DetractionGroup.Annex1Goods),
         new("004", "Recursos hidrobiológicos", 4, DetractionGroup.Goods), new("005", "Maíz amarillo duro", 4, DetractionGroup.Goods),
         new("007", "Caña de azúcar", 10, DetractionGroup.Goods), new("008", "Madera", 4, DetractionGroup.Goods),
         new("009", "Arena y piedra", 10, DetractionGroup.Goods), new("010", "Residuos, subproductos, desechos y desperdicios", 15, DetractionGroup.Goods),
         new("011", "Bienes gravados por renuncia a la exoneración", 10, DetractionGroup.Goods), new("014", "Carnes y despojos comestibles", 4, DetractionGroup.Goods),
         new("016", "Aceite de pescado", 10, DetractionGroup.Goods), new("017", "Harina, polvo y pellets de pescado", 4, DetractionGroup.Goods),
         new("023", "Leche", 4, DetractionGroup.Goods), new("031", "Oro gravado con el IGV", 10, DetractionGroup.Goods),
-        new("032", "Páprika y otros frutos", 10, DetractionGroup.Goods), new("034", "Minerales metálicos no auríferos", 10, DetractionGroup.Goods),
+        new("032", "Páprika y otros frutos", 10, DetractionGroup.Goods),
         new("035", "Bienes exonerados del IGV", 1.5m, DetractionGroup.Goods), new("036", "Oro y minerales metálicos exonerados", 1.5m, DetractionGroup.Goods),
         new("039", "Minerales no metálicos", 10, DetractionGroup.Goods), new("041", "Plomo", 15, DetractionGroup.Goods),
         new("012", "Intermediación laboral y tercerización", 12, DetractionGroup.Service), new("019", "Arrendamiento de bienes", 10, DetractionGroup.Service),
@@ -48,6 +50,7 @@ public static class Detractions
         new("022", "Otros servicios empresariales", 12, DetractionGroup.Service), new("024", "Comisión mercantil", 10, DetractionGroup.Service),
         new("025", "Fabricación de bienes por encargo", 10, DetractionGroup.Service), new("026", "Transporte de personas", 10, DetractionGroup.Service),
         new("030", "Contratos de construcción", 4, DetractionGroup.Service), new("037", "Demás servicios gravados con el IGV", 12, DetractionGroup.Service),
+        new("044", "Beneficio de minerales metálicos", 12, DetractionGroup.Service),
         new("027", "Transporte de bienes por vía terrestre", 4, DetractionGroup.CargoTransport),
     ];
 
@@ -63,21 +66,23 @@ public static class Detractions
         if (needsFishing && fishing is null) return "Indique la embarcación, la especie, la cantidad y la descarga.";
         if (needsCargo && cargo is null) return "Indique el origen, el destino, el detalle del viaje y los valores referenciales.";
         if ((needsFishing || needsCargo) && lineCount != 1) return "Con este código la factura admite una sola línea: emita un comprobante por especie o por servicio.";
-        static bool Text(string? v, int max) => !string.IsNullOrWhiteSpace(v) && v.Length <= max;
+        // Longitudes, decimales y caracteres según las reglas de validación de SUNAT (hoja Factura2_0).
+        static bool Text(string? v, int max, int min = 1) => !string.IsNullOrWhiteSpace(v) && v.Length >= min && v.Length <= max && !v.Any(char.IsControl);
+        static bool Money(decimal v) => v > 0 && decimal.Round(v, 2) == v;
         static bool Ubigeo(string? v) => v is { Length: 6 } && v.All(char.IsAsciiDigit);
         if (fishing is { } f)
         {
-            if (!Text(f.VesselPlate, 15) || !Text(f.VesselName, 100) || !Text(f.Species, 100) || !Text(f.UnloadingPlace, 200))
+            if (!Text(f.VesselPlate, 15) || !Text(f.VesselName, 100) || !Text(f.Species, 100) || !Text(f.UnloadingPlace, 100))
                 return "Complete la matrícula, el nombre de la embarcación, la especie y el lugar de descarga sin exceder su longitud.";
-            if (f.Quantity <= 0) return "La cantidad de la especie debe ser mayor que cero.";
+            if (!Money(f.Quantity)) return "La cantidad de la especie debe ser mayor que cero, con dos decimales como máximo.";
         }
         if (cargo is { } t)
         {
             if (!Ubigeo(t.OriginUbigeo) || !Ubigeo(t.DestinationUbigeo)) return "El ubigeo de origen y de destino tiene 6 dígitos.";
-            if (!Text(t.OriginAddress, 200) || !Text(t.DestinationAddress, 200) || !Text(t.TripDetail, 500))
+            if (!Text(t.OriginAddress, 200, 3) || !Text(t.DestinationAddress, 200, 3) || !Text(t.TripDetail, 500, 3))
                 return "Complete las direcciones y el detalle del viaje sin exceder su longitud.";
-            if (t.ServiceReferenceValue <= 0 || t.EffectiveLoadReferenceValue <= 0 || t.NominalLoadReferenceValue <= 0)
-                return "Los tres valores referenciales deben ser mayores que cero.";
+            if (!Money(t.ServiceReferenceValue) || !Money(t.EffectiveLoadReferenceValue) || !Money(t.NominalLoadReferenceValue))
+                return "Los tres valores referenciales deben ser mayores que cero, con dos decimales como máximo.";
         }
         return null;
     }
