@@ -86,8 +86,8 @@ export const PURCHASE_STATUS: Record<string, string> = { draft: 'Borrador', pend
 export interface PurchaseOrderSummary { id: string; number: string; status: string; partnerName: string; issueDate: string; total: number }
 export interface PurchaseInvoiceSummary { id: string; docTypeCode: string; number: string; partnerName: string; issueDate: string; dueDate: string; total: number; isReversed: boolean }
 export interface PurchaseOrderDto {
-  id: string; number: string; status: string; partnerName: string; issueDate: string; taxable: number; igv: number; total: number
-  lines: { lineNo: number; itemCode: string; description: string; kind: string; quantity: number; unitPrice: number; netAmount: number; receivedQuantity: number; billedQuantity: number }[]
+  id: string; number: string; status: string; partnerId: string; partnerName: string; issueDate: string; expectedDate: string | null; notes: string | null; taxable: number; igv: number; total: number
+  lines: { lineNo: number; itemId: string; itemCode: string; description: string; warehouseId: string | null; kind: string; quantity: number; unitPrice: number; discountPct: number; netAmount: number; receivedQuantity: number; billedQuantity: number }[]
   receipts: { id: string; number: string; date: string; reference: string | null; amount: number; isReversed: boolean; journalNumber: string | null }[]
   invoices: PurchaseInvoiceSummary[]
 }

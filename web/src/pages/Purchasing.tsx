@@ -19,11 +19,13 @@ export default function Purchasing() {
   const [setup, setSetup] = useState<SetupStatus | null>(null)
   const [detail, setDetail] = useState<PurchaseOrderDto | null>(null)
   const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
   const [partnerId, setPartnerId] = useState('')
+  const [expected, setExpected] = useState('')
   const [lines, setLines] = useState<Line[]>([blank()])
   const [panel, setPanel] = useState<Panel>(null)
   const [qty, setQty] = useState<Record<number, string>>({})
-  const [doc, setDoc] = useState({ type: '01', series: '', number: '', issueDate: '', igv: '' })
+  const [doc, setDoc] = useState({ type: '01', series: '', number: '', issueDate: '', dueDate: '', igv: '' })
   const [reference, setReference] = useState('')
   const [reversing, setReversing] = useState<{ what: 'receipts' | 'invoices'; id: string; label: string } | null>(null)
   const [reason, setReason] = useState('')
@@ -40,24 +42,32 @@ export default function Purchasing() {
   const purchasable = items.data.filter((x) => x.isActive && x.isPurchased)
   const kindOf = (id: string) => items.data.find((x) => x.id === id)?.kind
 
+  const closeForm = () => { setOpen(false); setEditing(null); setPartnerId(''); setExpected(''); setLines([blank()]) }
+  // Editar una orden (borrador o pendiente de aprobación) la devuelve a borrador.
+  const edit = (o: PurchaseOrderDto) => {
+    reset(); setEditing(o.id); setPartnerId(o.partnerId); setExpected(o.expectedDate ?? ''); setOpen(true)
+    setLines(o.lines.map((l) => ({ itemId: l.itemId, warehouseId: l.warehouseId ?? '', quantity: String(l.quantity), unitPrice: String(l.unitPrice), discountPct: String(l.discountPct) })))
+  }
   const submit = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
-    await api.request('/api/purchasing/orders', { method: 'POST', body: { partnerId, issueDate: todayPe(), expectedDate: null, notes: null, lines: lines.map((l) => ({
-      itemId: l.itemId, warehouseId: kindOf(l.itemId) === 'inventory' ? l.warehouseId : null, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), discountPct: Number(l.discountPct) })) } })
-    setOpen(false); setLines([blank()]); await refresh()
+    const issueDate = editing && detail ? detail.issueDate : todayPe()
+    const body = { partnerId, issueDate, expectedDate: expected || null, notes: editing ? detail?.notes ?? null : null, lines: lines.map((l) => ({
+      itemId: l.itemId, warehouseId: kindOf(l.itemId) === 'inventory' ? l.warehouseId : null, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), discountPct: Number(l.discountPct) })) }
+    if (editing) { await api.request(`/api/purchasing/orders/${editing}`, { method: 'PUT', body }); const id = editing; closeForm(); await reload(id) }
+    else { await api.request('/api/purchasing/orders', { method: 'POST', body }); closeForm(); await refresh() }
   }) }
   const simple = (id: string, what: 'confirm' | 'cancel' | 'close') => act(async () => { await api.request(`/api/purchasing/orders/${id}/${what}`, { method: 'POST' }); await reload(id) })
 
   const pendingOf = (l: PurchaseOrderDto['lines'][number]) => panel === 'receive'
     ? (l.kind === 'inventory' ? l.quantity - l.receivedQuantity : 0)
     : (l.kind === 'inventory' ? l.receivedQuantity : l.quantity) - l.billedQuantity
-  const startPanel = (p: Panel) => { reset(); setPanel(p); setReference(''); setDoc({ type: '01', series: '', number: '', issueDate: todayPe(), igv: '' }) }
+  const startPanel = (p: Panel) => { reset(); setPanel(p); setReference(''); setDoc({ type: '01', series: '', number: '', issueDate: todayPe(), dueDate: '', igv: '' }) }
   const submitPanel = (e: FormEvent) => { e.preventDefault(); if (!detail) return; void act(async () => {
     // Sin cambios en las cantidades se procesa todo lo pendiente.
     const chosen = Object.keys(qty).length === 0 ? null : detail.lines.filter((l) => pendingOf(l) > 0)
       .map((l) => ({ lineNo: l.lineNo, quantity: Number(qty[l.lineNo] ?? pendingOf(l)) })).filter((l) => l.quantity !== 0)
     if (panel === 'receive') await api.request(`/api/purchasing/orders/${detail.id}/receipts`, { method: 'POST', body: { date: null, reference: reference || null, lines: chosen } })
     else await api.request(`/api/purchasing/orders/${detail.id}/invoices`, { method: 'POST', body: {
-      docTypeCode: doc.type, series: doc.series, number: doc.number, issueDate: doc.issueDate, dueDate: null, postingDate: null, igv: doc.igv.trim() === '' ? null : Number(doc.igv), lines: chosen } })
+      docTypeCode: doc.type, series: doc.series, number: doc.number, issueDate: doc.issueDate, dueDate: doc.dueDate || null, postingDate: null, igv: doc.igv.trim() === '' ? null : Number(doc.igv), lines: chosen } })
     await reload(detail.id)
   }) }
   const submitReversal = (e: FormEvent) => { e.preventDefault(); if (!detail || !reversing) return; void act(async () => {
@@ -73,7 +83,7 @@ export default function Purchasing() {
     <section>
       <h2>Compras</h2><Err msg={err ?? orders.err ?? invoices.err} />
       <div style={{ display: 'flex', gap: 8 }}>
-        {can(PurPerms.Manage) && !open && <button onClick={() => setOpen(true)}>Nueva orden de compra</button>}
+        {can(PurPerms.Manage) && !open && <button onClick={() => { closeForm(); setOpen(true) }}>Nueva orden de compra</button>}
         <button onClick={() => void wrap(async () => setSetup(await api.request<SetupStatus>('/api/purchasing/setup')))}>Configuración</button>
       </div>
       {setup && <div style={{ border: '1px solid #ccc', padding: 12, margin: '8px 0' }}>
@@ -85,6 +95,7 @@ export default function Purchasing() {
       </div>}
       {open && <form onSubmit={submit} style={{ border: '1px solid #ccc', padding: 12, margin: '8px 0', display: 'grid', gap: 8 }}>
         <select value={partnerId} onChange={(e) => setPartnerId(e.target.value)} required aria-label="Proveedor"><option value="">Proveedor…</option>{suppliers.data.filter((p) => p.isActive).map((p) => <option key={p.id} value={p.id}>{p.legalName}</option>)}</select>
+        <label>Entrega esperada <input type="date" value={expected} onChange={(e) => setExpected(e.target.value)} /></label>
         <table><thead><tr><th>Artículo</th><th>Almacén</th><th>Cantidad</th><th>Precio (sin IGV)</th><th>Desc. %</th><th /></tr></thead><tbody>
           {lines.map((l, i) => <tr key={i}>
             <td><select value={l.itemId} onChange={(e) => setLine(i, { itemId: e.target.value })} required><option value="">—</option>{purchasable.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</select></td>
@@ -94,7 +105,7 @@ export default function Purchasing() {
             <td><input inputMode="decimal" value={l.discountPct} onChange={(e) => setLine(i, { discountPct: e.target.value })} /></td>
             <td>{lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter((_, k) => k !== i))}>Quitar</button>}</td></tr>)}
         </tbody></table>
-        <div style={{ display: 'flex', gap: 8 }}><button type="button" onClick={() => setLines([...lines, blank()])}>Agregar línea</button><button>Guardar borrador</button><button type="button" onClick={() => setOpen(false)}>Cancelar</button></div>
+        <div style={{ display: 'flex', gap: 8 }}><button type="button" onClick={() => setLines([...lines, blank()])}>Agregar línea</button><button>{editing ? 'Guardar cambios' : 'Guardar borrador'}</button><button type="button" onClick={closeForm}>Cancelar</button></div>
       </form>}
 
       <h3>Órdenes de compra</h3>
@@ -128,6 +139,7 @@ export default function Purchasing() {
               <input placeholder="Serie" value={doc.series} onChange={(e) => setDoc({ ...doc, series: e.target.value.toUpperCase() })} maxLength={4} required style={{ width: 70 }} />
               <input placeholder="Número" value={doc.number} onChange={(e) => setDoc({ ...doc, number: e.target.value })} maxLength={8} required />
               <label>Emisión <input type="date" value={doc.issueDate} onChange={(e) => setDoc({ ...doc, issueDate: e.target.value })} required /></label>
+              <label>Vencimiento <input type="date" value={doc.dueDate} min={doc.issueDate} onChange={(e) => setDoc({ ...doc, dueDate: e.target.value })} title="Vacío: según el plazo del proveedor" /></label>
               <input placeholder="IGV del comprobante (opcional)" inputMode="decimal" value={doc.igv} onChange={(e) => setDoc({ ...doc, igv: e.target.value })} />
             </div>}
           <table><thead><tr><th>Artículo</th><th>Pendiente</th><th>Cantidad</th></tr></thead>
@@ -137,6 +149,7 @@ export default function Purchasing() {
         </form>}
 
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          {['draft', 'pending_approval'].includes(detail.status) && can(PurPerms.Manage) && !open && <button onClick={() => edit(detail)}>Editar</button>}
           {['draft', 'pending_approval'].includes(detail.status) && can(PurPerms.Confirm) && <button onClick={() => void simple(detail.id, 'confirm')}>Confirmar</button>}
           {detail.status === 'confirmed' && hasStockPending && can(PurPerms.Receive) && <button onClick={() => startPanel('receive')}>Recibir mercadería</button>}
           {detail.status === 'confirmed' && hasBillable && can(PurPerms.Bill) && <button onClick={() => startPanel('bill')}>Registrar factura</button>}
