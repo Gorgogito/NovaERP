@@ -4,6 +4,8 @@ using NovaERP.Modules.Accounting;
 using NovaERP.Modules.Approvals;
 using NovaERP.Modules.Crm;
 using NovaERP.Modules.Sales;
+using NovaERP.Modules.Purchasing;
+using NovaERP.Modules.Treasury;
 using NovaERP.Modules.EInvoicing;
 using NovaERP.Modules.EInvoicing.Contracts;
 using NovaERP.OseEmulator;
@@ -14,7 +16,7 @@ using NovaERP.Modules.Platform;
 var builder = WebApplication.CreateBuilder(args);
 
 // Módulos registrados explícitamente (sin reflexión). Cada rebanada agrega el suyo aquí.
-IModule[] modules = [new PlatformModule(), new AccountingModule(), new MasterDataModule(), new CrmModule(), new InventoryModule(), new ApprovalsModule(), new SalesModule(), new EInvoicingModule()];
+IModule[] modules = [new PlatformModule(), new AccountingModule(), new MasterDataModule(), new CrmModule(), new InventoryModule(), new ApprovalsModule(), new SalesModule(), new EInvoicingModule(), new TreasuryModule(), new PurchasingModule()];
 
 builder.Services.AddOpenApi();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p

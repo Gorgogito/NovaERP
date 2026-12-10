@@ -50,10 +50,10 @@ internal sealed class ItemLookup : IItemLookup
         var result = new Dictionary<Guid, ItemInfo>();
         var arr = ids.Distinct().ToArray();
         if (arr.Length == 0) return result;
-        await using var cmd = new Npgsql.NpgsqlCommand("select id, code, name, kind, uom_code, is_active, is_sold, tax_affectation, list_price from masterdata.items where id = any(@ids)", (Npgsql.NpgsqlConnection)connection);
+        await using var cmd = new Npgsql.NpgsqlCommand("select id, code, name, kind, uom_code, is_active, is_sold, tax_affectation, list_price, is_purchased from masterdata.items where id = any(@ids)", (Npgsql.NpgsqlConnection)connection);
         cmd.Parameters.AddWithValue("ids", arr);
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) result[r.GetGuid(0)] = new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6), r.GetString(7), r.GetDecimal(8));
+        while (await r.ReadAsync(ct)) result[r.GetGuid(0)] = new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6), r.GetString(7), r.GetDecimal(8), r.GetBoolean(9));
         return result;
     }
 }

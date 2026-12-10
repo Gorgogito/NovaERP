@@ -40,6 +40,8 @@
 415;Beneficios sociales de los trabajadores por pagar;credit
 42;Cuentas por pagar comerciales - Terceros;credit
 421;Facturas, boletas y otros comprobantes por pagar;credit
+4211;No emitidas;credit
+4212;Emitidas;credit
 422;Anticipos a proveedores;debit
 45;Obligaciones financieras;credit
 46;Cuentas por pagar diversas - Terceros;credit
@@ -54,6 +56,7 @@
 602;Materias primas;debit
 609;Costos vinculados con las compras;debit
 61;Variación de existencias;debit
+611;Mercaderías;debit
 62;Gastos de personal, directores y gerentes;debit
 621;Remuneraciones;debit
 627;Seguridad, previsión social y otras contribuciones;debit
@@ -63,6 +66,7 @@
 634;Mantenimiento y reparaciones;debit
 635;Alquileres;debit
 636;Servicios básicos;debit
+639;Otros servicios prestados por terceros;debit
 64;Gastos por tributos;debit
 65;Otros gastos de gestión;debit
 67;Gastos financieros;debit

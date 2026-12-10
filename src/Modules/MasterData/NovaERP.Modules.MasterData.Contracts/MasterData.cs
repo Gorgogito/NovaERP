@@ -99,7 +99,7 @@ public interface IPartnerLookup
     Task<PartnerInfo?> GetAsync(DbConnection connection, Guid partnerId, CancellationToken ct = default);
 }
 
-public sealed record ItemInfo(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsActive, bool IsSold, string TaxAffectation, decimal ListPrice);
+public sealed record ItemInfo(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsActive, bool IsSold, string TaxAffectation, decimal ListPrice, bool IsPurchased);
 
 /// <summary>Consulta de artículos para otros módulos (inventario, ventas, compras…).</summary>
 public interface IItemLookup

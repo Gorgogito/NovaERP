@@ -1,0 +1,51 @@
+using Npgsql;
+using NovaERP.Modules.Treasury.Contracts;
+
+namespace NovaERP.Modules.Treasury;
+
+internal sealed class OpenItems : IOpenItems
+{
+    public async Task AddAsync(NpgsqlConnection c, NpgsqlTransaction tx, OpenItemDraft i, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            insert into treasury.open_items(id, source_id, kind, partner_id, partner_name, doc_type, number, issue_date, due_date, amount, account_code)
+            values (@id, @s, @k, @p, @pn, @dt, @n, @d, @due, @a, @acc)
+            """, c, tx);
+        cmd.Parameters.AddWithValue("id", Guid.NewGuid()); cmd.Parameters.AddWithValue("s", i.SourceId); cmd.Parameters.AddWithValue("k", i.Kind);
+        cmd.Parameters.AddWithValue("p", i.PartnerId); cmd.Parameters.AddWithValue("pn", i.PartnerName); cmd.Parameters.AddWithValue("dt", i.DocType);
+        cmd.Parameters.AddWithValue("n", i.Number); cmd.Parameters.AddWithValue("d", i.IssueDate); cmd.Parameters.AddWithValue("due", i.DueDate);
+        cmd.Parameters.AddWithValue("a", i.Amount); cmd.Parameters.AddWithValue("acc", i.AccountCode);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task AdjustAsync(NpgsqlConnection c, NpgsqlTransaction tx, AdjustmentDraft a, CancellationToken ct = default)
+    {
+        // Sin documento de destino (emitido antes de existir este registro) no hay saldo que ajustar.
+        await using var cmd = new NpgsqlCommand("""
+            insert into treasury.adjustments(source_id, open_item_id, doc_type, number, date, amount)
+            select @s, id, @dt, @n, @d, @a from treasury.open_items where source_id = @t
+            """, c, tx);
+        cmd.Parameters.AddWithValue("s", a.SourceId); cmd.Parameters.AddWithValue("t", a.TargetSourceId); cmd.Parameters.AddWithValue("dt", a.DocType);
+        cmd.Parameters.AddWithValue("n", a.Number); cmd.Parameters.AddWithValue("d", a.Date); cmd.Parameters.AddWithValue("a", a.Amount);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task CancelAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            update treasury.open_items set cancelled_at = now(), on_hold = false where source_id = @s and cancelled_at is null;
+            update treasury.adjustments set cancelled_at = now() where source_id = @s and cancelled_at is null;
+            """, c, tx);
+        cmd.Parameters.AddWithValue("s", sourceId);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public Task<decimal> AppliedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default) => Task.FromResult(0m);
+
+    public async Task SetHoldAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, bool hold, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand("update treasury.open_items set on_hold = @h where source_id = @s", c, tx);
+        cmd.Parameters.AddWithValue("s", sourceId); cmd.Parameters.AddWithValue("h", hold);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+}

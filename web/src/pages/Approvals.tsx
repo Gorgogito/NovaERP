@@ -47,11 +47,13 @@ export default function Approvals() {
         <button onClick={() => setDetail(null)} style={{ marginTop: 8 }}>Cerrar</button>
       </div>}
       <h3>Plantillas</h3>
-      <table><thead><tr><th>Nombre</th><th>Documento</th><th>Condición</th><th>Etapas</th></tr></thead><tbody>{tpls.data.map((t) => <tr key={t.id}><td>{t.name}{t.isActive ? '' : ' (inactiva)'}</td><td>{t.documentType}</td>
+      <table><thead><tr><th>Nombre</th><th>Documento</th><th>Condición</th><th>Etapas</th></tr></thead><tbody>{tpls.data.map((t) => <tr key={t.id}><td>{t.name}{t.isActive ? '' : ' (inactiva)'}</td><td>{t.documentType === 'sales.order' ? 'Pedido de venta' : t.documentType === 'purchasing.order' ? 'Orden de compra' : t.documentType}</td>
         <td>{[t.amountMin != null && `monto ≥ ${fmt(t.amountMin)}`, t.amountMax != null && `monto < ${fmt(t.amountMax)}`, t.discountMin != null && `descuento ≥ ${t.discountMin}%`].filter(Boolean).join(' y ')}</td>
         <td>{t.stages.map((s) => `${s.stageNo}: ${s.required} de ${s.approvers.join('/')}`).join(' → ')}</td></tr>)}</tbody></table>
       {can(ApprPerms.Manage) && <form onSubmit={saveTpl} style={{ border: '1px solid #ccc', padding: 12, marginTop: 8, display: 'grid', gap: 8 }}>
         <strong>Nueva plantilla (una etapa)</strong>
+        <label>Documento <select value={tpl.documentType} onChange={(e) => setTpl({ ...tpl, documentType: e.target.value })}>
+          <option value="sales.order">Pedido de venta</option><option value="purchasing.order">Orden de compra</option></select></label>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input placeholder="Nombre" value={tpl.name} onChange={(e) => setTpl({ ...tpl, name: e.target.value })} required />
           <input placeholder="Monto mínimo" inputMode="decimal" value={tpl.amountMin} onChange={(e) => setTpl({ ...tpl, amountMin: e.target.value })} />

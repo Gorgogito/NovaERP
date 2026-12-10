@@ -80,3 +80,14 @@ export interface NoteDto extends NoteSummary { invoiceId: string; invoiceNumber:
 export const CREDIT_REASONS: Record<string, string> = { '01': 'Anulación de la operación', '02': 'Anulación por error en el RUC', '06': 'Devolución total', '07': 'Devolución por ítem', '05': 'Descuento por ítem', '09': 'Disminución en el valor' }
 export const TOTAL_REASONS = ['01', '02', '06']
 export const DEBIT_REASONS: Record<string, string> = { '01': 'Intereses por mora', '02': 'Aumento en el valor', '03': 'Penalidades u otros conceptos' }
+
+export const PurPerms = { Read: 'purchasing.read', Manage: 'purchasing.manage', Confirm: 'purchasing.confirm', Receive: 'purchasing.receive', Bill: 'purchasing.bill', Reverse: 'purchasing.reverse', Setup: 'purchasing.setup' }
+export const PURCHASE_STATUS: Record<string, string> = { draft: 'Borrador', pending_approval: 'Por aprobar', confirmed: 'Confirmada', closed: 'Cerrada', cancelled: 'Cancelada' }
+export interface PurchaseOrderSummary { id: string; number: string; status: string; partnerName: string; issueDate: string; total: number }
+export interface PurchaseInvoiceSummary { id: string; docTypeCode: string; number: string; partnerName: string; issueDate: string; dueDate: string; total: number; isReversed: boolean }
+export interface PurchaseOrderDto {
+  id: string; number: string; status: string; partnerName: string; issueDate: string; taxable: number; igv: number; total: number
+  lines: { lineNo: number; itemCode: string; description: string; kind: string; quantity: number; unitPrice: number; netAmount: number; receivedQuantity: number; billedQuantity: number }[]
+  receipts: { id: string; number: string; date: string; reference: string | null; amount: number; isReversed: boolean; journalNumber: string | null }[]
+  invoices: PurchaseInvoiceSummary[]
+}

@@ -39,6 +39,14 @@
     <Project Path="src/Modules/EInvoicing/NovaERP.Modules.EInvoicing.Contracts/NovaERP.Modules.EInvoicing.Contracts.csproj" />
     <Project Path="src/Modules/EInvoicing/NovaERP.Modules.EInvoicing/NovaERP.Modules.EInvoicing.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Purchasing/">
+    <Project Path="src/Modules/Purchasing/NovaERP.Modules.Purchasing.Contracts/NovaERP.Modules.Purchasing.Contracts.csproj" />
+    <Project Path="src/Modules/Purchasing/NovaERP.Modules.Purchasing/NovaERP.Modules.Purchasing.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Treasury/">
+    <Project Path="src/Modules/Treasury/NovaERP.Modules.Treasury.Contracts/NovaERP.Modules.Treasury.Contracts.csproj" />
+    <Project Path="src/Modules/Treasury/NovaERP.Modules.Treasury/NovaERP.Modules.Treasury.csproj" />
+  </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/OseEmulator/NovaERP.OseEmulator/NovaERP.OseEmulator.csproj" />
   </Folder>

@@ -12,6 +12,8 @@
     <ProjectReference Include="..\..\Modules\Approvals\NovaERP.Modules.Approvals\NovaERP.Modules.Approvals.csproj" />
     <ProjectReference Include="..\..\Modules\Sales\NovaERP.Modules.Sales\NovaERP.Modules.Sales.csproj" />
     <ProjectReference Include="..\..\Modules\EInvoicing\NovaERP.Modules.EInvoicing\NovaERP.Modules.EInvoicing.csproj" />
+    <ProjectReference Include="..\..\Modules\Treasury\NovaERP.Modules.Treasury\NovaERP.Modules.Treasury.csproj" />
+    <ProjectReference Include="..\..\Modules\Purchasing\NovaERP.Modules.Purchasing\NovaERP.Modules.Purchasing.csproj" />
     <ProjectReference Include="..\..\..\tools\OseEmulator\NovaERP.OseEmulator\NovaERP.OseEmulator.csproj" />
     <ProjectReference Include="..\..\Modules\Inventory\NovaERP.Modules.Inventory\NovaERP.Modules.Inventory.csproj" />
   </ItemGroup>

@@ -1,0 +1,74 @@
+namespace NovaERP.Modules.Purchasing.Contracts;
+
+public static class PurchasingPermissions
+{
+    public const string Read = "purchasing.read";
+    public const string Manage = "purchasing.manage";     // órdenes de compra
+    public const string Confirm = "purchasing.confirm";
+    public const string Receive = "purchasing.receive";   // recepciones en almacén
+    public const string Bill = "purchasing.bill";         // facturas de proveedor
+    public const string Reverse = "purchasing.reverse";
+    public const string Setup = "purchasing.setup";
+    public static readonly IReadOnlyList<string> All = [Read, Manage, Confirm, Receive, Bill, Reverse, Setup];
+}
+
+public static class PurchaseStatuses
+{
+    public const string Draft = "draft", PendingApproval = "pending_approval", Confirmed = "confirmed", Closed = "closed", Cancelled = "cancelled";
+}
+
+/// <summary>Comprobantes de proveedor admitidos (con derecho a crédito fiscal del IGV).</summary>
+public static class SupplierDocTypes
+{
+    public const string Invoice = "01", Utility = "14";
+    public static readonly IReadOnlyList<string> All = [Invoice, Utility];
+}
+
+public static class PurchasingParameters
+{
+    public const string IgvRate = "tax.igv_rate";
+    public const string Purchases = "purchase.account.purchases";
+    public const string StockVariation = "purchase.account.stock_variation";
+    public const string Inventory = "purchase.account.inventory";
+    public const string Igv = "purchase.account.igv";
+    public const string NotInvoiced = "purchase.account.received_not_invoiced";
+    public const string Payable = "purchase.account.payable";
+    public const string Services = "purchase.account.services";
+
+    public static readonly IReadOnlyDictionary<string, (string Value, string Source)> Defaults = new Dictionary<string, (string, string)>
+    {
+        [IgvRate] = ("0.18", "Tasa del IGV 18% (16% IGV + 2% IPM) según la Ley del IGV e ISC — verificar vigencia"),
+        [Purchases] = ("601", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [StockVariation] = ("611", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [Inventory] = ("201", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [Igv] = ("4011", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [NotInvoiced] = ("4211", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [Payable] = ("4212", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [Services] = ("639", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+    };
+}
+
+public sealed record PurchaseLineInput(Guid ItemId, Guid? WarehouseId, decimal Quantity, decimal UnitPrice, decimal DiscountPct);
+public sealed record SavePurchaseOrderRequest(Guid PartnerId, DateOnly IssueDate, DateOnly? ExpectedDate, string? Notes, IReadOnlyList<PurchaseLineInput> Lines);
+public sealed record PurchaseOrderLineDto(int LineNo, Guid ItemId, string ItemCode, string Description, string UomCode, Guid? WarehouseId, string Kind,
+    decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal ReceivedQuantity, decimal BilledQuantity);
+public sealed record ReceiptSummary(Guid Id, string Number, DateOnly Date, string? Reference, decimal Amount, bool IsReversed, string? JournalNumber, string? InventoryNumber);
+public sealed record PurchaseInvoiceSummary(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, DateOnly IssueDate, DateOnly DueDate, decimal Total, bool IsReversed);
+public sealed record PurchaseOrderDto(Guid Id, string Number, string Status, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
+    DateOnly IssueDate, DateOnly? ExpectedDate, string? Notes, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, Guid? ApprovalRequestId,
+    IReadOnlyList<PurchaseOrderLineDto> Lines, IReadOnlyList<ReceiptSummary> Receipts, IReadOnlyList<PurchaseInvoiceSummary> Invoices);
+public sealed record PurchaseOrderSummary(Guid Id, string Number, string Status, string PartnerName, DateOnly IssueDate, decimal Total);
+
+public sealed record QuantityInput(int LineNo, decimal Quantity);
+/// <param name="Lines">null = todo lo pendiente.</param>
+public sealed record ReceiptRequest(DateOnly? Date, string? Reference, IReadOnlyList<QuantityInput>? Lines);
+/// <param name="Igv">IGV que muestra el comprobante; si difiere del calculado en más de 1.00 se rechaza.</param>
+/// <param name="Lines">null = todo lo recibido (y los servicios) sin facturar.</param>
+public sealed record PurchaseInvoiceRequest(string DocTypeCode, string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate, decimal? Igv, IReadOnlyList<QuantityInput>? Lines);
+public sealed record ReversePurchaseRequest(string Reason);
+public sealed record PurchaseInvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal NetAmount, string Affectation);
+public sealed record PurchaseInvoiceDto(Guid Id, Guid OrderId, string OrderNumber, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, string? PartnerDocNumber,
+    DateOnly IssueDate, DateOnly DueDate, DateOnly PostingDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber,
+    bool IsReversed, IReadOnlyList<PurchaseInvoiceLineDto> Lines);
+public sealed record PurchaseSetupItem(string Key, string? CurrentValue, string SuggestedValue, string Source);
+public sealed record PurchaseSetupStatus(bool Complete, IReadOnlyList<PurchaseSetupItem> Items);
