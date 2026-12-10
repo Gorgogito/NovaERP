@@ -96,6 +96,7 @@ export const TreasuryPerms = { Read: 'treasury.read', Collect: 'treasury.collect
 export const PAYMENT_METHODS: Record<string, string> = { transfer: 'Transferencia', cash: 'Efectivo', check: 'Cheque', card: 'Tarjeta', other: 'Otro' }
 export const SUPPLIER_OR_SALE_DOC: Record<string, string> = { '01': 'Factura', '03': 'Boleta', '14': 'Recibo' }
 export interface OpenItemDto { id: string; partnerName: string; docType: string; number: string; dueDate: string; amount: number; adjusted: number; applied: number; balance: number; daysOverdue: number; onHold: boolean }
+export interface OpeningDto { id: string; date: string; accountId: string | null; openItemId: string | null; amount: number; journalNumber: string; isReversed: boolean }
 export interface AgingRow { partnerId: string; partnerName: string; current: number; days1To30: number; days31To60: number; days61To90: number; over90: number; total: number }
 export interface CashAccountDto { id: string; code: string; name: string; kind: string; ledgerCode: string; bankAccount: string | null; isActive: boolean }
 export interface PaymentSummary { id: string; number: string; flow: 'in' | 'out'; date: string; partnerName: string; accountName: string; amount: number; journalNumber: string; reconciledOn: string | null; isReversed: boolean }

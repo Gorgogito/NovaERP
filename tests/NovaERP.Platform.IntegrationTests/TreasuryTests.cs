@@ -196,3 +196,44 @@ public class LineDocumentTests() : InvoicingTestBase("linedoc")
         Assert.Equal(second.IssueDate, collection.Lines.Single(l => l.Document?.Number == "00000002").Document!.IssueDate);
     }
 }
+
+public class OpeningTests() : InvoicingTestBase("opening")
+{
+    private async Task<decimal> Balance(string account)
+    {
+        var tb = (await Admin.GetFromJsonAsync<TrialBalanceDto>("/api/accounting/reports/trial-balance?from=2026-01-01&to=2026-12-31"))!;
+        var row = tb.Rows.SingleOrDefault(r => r.AccountCode == account);
+        return row is null ? 0 : row.Debit - row.Credit;
+    }
+
+    [RequiresPostgresFact]
+    public async Task Saldos_iniciales_de_documentos_y_banco_se_cobran_y_se_anulan()
+    {
+        await Prepare();
+        var account = await Admin.CashAccount();
+        var doc = new OpeningDocumentRequest(D, "receivable", Customer, "01", "F001-900", D.AddDays(-40), D.AddDays(-10), 250m, "121", null);
+        var res = await Admin.PostAsJsonAsync("/api/treasury/openings/documents", doc);
+        Assert.True(res.StatusCode == HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var opening = (await res.Content.ReadFromJsonAsync<OpeningDto>())!;
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync("/api/treasury/openings/documents", doc)).StatusCode);       // repetido
+        var bank = await Admin.PostAsJsonAsync($"/api/treasury/accounts/{account.Id}/opening", new OpeningBalanceRequest(D, 1000m, null));
+        Assert.Equal(HttpStatusCode.Created, bank.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync($"/api/treasury/accounts/{account.Id}/opening", new OpeningBalanceRequest(D, 5m, null))).StatusCode);
+
+        var item = (await Admin.Open()).Single();
+        Assert.Equal((250m, "F001-900"), (item.Balance, item.Number));
+        Assert.Equal((250m, 1000m, -1250m), (await Balance("121"), await Balance("104"), await Balance("591")));
+        Assert.Empty(await Docs());                                                                   // sin comprobante electrónico
+
+        var paid = await Admin.Paid(account.Id, new PaymentLineInput(item.Id, 100m));
+        var movements = (await Admin.GetFromJsonAsync<AccountMovementsDto>($"/api/treasury/accounts/{account.Id}/movements"))!;
+        Assert.Equal((1000m, 1100m), (movements.Opening, movements.Closing));
+
+        Task<HttpResponseMessage> Undo() => Admin.PostAsJsonAsync($"/api/treasury/openings/{opening.Id}/reverse", new ReversePaymentRequest("Mal cargado"));
+        Assert.Equal(HttpStatusCode.Conflict, (await Undo()).StatusCode);                              // tiene un cobro
+        Assert.Equal(HttpStatusCode.OK, (await Admin.Reverse(paid.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Undo()).StatusCode);
+        Assert.Empty(await Admin.Open());
+        Assert.Equal(0m, await Balance("121"));
+    }
+}

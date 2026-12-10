@@ -3,6 +3,7 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
+import Openings from './Openings'
 import { TreasuryPerms, PAYMENT_METHODS, SUPPLIER_OR_SALE_DOC, type AccountMovements, type AgingRow, type CashAccountDto, type OpenItemDto, type PaymentSummary } from '../api/types'
 
 type Kind = 'receivable' | 'payable'
@@ -21,6 +22,7 @@ export default function Treasury() {
   const [reference, setReference] = useState('')
   const [date, setDate] = useState(() => todayPe())
   const [account, setAccount] = useState<typeof emptyAccount | null>(null)
+  const [openings, setOpenings] = useState(false)
   const [movements, setMovements] = useState<{ name: string; data: AccountMovements } | null>(null)
   const [reversing, setReversing] = useState<PaymentSummary | null>(null)
   const [reason, setReason] = useState('')
@@ -66,9 +68,11 @@ export default function Treasury() {
       <div style={{ display: 'flex', gap: 8 }}>
         <button onClick={() => switchKind('receivable')} aria-current={kind === 'receivable'}>Por cobrar</button>
         <button onClick={() => switchKind('payable')} aria-current={kind === 'payable'}>Por pagar</button>
+        {can(TreasuryPerms.Setup) && <button onClick={() => setOpenings(!openings)} aria-expanded={openings}>Saldos iniciales</button>}
       </div>
       <Err msg={err ?? items.err ?? accounts.err} />
       {msg && <p role="status">{msg}</p>}
+      {openings && <Openings accounts={accounts.data} onChange={refresh} />}
 
       <h3>{kind === 'receivable' ? 'Documentos por cobrar' : 'Documentos por pagar'}</h3>
       <table><thead><tr><th /><th>Documento</th><th>{kind === 'receivable' ? 'Cliente' : 'Proveedor'}</th><th>Vence</th><th>Días vencido</th><th>Importe</th><th>Saldo</th><th>{verb}</th></tr></thead>

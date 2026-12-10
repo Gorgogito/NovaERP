@@ -9,7 +9,7 @@ using NovaERP.Modules.Treasury.Contracts;
 
 namespace NovaERP.Modules.Treasury;
 
-internal static class Endpoints
+internal static partial class Endpoints
 {
     private static IResult Problem(int status, string m) => Results.Problem(m, statusCode: status);
     private static readonly string[] Methods = ["cash", "transfer", "check", "card", "other"];
@@ -17,6 +17,7 @@ internal static class Endpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/treasury");
+        MapOpenings(g);
 
         // ---------- cuentas de caja y bancos ----------
         g.MapGet("/accounts", (HttpContext ctx, ITenantDatabase db) =>
@@ -295,6 +296,9 @@ internal static class Endpoints
         decimal opening;
         await using (var q = new NpgsqlCommand("select coalesce(sum(case when flow = 'in' then amount else -amount end), 0) from treasury.payments where account_id = @a and reversed_at is null and date < @f", c))
         { q.Parameters.AddWithValue("a", accountId); q.Parameters.AddWithValue("f", start); opening = (decimal)(await q.ExecuteScalarAsync(ct))!; }
+        // El saldo inicial es el punto de partida de la cuenta, aunque su fecha caiga dentro del rango consultado.
+        await using (var q = new NpgsqlCommand("select coalesce(sum(amount), 0) from treasury.openings where account_id = @a and reversed_at is null and date <= @t", c))
+        { q.Parameters.AddWithValue("a", accountId); q.Parameters.AddWithValue("t", end); opening += (decimal)(await q.ExecuteScalarAsync(ct))!; }
 
         await using var cmd = new NpgsqlCommand($"{PaymentCols} where p.account_id = @a and p.reversed_at is null and p.date between @f and @t order by p.date, p.created_at", c);
         cmd.Parameters.AddWithValue("a", accountId); cmd.Parameters.AddWithValue("f", start); cmd.Parameters.AddWithValue("t", end);

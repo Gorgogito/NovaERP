@@ -16,3 +16,7 @@
 - Un comprobante rechazado por el OSE sigue como cuenta por cobrar (el ERP aún no puede revertir esa venta).
 - Las facturas emitidas antes de este módulo no tienen saldo registrado.
 - No se valida la obligación de usar medios de pago (bancarización).
+
+## Saldos iniciales (2026-12-10)
+
+Para empezar a usar el sistema se cargan deudas por documento y saldos de caja y bancos (`treasury.openings`). Cada uno genera un asiento de apertura contra la cuenta puente (591 por defecto), sin venta, compra, IGV ni stock. Se anulan mientras no tengan cobros o pagos. Falta la carga masiva (importar archivo).

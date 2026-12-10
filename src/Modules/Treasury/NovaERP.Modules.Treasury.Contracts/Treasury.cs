@@ -31,6 +31,16 @@ public sealed record PaymentDto(Guid Id, string Number, string Kind, string Flow
     string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed, IReadOnlyList<PaymentLineDto> Lines);
 public sealed record AccountMovementsDto(decimal Opening, IReadOnlyList<PaymentSummary> Rows, decimal Closing);
 
+/// <summary>Documento pendiente al empezar a usar el sistema. No genera venta, compra, IGV ni stock.</summary>
+/// <param name="Date">Fecha del asiento de apertura.</param>
+/// <param name="AccountCode">Cuenta de control (p. ej. 121 o 4212).</param>
+/// <param name="CounterAccountCode">Cuenta de contrapartida de la apertura; vacío = 591.</param>
+public sealed record OpeningDocumentRequest(DateOnly Date, string Kind, Guid PartnerId, string DocType, string Number, DateOnly IssueDate, DateOnly DueDate, decimal Amount,
+    string AccountCode, string? CounterAccountCode);
+/// <summary>Saldo de una cuenta de caja o banco al empezar.</summary>
+public sealed record OpeningBalanceRequest(DateOnly Date, decimal Amount, string? CounterAccountCode);
+public sealed record OpeningDto(Guid Id, DateOnly Date, Guid? AccountId, Guid? OpenItemId, decimal Amount, string JournalNumber, bool IsReversed);
+
 public static class OpenItemKinds
 {
     public const string Receivable = "receivable";   // por cobrar
