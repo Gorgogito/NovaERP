@@ -7,7 +7,7 @@ import { SalesPerms, EDOC_STATUS, DOC_NAME, CREDIT_REASONS, DEBIT_REASONS, TOTAL
 type Kind = 'credit' | 'debit'
 
 /** Notas de un comprobante: lista y emisión. El servidor valida saldos, series y motivos. */
-export default function Notes({ invoice, onIssued, onVoid }: { invoice: InvoiceDto; onIssued: () => Promise<unknown>; onVoid: (noteId: string) => void }) {
+export default function Notes({ invoice, onIssued, onVoid, onRevert }: { invoice: InvoiceDto; onIssued: () => Promise<unknown>; onVoid: (noteId: string) => void; onRevert: (noteId: string) => void }) {
   const { can, api } = useSession()
   const [kind, setKind] = useState<Kind | null>(null)
   const [reason, setReason] = useState('01')
@@ -43,7 +43,10 @@ export default function Notes({ invoice, onIssued, onVoid }: { invoice: InvoiceD
     <div style={{ margin: '8px 0' }}>
       {!!invoice.notes?.length && <table><thead><tr><th>Nota</th><th>Número</th><th>Fecha</th><th>Total</th><th /></tr></thead>
         <tbody>{invoice.notes.map((n) => <tr key={n.id}><td>{DOC_NAME[n.docTypeCode]}</td><td>{n.number}</td><td>{n.issueDate}</td><td>{fmt(n.total)}</td>
-          <td>{n.isVoided ? 'Anulada' : can(SalesPerms.Void) && <button type="button" onClick={() => onVoid(n.id)}>Anular</button>}</td></tr>)}</tbody></table>}
+          <td>{n.isVoided ? (n.electronicStatus === 'rejected' ? 'Rechazada y revertida' : 'Anulada')
+            : <>{n.electronicStatus === 'rejected' && 'Rechazada '}{can(SalesPerms.Void) && (n.electronicStatus === 'rejected'
+              ? <button type="button" onClick={() => onRevert(n.id)}>Revertir</button>
+              : <button type="button" onClick={() => onVoid(n.id)}>Anular</button>)}</>}</td></tr>)}</tbody></table>}
       {last && <p role="status">{DOC_NAME[last.docTypeCode]} {last.number} emitida: {EDOC_STATUS[last.electronic?.status ?? ''] ?? '—'}</p>}
       {can(SalesPerms.Invoice) && !kind && !invoice.electronic?.voidedAt && !invoice.electronic?.voidPending && <div style={{ display: 'flex', gap: 8 }}>
         <button onClick={() => open('credit')}>Nota de crédito</button><button onClick={() => open('debit')}>Nota de débito</button></div>}

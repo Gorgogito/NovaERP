@@ -22,3 +22,9 @@ Primer flujo transaccional completo. Usa aprobaciones (ADR 0009), inventario (AD
 
 ## Ampliación: boletas, notas y anulación
 La factura y la boleta comparten `sales.invoices` (`doc_type_code`). Las notas viven en `sales.notes` y las anulaciones aplicadas en `sales.voidings`; nada se edita ni se borra. Las notas de crédito revierten las cuentas de ingreso de la venta (el PCGE ofrece cuentas específicas de devoluciones y descuentos) y las notas de débito usan 77 (intereses) y 75 (penalidades) por parámetro. **Debe validarlo un contador.** Ver detalles en el ADR 0006.
+
+## Comprobantes rechazados (2026-12-10)
+
+Un comprobante rechazado por SUNAT/OSE no tiene validez. El ERP no lo revierte solo: un usuario con `sales.void` usa **Revertir**, que deshace asiento, salida de stock y saldo por cobrar con fecha del día y lo registra en `sales.voidings`. En una factura, el pedido vuelve a «confirmado» y se factura con otro número (el rechazado no se reutiliza). Con cobros aplicados hay que revertirlos antes. La unicidad «un comprobante vigente por pedido» la garantiza un trigger.
+
+La misma regla de saldo impide anular una nota de débito ya cobrada.

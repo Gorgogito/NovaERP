@@ -21,6 +21,45 @@ internal static partial class Endpoints
             db.RunAsync(ctx, c => RequestVoid(false, id, r, ctx, c, einv, openItems, audit))).RequireAuthorization(SalesPermissions.Void);
         g.MapPost("/notes/{id:guid}/void", (Guid id, VoidRequest r, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv, IOpenItems openItems, IAuditWriter audit) =>
             db.RunAsync(ctx, c => RequestVoid(true, id, r, ctx, c, einv, openItems, audit))).RequireAuthorization(SalesPermissions.Void);
+
+        // Comprobante rechazado por SUNAT/OSE: no tiene validez, así que se deshacen sus efectos.
+        g.MapPost("/invoices/{id:guid}/revert-rejected", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv, IJournalPosting journal, IInventoryPosting inventory, IOpenItems openItems, IAuditWriter audit) =>
+            db.RunAsync(ctx, c => RevertRejected(false, id, ctx, c, einv, new(journal, inventory, openItems), openItems, audit))).RequireAuthorization(SalesPermissions.Void);
+        g.MapPost("/notes/{id:guid}/revert-rejected", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv, IJournalPosting journal, IInventoryPosting inventory, IOpenItems openItems, IAuditWriter audit) =>
+            db.RunAsync(ctx, c => RevertRejected(true, id, ctx, c, einv, new(journal, inventory, openItems), openItems, audit))).RequireAuthorization(SalesPermissions.Void);
+    }
+
+    private static async Task<IResult> RevertRejected(bool isNote, Guid id, HttpContext ctx, NpgsqlConnection c, IElectronicInvoicing einv, SalesReversal reversal, IOpenItems openItems, IAuditWriter audit)
+    {
+        var ct = ctx.RequestAborted;
+        await using var tx = await c.BeginTransactionAsync(ct);
+        // Se bloquea el comprobante de origen para que dos peticiones no reviertan lo mismo.
+        var lockSql = isNote
+            ? "select i.order_id from sales.invoices i join sales.notes n on n.invoice_id = i.id where n.id = @id for update of i"
+            : "select order_id from sales.invoices where id = @id for update";
+        Guid orderId;
+        await using (var q = new NpgsqlCommand(lockSql, c, tx))
+        {
+            q.Parameters.AddWithValue("id", id);
+            if (await q.ExecuteScalarAsync(ct) is not Guid found) return Results.NotFound();
+            orderId = found;
+        }
+        var electronic = await einv.GetAsync(c, id, ct);
+        if (electronic?.Status != EDocStatuses.Rejected) return Problem(409, "Solo se revierte un comprobante rechazado por SUNAT/OSE.");
+        await using (var q = new NpgsqlCommand("select exists(select 1 from sales.voidings where source_id = @id)", c, tx))
+        {
+            q.Parameters.AddWithValue("id", id);
+            if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "El comprobante ya fue revertido.");
+        }
+        if (!isNote && await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "El comprobante tiene cobros aplicados: revierta primero los cobros.");
+
+        var reason = $"Rechazado {electronic.ResponseCode}: {electronic.ResponseDescription}";
+        if (await reversal.ApplyAsync(c, tx, id, "Reversión por rechazo de", reason, CurrentUser.Id(ctx), ct) is { } problem) return Problem(409, problem);
+        // El pedido vuelve a quedar confirmado: puede facturarse de nuevo (con otro número) o cancelarse.
+        if (!isNote) await Store.SetStatusAsync(c, tx, orderId, OrderStatuses.Confirmed, null, false, ct);
+        await audit.WriteAsync(c, tx, ctx, "sales.revert_rejected", isNote ? "sales_note" : "sales_invoice", id.ToString(), new { electronic.Number, reason }, ct);
+        await tx.CommitAsync(ct);
+        return isNote ? Results.Ok(await NoteWithElectronic(c, einv, id, ct)) : Results.Ok(await WithElectronic(c, einv, id, ct));
     }
 
     private static async Task<IResult> RequestVoid(bool isNote, Guid id, VoidRequest r, HttpContext ctx, NpgsqlConnection c, IElectronicInvoicing einv, IOpenItems openItems, IAuditWriter audit)
@@ -47,6 +86,7 @@ internal static partial class Endpoints
         }
 
         if (!isNote && await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "El comprobante tiene cobros aplicados: revierta primero los cobros.");
+        if (isNote && await SalesReversal.LeavesNegativeBalanceAsync(c, tx, openItems, id, ct)) return Problem(409, SalesReversal.CollectedMessage);
         var request = await einv.RequestVoidAsync(c, tx, id, reason, CurrentUser.Id(ctx), ct);
         if (!request.Ok) return Problem(409, request.Error!);
         await openItems.SetHoldAsync(c, tx, id, true, ct);                                  // sin cobros mientras la baja está en curso
@@ -64,7 +104,31 @@ internal sealed class SalesVoidingListener(IJournalPosting journal, IInventoryPo
 {
     public Task OnVoidRejectedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default) => openItems.SetHoldAsync(c, tx, sourceId, false, ct);
 
-    public async Task<string?> OnVoidedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default)
+    public Task<string?> OnVoidedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default) =>
+        new SalesReversal(journal, inventory, openItems).ApplyAsync(c, tx, sourceId, "Anulación de", reason, userId, ct);
+}
+
+/// <summary>Deshace los efectos de un comprobante o nota (asiento, stock y saldo) y lo deja registrado en sales.voidings.</summary>
+internal sealed class SalesReversal(IJournalPosting journal, IInventoryPosting inventory, IOpenItems openItems)
+{
+    public const string CollectedMessage = "Los cobros aplicados superan el saldo que quedaría sin la nota de débito: revierta primero los cobros.";
+
+    /// <summary>Quitar una nota de débito reduce el saldo del comprobante: no puede quedar negativo.</summary>
+    public static async Task<bool> LeavesNegativeBalanceAsync(NpgsqlConnection c, NpgsqlTransaction tx, IOpenItems openItems, Guid sourceId, CancellationToken ct)
+    {
+        Guid invoiceId; decimal total;
+        await using (var q = new NpgsqlCommand("select invoice_id, total from sales.notes where id = @id and doc_type_code = '08'", c, tx))
+        {
+            q.Parameters.AddWithValue("id", sourceId);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) return false;
+            invoiceId = r.GetGuid(0); total = r.GetDecimal(1);
+        }
+        return await openItems.BalanceAsync(c, tx, invoiceId, ct) is { } balance && balance < total;
+    }
+
+    /// <param name="action">Encabezado de la glosa; sigue el número del comprobante.</param>
+    public async Task<string?> ApplyAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string action, string reason, Guid? userId, CancellationToken ct)
     {
         Guid? entry; Guid? movement; string number;
         await using (var q = new NpgsqlCommand("""
@@ -79,7 +143,8 @@ internal sealed class SalesVoidingListener(IJournalPosting journal, IInventoryPo
         }
         if (entry is null) return $"El comprobante {number} no tiene asiento que revertir.";
         var date = PeruTime.Today;
-        var text = $"Anulación de {number}: {reason}";
+        if (await LeavesNegativeBalanceAsync(c, tx, openItems, sourceId, ct)) return CollectedMessage;
+        var text = $"{action} {number}: {reason}";
 
         PostedMovement? back = null;
         if (movement is { } m)

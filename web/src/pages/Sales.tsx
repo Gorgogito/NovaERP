@@ -72,6 +72,12 @@ export default function Sales() {
     await refresh()
     } catch (x) { setVoidError(x instanceof Error ? x.message : 'Error') }
   }
+  // Un comprobante rechazado no vale ante SUNAT: se deshacen su asiento, su stock y su saldo.
+  const revert = (what: 'invoices' | 'notes', id: string) => wrap(async () => {
+    if (!invoice) return
+    await api.request(`/api/sales/${what}/${id}/revert-rejected`, { method: 'POST' })
+    await showInvoice(invoice.id); await refresh()
+  })
   const applyDefaults = () => wrap(async () => setSetup(await api.request<SetupStatus>('/api/sales/setup/apply-defaults', { method: 'POST' })))
 
   return (
@@ -140,9 +146,13 @@ export default function Sales() {
               {invoice.docTypeCode === '03' && invoice.electronic.status === 'pending' && <small> Las boletas se informan con el resumen diario (pestaña «Fact. electrónica»).</small>}</p>
           : <small>Sin comprobante electrónico.</small>}<br />
         {invoice.electronic?.voidedAt && <p role="status"><strong>Comprobante anulado.</strong> La venta, la cuenta por cobrar y la salida de inventario se revirtieron.</p>}
+        {invoice.electronic?.status === 'rejected' && (invoice.reverted
+          ? <p role="status"><strong>Rechazado y revertido.</strong> El pedido {invoice.orderNumber} puede facturarse de nuevo (con otro número) o cancelarse.</p>
+          : <p role="alert">SUNAT/OSE rechazó el comprobante: no tiene validez.{' '}
+              {can(SalesPerms.Void) && <button onClick={() => void revert('invoices', invoice.id)}>Revertir sus efectos</button>}</p>)}
         {invoice.electronic?.voidPending && <p role="status">Anulación en curso: revísela en «Fact. electrónica».</p>}
         {voidResult && <p role="status">{voidResult}</p>}
-        <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} onVoid={(id) => askVoid('notes', id)} />
+        <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} onVoid={(id) => askVoid('notes', id)} onRevert={(id) => void revert('notes', id)} />
         {can(SalesPerms.Void) && invoice.electronic?.status === 'accepted' && !invoice.electronic.voidedAt && !invoice.electronic.voidPending && !voiding &&
           <button onClick={() => askVoid('invoices', invoice.id)}>Anular comprobante</button>}
         {voiding && <Err msg={voidError} />}

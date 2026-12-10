@@ -312,6 +312,9 @@ internal static partial class Endpoints
     {
         var dto = await Store.InvoiceAsync(c, id, ct);
         if (dto is null) return null;
+        var notes = new List<NoteSummary>();
+        foreach (var n in dto.Notes ?? []) notes.Add(n with { ElectronicStatus = (await einv.GetAsync(c, n.Id, ct))?.Status });
+        dto = dto with { Notes = notes };
         return await einv.GetAsync(c, id, ct) is { } e ? dto with { Electronic = Status(e) } : dto;
     }
 }

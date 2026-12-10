@@ -50,6 +50,14 @@ internal sealed class OpenItems : IOpenItems
         return (decimal)(await cmd.ExecuteScalarAsync(ct))!;
     }
 
+    public async Task<decimal?> BalanceAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default)
+    {
+        await AppliedAsync(c, tx, sourceId, ct);                                            // bloquea el documento
+        await using var cmd = new NpgsqlCommand("select balance from treasury.balances where source_id = @s", c, tx);
+        cmd.Parameters.AddWithValue("s", sourceId);
+        return await cmd.ExecuteScalarAsync(ct) is decimal balance ? balance : null;
+    }
+
     public async Task SetHoldAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, bool hold, CancellationToken ct = default)
     {
         await using var cmd = new NpgsqlCommand("update treasury.open_items set on_hold = @h where source_id = @s", c, tx);

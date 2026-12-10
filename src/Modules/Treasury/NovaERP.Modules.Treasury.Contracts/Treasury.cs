@@ -56,6 +56,8 @@ public interface IOpenItems
     Task CancelAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
     /// <summary>Importe ya cobrado o pagado contra el documento.</summary>
     Task<decimal> AppliedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
+    /// <summary>Saldo pendiente del documento (lo bloquea); null si no tiene saldo registrado.</summary>
+    Task<decimal?> BalanceAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
     /// <summary>Bloquea o libera nuevos cobros/pagos (p. ej. mientras se tramita una anulación).</summary>
     Task SetHoldAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, bool hold, CancellationToken ct = default);
 }
