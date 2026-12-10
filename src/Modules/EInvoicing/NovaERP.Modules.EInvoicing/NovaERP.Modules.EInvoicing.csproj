@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NovaERP.Modules.EInvoicing.Contracts\NovaERP.Modules.EInvoicing.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NovaERP.EInvoicing.Tests" />
+  </ItemGroup>
+</Project>

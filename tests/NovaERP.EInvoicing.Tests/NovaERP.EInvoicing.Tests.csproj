@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <ProjectReference Include="..\..\src\Modules\EInvoicing\NovaERP.Modules.EInvoicing\NovaERP.Modules.EInvoicing.csproj" />
+    <ProjectReference Include="..\..\tools\OseEmulator\NovaERP.OseEmulator\NovaERP.OseEmulator.csproj" />
+  </ItemGroup>
+</Project>

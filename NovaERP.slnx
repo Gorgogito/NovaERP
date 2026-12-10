@@ -35,9 +35,17 @@
     <Project Path="src/Modules/Platform/NovaERP.Modules.Platform.Contracts/NovaERP.Modules.Platform.Contracts.csproj" />
     <Project Path="src/Modules/Platform/NovaERP.Modules.Platform/NovaERP.Modules.Platform.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/EInvoicing/">
+    <Project Path="src/Modules/EInvoicing/NovaERP.Modules.EInvoicing.Contracts/NovaERP.Modules.EInvoicing.Contracts.csproj" />
+    <Project Path="src/Modules/EInvoicing/NovaERP.Modules.EInvoicing/NovaERP.Modules.EInvoicing.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/OseEmulator/NovaERP.OseEmulator/NovaERP.OseEmulator.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/NovaERP.ArchitectureTests/NovaERP.ArchitectureTests.csproj" />
     <Project Path="tests/NovaERP.BuildingBlocks.Tests/NovaERP.BuildingBlocks.Tests.csproj" />
+    <Project Path="tests/NovaERP.EInvoicing.Tests/NovaERP.EInvoicing.Tests.csproj" />
     <Project Path="tests/NovaERP.Platform.IntegrationTests/NovaERP.Platform.IntegrationTests.csproj" />
   </Folder>
 </Solution>

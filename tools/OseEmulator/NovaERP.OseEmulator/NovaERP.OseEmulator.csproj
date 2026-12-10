@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Modules\EInvoicing\NovaERP.Modules.EInvoicing\NovaERP.Modules.EInvoicing.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\MasterData\NovaERP.Modules.MasterData.Contracts\NovaERP.Modules.MasterData.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Schemas\**\*.xsd" />
+  </ItemGroup>
+</Project>
