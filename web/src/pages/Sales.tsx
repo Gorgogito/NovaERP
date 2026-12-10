@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
-import { SalesPerms, ORDER_STATUS, EDOC_STATUS, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
+import { SalesPerms, ORDER_STATUS, EDOC_STATUS, DOC_NAME, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
 
 interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
 const blank = (): Line => ({ itemId: '', warehouseId: '', quantity: '1', unitPrice: '', discountPct: '0' })
@@ -25,7 +25,7 @@ export default function Sales() {
   const [date, setDate] = useState(today)
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<Line[]>([blank()])
-  const [series, setSeries] = useState('F001')
+  const [series, setSeries] = useState('')
   const [err, setErr] = useState<string | null>(null)
 
   const wrap = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
@@ -41,16 +41,18 @@ export default function Sales() {
       unitPrice: l.unitPrice.trim() === '' ? null : Number(l.unitPrice), discountPct: Number(l.discountPct) })) }
     await api.request('/api/sales/orders', { method: 'POST', body }); setOpen(false); setLines([blank()]); setNotes(''); await refresh()
   }) }
-  const show = (id: string) => wrap(async () => { setInvoice(null); setDetail(await api.request<OrderDto>(`/api/sales/orders/${id}`)) })
+  const show = (id: string) => wrap(async () => { setInvoice(null); setSeries(''); setDetail(await api.request<OrderDto>(`/api/sales/orders/${id}`)) })
   const action = (id: string, what: 'confirm' | 'convert' | 'cancel') => wrap(async () => {
     const r = await api.request<OrderDto>(`/api/sales/orders/${id}/${what}`, { method: 'POST' })
     setDetail(what === 'convert' ? null : r); await refresh()
   })
   const issue = (id: string) => wrap(async () => {
-    const inv = await api.request<InvoiceDto>(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: { seriesCode: series, issueDate: null, dueDate: null } })
+    const inv = await api.request<InvoiceDto>(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: { seriesCode: series || defaultSeries(), issueDate: null, dueDate: null } })
     setDetail(null); setInvoice(inv); await refresh()
   })
   const showInvoice = (id: string) => wrap(async () => { setDetail(null); setInvoice(await api.request<InvoiceDto>(`/api/sales/invoices/${id}`)) })
+  // Factura para clientes con RUC; boleta para el resto. El usuario puede cambiar la serie.
+  const defaultSeries = () => (detail?.partnerDocType === '6' ? 'F001' : 'B001')
   const applyDefaults = () => wrap(async () => setSetup(await api.request<SetupStatus>('/api/sales/setup/apply-defaults', { method: 'POST' })))
 
   return (
@@ -99,23 +101,24 @@ export default function Sales() {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {detail.docType === 'quotation' && detail.status === 'draft' && can(SalesPerms.Manage) && <button onClick={() => void action(detail.id, 'convert')}>Convertir en pedido</button>}
           {detail.docType === 'order' && ['draft', 'pending_approval'].includes(detail.status) && can(SalesPerms.Confirm) && <button onClick={() => void action(detail.id, 'confirm')}>Confirmar</button>}
-          {detail.status === 'confirmed' && can(SalesPerms.Invoice) && <><input value={series} onChange={(e) => setSeries(e.target.value.toUpperCase())} style={{ width: 70 }} title="Serie de factura" /><button onClick={() => void issue(detail.id)}>Facturar</button></>}
+          {detail.status === 'confirmed' && can(SalesPerms.Invoice) && <><input value={series || defaultSeries()} onChange={(e) => setSeries(e.target.value.toUpperCase())} style={{ width: 70 }} title="Serie: F para factura, B para boleta" /><button onClick={() => void issue(detail.id)}>Emitir {(series || defaultSeries()).startsWith('B') ? 'boleta' : 'factura'}</button></>}
           {!['invoiced', 'cancelled', 'converted'].includes(detail.status) && can(SalesPerms.Manage) && <button onClick={() => void action(detail.id, 'cancel')}>Cancelar</button>}
-          {detail.invoiceId && <button onClick={() => void showInvoice(detail.invoiceId!)}>Ver factura</button>}
+          {detail.invoiceId && <button onClick={() => void showInvoice(detail.invoiceId!)}>Ver comprobante</button>}
           <button onClick={() => setDetail(null)}>Cerrar</button></div>
       </div>}
-      <h3>Facturas</h3>
-      <table><thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th>Total</th><th /></tr></thead>
-        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{fmt(i.total)}</td><td><button onClick={() => void showInvoice(i.id)}>Ver</button></td></tr>)}</tbody></table>
+      <h3>Facturas y boletas</h3>
+      <table><thead><tr><th>Número</th><th>Tipo</th><th>Cliente</th><th>Fecha</th><th>Total</th><th /></tr></thead>
+        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{DOC_NAME[i.docTypeCode]}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{fmt(i.total)}</td><td><button onClick={() => void showInvoice(i.id)}>Ver</button></td></tr>)}</tbody></table>
       {invoice && <div style={{ border: '1px solid #888', padding: 12, marginTop: 12 }}>
-        <h3>Factura {invoice.number}</h3>
+        <h3>{DOC_NAME[invoice.docTypeCode]} {invoice.number}</h3>
         <p>{invoice.partnerName} · emitida {invoice.issueDate} · vence {invoice.dueDate} · pedido {invoice.orderNumber}</p>
         <p>Gravado {fmt(invoice.taxable)} · Exonerado {fmt(invoice.exempt)} · Inafecto {fmt(invoice.unaffected)} · IGV {fmt(invoice.igv)} · <strong>Total {fmt(invoice.total)}</strong></p>
         <p>Costo de ventas {fmt(invoice.costOfSales)} · Asiento {invoice.journalNumber ?? '—'} · Movimiento {invoice.inventoryNumber ?? '—'}</p>
         {invoice.electronic
           ? <p role="status">Comprobante electrónico: <strong>{EDOC_STATUS[invoice.electronic.status] ?? invoice.electronic.status}</strong>
               {invoice.electronic.responseCode ? ` · ${invoice.electronic.responseCode}: ${invoice.electronic.responseDescription ?? ''}` : invoice.electronic.lastError ? ` · ${invoice.electronic.lastError}` : ''}
-              {invoice.electronic.environment === 'SIMULACION' && <small> (ambiente de simulación, no válido ante SUNAT)</small>}</p>
+              {invoice.electronic.environment === 'SIMULACION' && <small> (ambiente de simulación, no válido ante SUNAT)</small>}
+              {invoice.docTypeCode === '03' && invoice.electronic.status === 'pending' && <small> Las boletas se informan con el resumen diario (pestaña «Fact. electrónica»).</small>}</p>
           : <small>Sin comprobante electrónico.</small>}<br />
         <button onClick={() => setInvoice(null)}>Cerrar</button>
       </div>}

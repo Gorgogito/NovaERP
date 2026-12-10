@@ -14,6 +14,17 @@ public static partial class FileNames
 
     public sealed record Parts(string Ruc, string TypeCode, string Series, long Number);
 
+    [GeneratedRegex(@"^(\d{11})-(RC|RA)-(\d{8})-(\d{1,5})$")] private static partial Regex BatchPattern();
+
+    public sealed record BatchParts(string Ruc, string Kind, string Date, int Seq);
+
+    /// <summary>Nombre de un resumen diario (RC) o comunicación de baja (RA).</summary>
+    public static BatchParts? ParseBatch(string baseName)
+    {
+        var m = BatchPattern().Match(baseName);
+        return m.Success ? new(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, int.Parse(m.Groups[4].Value)) : null;
+    }
+
     /// <summary>Interpreta un nombre sin extensión; null si no cumple el formato.</summary>
     public static Parts? Parse(string baseName)
     {

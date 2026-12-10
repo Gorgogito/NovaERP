@@ -5,7 +5,7 @@ using NovaERP.Modules.EInvoicing.Contracts;
 namespace NovaERP.Modules.EInvoicing;
 
 /// <summary>
-/// Genera el XML UBL 2.1 de una factura (01) a partir de <see cref="EInvoiceData"/>. Estructura según el manual del programador y los anexos de
+/// Genera el XML UBL 2.1 de una factura (01) o boleta (03) a partir de <see cref="EInvoiceData"/>. Estructura según el manual del programador y los anexos de
 /// SUNAT leídos (docs/09); los detalles marcados allí como «sin verificar» (CustomizationID, formas de pago a crédito, leyendas) son de la guía XML
 /// vigente, que SUNAT no permitió descargar, y deben contrastarse antes de homologar.
 /// </summary>
@@ -56,7 +56,7 @@ public static class UblInvoiceBuilder
     /// <summary>XML sin firmar, con el espacio de extensión listo para insertar la firma.</summary>
     public static XDocument Build(EInvoiceData d)
     {
-        if (d.DocTypeCode != "01") throw new NotSupportedException("Por ahora solo se genera la factura (01).");
+        if (d.DocTypeCode is not ("01" or "03")) throw new NotSupportedException("Este generador solo produce facturas (01) y boletas (03).");
         var cur = d.Currency;
         var igvByLine = LineIgv(d.Lines, d.IgvRate, d.Igv);
         var valueTotal = d.Taxable + d.Exempt + d.Unaffected;

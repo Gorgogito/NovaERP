@@ -38,7 +38,22 @@ public interface IOseGateway
     string Environment { get; }
     /// <summary>Envía un ZIP con un único XML firmado y devuelve el ZIP del CDR.</summary>
     Task<OseResponse> SendBillAsync(string zipFileName, byte[] zip, CancellationToken ct = default);
+    /// <summary>Envía un resumen diario o una comunicación de baja; se procesa en diferido y se consulta con el ticket.</summary>
+    Task<OseTicket> SendSummaryAsync(string zipFileName, byte[] zip, CancellationToken ct = default);
+    Task<OseStatus> GetStatusAsync(string ticket, CancellationToken ct = default);
 }
+
+public sealed record OseTicket(bool Delivered, string? Ticket, string? TransportError);
+/// <summary>StatusCode: "0" procesado, "98" en proceso, "99" procesado con errores (manual del programador, docs/09).</summary>
+public sealed record OseStatus(bool Delivered, string? StatusCode, byte[]? ReceiptZip, string? TransportError);
+
+public static class BatchKinds { public const string Summary = "summary", Voided = "voided"; }
+public static class BatchStatuses { public const string Pending = "pending", Sent = "sent", Accepted = "accepted", Rejected = "rejected", SendError = "send_error"; }
+
+/// <summary>Envío agrupado: resumen diario de boletas (RC) o comunicación de baja (RA).</summary>
+public sealed record BatchInfo(Guid Id, string Kind, string Code, DateOnly ReferenceDate, string Status, string? Ticket, string? ResponseCode, string? ResponseDescription,
+    string? Environment, int Attempts, string? LastError, int Documents, DateTimeOffset CreatedAt);
+public sealed record CreateSummaryRequest(DateOnly Date);
 
 public static class EDocStatuses { public const string Pending = "pending", Accepted = "accepted", Rejected = "rejected", SendError = "send_error"; }
 
@@ -46,8 +61,10 @@ public static class EDocStatuses { public const string Pending = "pending", Acce
 public sealed record EInvoiceRequest(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime, DateOnly? DueDate, string Currency, string OperationType,
     EInvoiceParty Customer, decimal IgvRate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines);
 
-public sealed record ElectronicDocInfo(Guid Id, Guid InvoiceId, string DocTypeCode, string Number, string Status, string? ResponseCode, string? ResponseDescription,
-    string? Environment, int Attempts, DateTimeOffset? LastAttemptAt, string? LastError, DateTimeOffset CreatedAt);
+/// <param name="SourceId">Documento de ventas que lo originó (factura, boleta o nota).</param>
+/// <param name="Delivery">"direct" (envío individual) o "summary" (se informa en el resumen diario).</param>
+public sealed record ElectronicDocInfo(Guid Id, Guid SourceId, string DocTypeCode, string Number, string Status, string? ResponseCode, string? ResponseDescription,
+    string? Environment, int Attempts, DateTimeOffset? LastAttemptAt, string? LastError, DateTimeOffset CreatedAt, string Delivery);
 
 public sealed record PrepareResult(Guid? DocumentId, string? Error) { public bool Ok => DocumentId is not null; }
 

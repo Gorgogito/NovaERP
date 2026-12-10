@@ -49,3 +49,22 @@ El catálogo 07 aparece completo solo en el anexo de 2017; en los anexos de 2019
 - **Esquemas UBL 2.1:** se obtienen del estándar OASIS, no de SUNAT.
 
 Por todo esto el emulador **no demuestra conformidad**; la homologación con el OSE elegido sigue siendo obligatoria (ADR 0006).
+
+## Boletas, notas, resumen diario y baja (verificado el 2026-12-10)
+
+Fuentes: [Anexos B, C y D de la R.S. 245-2017](https://www.sunat.gob.pe/legislacion/superin/2017/anexoB,C,D-245-2017.pdf), [catálogos, R.S. 318-2017](https://www.sunat.gob.pe/legislacion/superin/2017/anexosV-318-2017.pdf), [R.S. 000048-2026](https://www.sunat.gob.pe/legislacion/superin/2026/000048-2026.pdf) y [sus anexos](https://www.sunat.gob.pe/legislacion/superin/2026/anexo-000048-2026.pdf), [R.S. 000143-2026](https://www.sunat.gob.pe/legislacion/superin/2026/000143-2026.pdf), [guía XML del resumen de boletas](http://contenido.app.sunat.gob.pe/insc/ComprobantesDePago+Electronicos/Guias_manualesabr2013/GUIA+XML+Resumen+de+Boletas+revisado.pdf) (antigua) y el manual del programador de 2016.
+
+### Confirmado
+- **Catálogo 09** (nota de crédito): 01 anulación de la operación, 02 anulación por error en el RUC, 03 corrección por error en la descripción, 04 descuento global, 05 descuento por ítem, 06 devolución total, 07 devolución por ítem, 08 bonificación, 09 disminución en el valor, 10 otros.
+- **Catálogo 10** (nota de débito): 01 intereses por mora, 02 aumento en el valor, 03 penalidades. Las notas de débito por penalidades se emiten siempre como operaciones **inafectas**.
+- **Catálogo 11** (tipo de valor en el resumen): 01 gravado, 02 exonerado, 03 inafecto, 04 exportación, 05 gratuitas. **Catálogo 19** (estado del ítem): 1 adicionar, 2 modificar, 3 anulado.
+- **Series:** boleta empieza con B; las notas, con F o B según el documento que modifican.
+- **Baja:** desde la R.S. 000048-2026 (en vigor el 1 de enero de 2027), las boletas y sus notas **solo** se anulan con el resumen diario; la comunicación de baja queda para las facturas. Plazo: 7 días calendario desde el día siguiente a la generación.
+- **Ticket:** `sendSummary` devuelve un ticket; `getStatus` responde 0 (procesado), 98 (en proceso) o 99 (con errores).
+- **XML de resumen:** raíz `SummaryDocuments` (`urn:sunat:names:specification:ubl:peru:schema:xsd:SummaryDocuments-1`), extensiones `sac` (`...:SunatAggregateComponents-1`), identificador `RC-AAAAMMDD-n`; baja `VoidedDocuments`, `RA-AAAAMMDD-n`. Hasta 500 líneas por resumen.
+
+### Sin verificar
+- **Versión vigente del XML** de resumen y baja (`CustomizationID`): las guías accesibles son antiguas. Se usa UBL 2.0 y `CustomizationID` 1.1 en el resumen y 1.0 en la baja.
+- **No hay XSD de SUNAT** para resumen ni baja: el emulador solo comprueba su estructura con reglas propias.
+- **Identificación en boletas:** el umbral de S/ 700 viene de fuentes secundarias. Queda como parámetro (`sales.boleta.id_threshold`).
+- Plazo para anular una boleta por resumen: se aplica el mismo de 7 días desde la aceptación.

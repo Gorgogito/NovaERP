@@ -5,8 +5,10 @@ using NovaERP.Modules.EInvoicing.Contracts;
 
 namespace NovaERP.Modules.EInvoicing;
 
-internal sealed class ElectronicInvoicingService(IServiceProvider sp, ICertificateProvider certificates) : IElectronicInvoicing
+internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, ICertificateProvider certificates) : IElectronicInvoicing
 {
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+    private static bool IsTransport(Exception e) => e is HttpRequestException or TaskCanceledException or IOException or TimeoutException;
     private static readonly TimeSpan ClaimTimeout = TimeSpan.FromMinutes(2);
 
     public static async Task<IssuerDto?> IssuerAsync(NpgsqlConnection c, NpgsqlTransaction? tx, CancellationToken ct)
@@ -18,7 +20,7 @@ internal sealed class ElectronicInvoicingService(IServiceProvider sp, ICertifica
 
     public async Task<bool> IssuerConfiguredAsync(NpgsqlConnection c, CancellationToken ct = default) => await IssuerAsync(c, null, ct) is not null;
 
-    public async Task<PrepareResult> PrepareAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid invoiceId, EInvoiceRequest r, CancellationToken ct = default)
+    public async Task<PrepareResult> PrepareAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, EInvoiceRequest r, CancellationToken ct = default)
     {
         var issuer = await IssuerAsync(c, tx, ct);
         if (issuer is null) return new(null, "Faltan los datos del emisor (RUC y razón social) de facturación electrónica.");
@@ -27,21 +29,26 @@ internal sealed class ElectronicInvoicingService(IServiceProvider sp, ICertifica
         using var ms = new MemoryStream();
         UblInvoiceBuilder.Build(data).Save(ms);
         var id = Guid.NewGuid();
-        await using var cmd = new NpgsqlCommand("insert into einvoicing.documents(id, invoice_id, doc_type_code, series, number, xml_unsigned, status) values (@id, @inv, @t, @s, @n, @x, 'pending')", c, tx);
-        cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("inv", invoiceId); cmd.Parameters.AddWithValue("t", r.DocTypeCode);
+        // Las boletas (y sus notas, serie B) no se envían una a una: se informan en el resumen diario.
+        var delivery = r.Series.StartsWith('B') ? "summary" : "direct";
+        var summary = delivery == "summary"
+            ? System.Text.Json.JsonSerializer.Serialize(new SummaryData(r.Customer.DocType, r.Customer.DocNumber, r.Currency, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total), Json) : null;
+        await using var cmd = new NpgsqlCommand("insert into einvoicing.documents(id, source_id, doc_type_code, series, number, xml_unsigned, status, delivery, issue_date, summary_data) values (@id, @src, @t, @s, @n, @x, 'pending', @dl, @d, @sd::jsonb)", c, tx);
+        cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("src", sourceId); cmd.Parameters.AddWithValue("t", r.DocTypeCode);
         cmd.Parameters.AddWithValue("s", r.Series); cmd.Parameters.AddWithValue("n", r.Number); cmd.Parameters.AddWithValue("x", ms.ToArray());
+        cmd.Parameters.AddWithValue("dl", delivery); cmd.Parameters.AddWithValue("d", r.IssueDate); cmd.Parameters.AddWithValue("sd", (object?)summary ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
         return new(id, null);
     }
 
-    private const string InfoCols = "id, invoice_id, doc_type_code, series, number, status, response_code, response_description, environment, attempts, last_attempt_at, last_error, created_at";
+    internal const string InfoCols = "id, source_id, doc_type_code, series, number, status, response_code, response_description, environment, attempts, last_attempt_at, last_error, created_at, delivery";
     internal static ElectronicDocInfo ReadInfo(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), $"{r.GetString(3)}-{r.GetInt64(4):00000000}", r.GetString(5),
         r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8), r.GetInt32(9),
-        r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10), r.IsDBNull(11) ? null : r.GetString(11), r.GetFieldValue<DateTimeOffset>(12));
+        r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10), r.IsDBNull(11) ? null : r.GetString(11), r.GetFieldValue<DateTimeOffset>(12), r.GetString(13));
 
     public async Task<ElectronicDocInfo?> GetAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default)
     {
-        await using var cmd = new NpgsqlCommand($"select {InfoCols} from einvoicing.documents where invoice_id = @i", c);
+        await using var cmd = new NpgsqlCommand($"select {InfoCols} from einvoicing.documents where source_id = @i", c);
         cmd.Parameters.AddWithValue("i", invoiceId);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         return await r.ReadAsync(ct) ? ReadInfo(r) : null;
@@ -60,7 +67,7 @@ internal sealed class ElectronicInvoicingService(IServiceProvider sp, ICertifica
         Guid docId; string type, series; long number; byte[] unsigned; byte[]? signed;
         await using (var claim = new NpgsqlCommand("""
             update einvoicing.documents set sending_since = now()
-            where invoice_id = @i and status in ('pending', 'send_error') and (sending_since is null or sending_since < now() - @t)
+            where source_id = @i and delivery = 'direct' and status in ('pending', 'send_error') and (sending_since is null or sending_since < now() - @t)
             returning id, doc_type_code, series, number, xml_unsigned, xml_signed
             """, c))
         {
@@ -91,7 +98,7 @@ internal sealed class ElectronicInvoicingService(IServiceProvider sp, ICertifica
             var baseName = FileNames.Base(issuer!.Ruc, type, series, number);
             OseResponse resp;
             try { resp = await gateway.SendBillAsync(FileNames.Zip(baseName), Packaging.Zip(FileNames.Xml(baseName), signed), ct); }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or TimeoutException) { resp = new(false, null, null, "Error de comunicación con el OSE: " + e.GetType().Name); }
+            catch (Exception e) when (IsTransport(e)) { resp = new(false, null, null, "Error de comunicación con el OSE: " + e.GetType().Name); }
 
             var cdr = resp.Delivered && resp.ReceiptZip is not null ? CdrReader.Parse(resp.ReceiptZip) : null;
             string status, error = ""; string? code = null, desc = null, env = null;

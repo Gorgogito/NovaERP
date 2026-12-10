@@ -38,6 +38,8 @@ public static class SalesParameters
     public const string IgvRate = "tax.igv_rate";
     public const string Receivable = "sales.account.receivable", RevenueGoods = "sales.account.revenue_goods", RevenueServices = "sales.account.revenue_services",
         Igv = "sales.account.igv", Cogs = "sales.account.cogs", Inventory = "sales.account.inventory";
+    /// <summary>Total desde el cual una boleta exige identificar al adquirente.</summary>
+    public const string BoletaIdThreshold = "sales.boleta.id_threshold";
 
     public static readonly IReadOnlyDictionary<string, (string Value, string Source)> Defaults = new Dictionary<string, (string, string)>
     {
@@ -48,6 +50,7 @@ public static class SalesParameters
         [Igv] = ("4011", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Cogs] = ("691", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Inventory] = ("201", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [BoletaIdThreshold] = ("700", "Monto desde el que la boleta identifica al adquirente (fuentes secundarias) — verificar"),
     };
 }
 
@@ -64,9 +67,9 @@ public sealed record OrderSummary(Guid Id, string Number, string DocType, string
 public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate);
 public sealed record InvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal CostValue);
 public sealed record ElectronicStatusDto(Guid DocumentId, string Status, string? ResponseCode, string? ResponseDescription, string? Environment, int Attempts, string? LastError);
-public sealed record InvoiceDto(Guid Id, string Number, Guid OrderId, string OrderNumber, string PartnerName, string PartnerDocType, string? PartnerDocNumber, DateOnly IssueDate, DateOnly DueDate,
+public sealed record InvoiceDto(Guid Id, string DocTypeCode, string Number, Guid OrderId, string OrderNumber, string PartnerName, string PartnerDocType, string? PartnerDocNumber, DateOnly IssueDate, DateOnly DueDate,
     decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines, ElectronicStatusDto? Electronic = null);
-public sealed record InvoiceSummary(Guid Id, string Number, string PartnerName, DateOnly IssueDate, decimal Total);
+public sealed record InvoiceSummary(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, decimal Total);
 
 public sealed record SetupItem(string Key, string? CurrentValue, string SuggestedValue, string SuggestedSource);
 public sealed record SetupStatus(bool Complete, IReadOnlyList<SetupItem> Items);

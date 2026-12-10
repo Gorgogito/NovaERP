@@ -15,6 +15,8 @@ public abstract record Fault
     public sealed record Unavailable : Fault;
     /// <summary>El servicio rechaza con el código y mensaje dados.</summary>
     public sealed record Reject(string Code, string Description) : Fault;
+    /// <summary>La consulta del ticket responde «en proceso» (98).</summary>
+    public sealed record InProcess : Fault;
 }
 
 /// <summary>
@@ -60,26 +62,109 @@ public sealed class OseEmulatorGateway : IOseGateway
         return Task.FromResult(Reply(receiptName, baseName, code, description));
     }
 
+    private readonly Dictionary<string, OseStatus> _tickets = new(StringComparer.Ordinal);
+
+    /// <summary>Toma la siguiente falla solo si aplica a la operación (una «en proceso» espera a la consulta del ticket).</summary>
+    private Fault? NextFault(bool isQuery) { lock (_gate) return _faults.Count > 0 && (isQuery || _faults.Peek() is not Fault.InProcess) ? _faults.Dequeue() : null; }
+
+    public Task<OseTicket> SendSummaryAsync(string zipFileName, byte[] zip, CancellationToken ct = default)
+    {
+        var fault = NextFault(isQuery: false);
+        if (fault is Fault.Unavailable) return Task.FromResult(new OseTicket(false, null, "SIMULACION: servicio no disponible (falla inyectada)."));
+        var baseName = Path.GetFileNameWithoutExtension(zipFileName);
+        var (code, description) = fault is Fault.Reject inj ? (inj.Code, inj.Description) : ValidateBatch(zipFileName, zip);
+        var reply = Reply(FileNames.ReceiptZip(baseName), baseName, code, description);
+        var ticket = "SIM-" + Guid.NewGuid().ToString("N")[..16];
+        lock (_gate) _tickets[ticket] = new(true, code == "0" ? "0" : "99", reply.ReceiptZip, null);
+        return Task.FromResult(new OseTicket(true, ticket, null));
+    }
+
+    public Task<OseStatus> GetStatusAsync(string ticket, CancellationToken ct = default)
+    {
+        var fault = NextFault(isQuery: true);
+        if (fault is Fault.Unavailable) return Task.FromResult(new OseStatus(false, null, null, "SIMULACION: servicio no disponible (falla inyectada)."));
+        if (fault is Fault.InProcess) return Task.FromResult(new OseStatus(true, "98", null, null));
+        lock (_gate)
+            return Task.FromResult(_tickets.TryGetValue(ticket, out var s) ? s : new OseStatus(false, null, null, "SIMULACION: ticket desconocido (el emulador no conserva tickets al reiniciar)."));
+    }
+
+    /// <summary>Abre el ZIP y comprueba el nombre interno y que el XML esté bien formado.</summary>
+    private static (XDocument? Doc, byte[] Xml, string Code, string Description) Open(string zipFileName, byte[] zip)
+    {
+        var baseName = Path.GetFileNameWithoutExtension(zipFileName);
+        var (entryName, xml, zipError) = Packaging.UnzipSingle(zip);
+        if (zipError is not null) return (null, xml, "EMU-001", zipError);
+        if (!string.Equals(Path.GetFileNameWithoutExtension(entryName), baseName, StringComparison.Ordinal) || !entryName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            return (null, xml, "EMU-003", "El XML dentro del ZIP debe llamarse igual que el ZIP.");
+        try
+        {
+            using var ms = new MemoryStream(xml);
+            using var reader = XmlReader.Create(ms, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            return (XDocument.Load(reader), xml, "0", "");
+        }
+        catch (XmlException e) { return (null, xml, "EMU-010", "XML mal formado: " + e.Message); }
+    }
+
+    private (string Code, string Description) ValidateBatch(string zipFileName, byte[] zip)
+    {
+        var name = FileNames.ParseBatch(Path.GetFileNameWithoutExtension(zipFileName));
+        if (name is null || !zipFileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return ("EMU-002", "Nombre de archivo inválido; formato esperado RUC-RC|RA-AAAAMMDD-n.zip.");
+        var (doc, xml, code, description) = Open(zipFileName, zip);
+        if (doc is null) return (code, description);
+        var (_, sigError) = XmlSigner.Verify(xml);
+        if (sigError is not null) return ("EMU-012", sigError);
+
+        // No hay XSD de SUNAT disponibles para estos documentos: solo se comprueban reglas propias.
+        var root = doc.Root!;
+        var expectedRoot = name.Kind == "RC" ? SummaryXmlBuilder.Summary + "SummaryDocuments" : SummaryXmlBuilder.Voided + "VoidedDocuments";
+        if (root.Name != expectedRoot) return ("EMU-060", "El tipo de documento del XML no coincide con el nombre del archivo.");
+        if (V(root.Element(Cbc + "ID")) != $"{name.Kind}-{name.Date}-{name.Seq}") return ("EMU-061", "El identificador del XML no coincide con el nombre del archivo.");
+        if (V(root.Element(Cac + "AccountingSupplierParty")?.Element(Cbc + "CustomerAssignedAccountID")) != name.Ruc) return ("EMU-024", "El RUC del emisor no coincide con el del nombre del archivo.");
+        if (!TryDate(root.Element(Cbc + "ReferenceDate"), out var reference) || !TryDate(root.Element(Cbc + "IssueDate"), out var issue)) return ("EMU-028", "Fecha inválida.");
+        if (issue.ToString("yyyyMMdd", CultureInfo.InvariantCulture) != name.Date) return ("EMU-062", "La fecha del identificador no es la de generación.");
+        if (reference > issue) return ("EMU-063", "La fecha de los comprobantes no puede ser posterior a la del envío.");
+        return name.Kind == "RC" ? SummaryRules(root, name.Ruc) : ("EMU-069", "El emulador todavía no procesa comunicaciones de baja.");
+    }
+
+    private static bool TryDate(XElement? e, out DateOnly date) => DateOnly.TryParseExact(V(e), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+
+    private (string, string) SummaryRules(XElement root, string ruc)
+    {
+        var lines = root.Elements(SummaryXmlBuilder.Sac + "SummaryDocumentsLine").ToList();
+        if (lines.Count is 0 or > SummaryXmlBuilder.MaxLines) return ("EMU-064", "El resumen debe tener de 1 a 500 líneas.");
+        var keys = new List<(string Key, string Condition)>();
+        foreach (var l in lines)
+        {
+            var type = V(l.Element(Cbc + "DocumentTypeCode")); var id = V(l.Element(Cbc + "ID")).Split('-');
+            if (type is not ("03" or "07" or "08")) return ("EMU-065", "El resumen solo admite boletas y sus notas.");
+            if (id.Length != 2 || id[0].Length != 4 || id[0][0] != 'B' || !long.TryParse(id[1], out var n) || n < 1 || id[1].Length > 8) return ("EMU-066", "Numeración inválida en una línea del resumen.");
+            var condition = V(l.Element(Cac + "Status")?.Element(Cbc + "ConditionCode"));
+            if (condition is not ("1" or "3")) return ("EMU-067", "Estado de ítem no soportado (1 adicionar, 3 anulado).");
+            if (type != "03" && l.Element(Cac + "BillingReference") is null) return ("EMU-068", "Una nota debe indicar la boleta que modifica.");
+            var total = D(l.Element(SummaryXmlBuilder.Sac + "TotalAmount"));
+            var values = l.Elements(SummaryXmlBuilder.Sac + "BillingPayment").Sum(p => D(p.Element(Cbc + "PaidAmount")));
+            var igv = D(l.Element(Cac + "TaxTotal")?.Element(Cbc + "TaxAmount"));
+            if (Math.Abs(values + igv - total) > 0.01m) return ("EMU-046", "El importe total no es el valor de venta más los tributos.");
+            keys.Add(($"{ruc}-{type}-{id[0]}-{n:00000000}", condition));
+        }
+        if (keys.Select(k => k.Key).Distinct().Count() != keys.Count) return ("EMU-026", "Hay comprobantes repetidos en el resumen.");
+        lock (_gate)
+        {
+            if (keys.Any(k => k.Condition == "1" && _accepted.Contains(k.Key))) return ("EMU-026", "Un comprobante ya fue informado anteriormente.");
+            foreach (var k in keys.Where(k => k.Condition == "1")) _accepted.Add(k.Key);
+        }
+        return ("0", "El resumen diario ha sido aceptado");
+    }
+
     private (string Code, string Description) Validate(string zipFileName, byte[] zip)
     {
         if (!zipFileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return ("EMU-001", "El archivo enviado debe ser un ZIP.");
         var baseName = Path.GetFileNameWithoutExtension(zipFileName);
         var parts = FileNames.Parse(baseName);
         if (parts is null) return ("EMU-002", "Nombre de archivo inválido; formato esperado RUC-TT-SSSS-CCCCCCCC.zip.");
-        var (entryName, xml, zipError) = Packaging.UnzipSingle(zip);
-        if (zipError is not null) return ("EMU-001", zipError);
-        if (!string.Equals(Path.GetFileNameWithoutExtension(entryName), baseName, StringComparison.Ordinal) || !entryName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
-            return ("EMU-003", "El XML dentro del ZIP debe llamarse igual que el ZIP.");
-        if (parts.TypeCode != "01") return ("EMU-004", "El emulador solo procesa facturas (01) por ahora.");
-
-        XDocument doc;
-        try
-        {
-            using var ms = new MemoryStream(xml);
-            using var reader = XmlReader.Create(ms, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-            doc = XDocument.Load(reader);
-        }
-        catch (XmlException e) { return ("EMU-010", "XML mal formado: " + e.Message); }
+        var (doc, xml, openCode, openError) = Open(zipFileName, zip);
+        if (doc is null) return (openCode, openError);
+        if (parts.TypeCode is not ("01" or "03")) return ("EMU-004", "El emulador no procesa ese tipo de comprobante.");
 
         var errors = new List<string>();
         doc.Validate(SchemaProvider.Schemas, (_, e) => { if (e.Severity == XmlSeverityType.Error) errors.Add(e.Message); });
@@ -103,8 +188,9 @@ public sealed class OseEmulatorGateway : IOseGateway
         if (typeCode != name.TypeCode) return ("EMU-020", "El tipo de documento del XML no coincide con el nombre del archivo.");
         if (id != $"{name.Series}-{name.Number}" && id != $"{name.Series}-{name.Number:00000000}") return ("EMU-021", "La serie y el correlativo del XML no coinciden con el nombre del archivo.");
         var idParts = id.Split('-');
-        if (idParts.Length != 2 || idParts[0].Length != 4 || idParts[0][0] != 'F' || !idParts[0].All(char.IsAsciiLetterOrDigit) || idParts[0] != idParts[0].ToUpperInvariant())
-            return ("EMU-022", "La serie de la factura debe tener 4 caracteres alfanuméricos y empezar con F.");
+        var isBoleta = typeCode == "03";
+        if (idParts.Length != 2 || idParts[0].Length != 4 || idParts[0][0] != (isBoleta ? 'B' : 'F') || !idParts[0].All(char.IsAsciiLetterOrDigit) || idParts[0] != idParts[0].ToUpperInvariant())
+            return ("EMU-022", "La serie debe tener 4 caracteres alfanuméricos y empezar con F (factura) o B (boleta).");
         if (!long.TryParse(idParts[1], out var corr) || corr < 1 || idParts[1].Length > 8) return ("EMU-023", "El correlativo debe tener de 1 a 8 dígitos y empezar en 1.");
 
         var supplierRuc = V(inv.Element(Cac + "AccountingSupplierParty")?.Descendants(Cbc + "ID").FirstOrDefault());
@@ -113,7 +199,7 @@ public sealed class OseEmulatorGateway : IOseGateway
 
         var customerId = inv.Element(Cac + "AccountingCustomerParty")?.Descendants(Cbc + "ID").FirstOrDefault();
         var customerType = customerId?.Attribute("schemeID")?.Value;
-        if (customerType != "6" || !PeruDocuments.IsValidRuc(V(customerId))) return ("EMU-027", "En una factura el adquirente debe identificarse con un RUC válido (tipo 6).");
+        if (!isBoleta && (customerType != "6" || !PeruDocuments.IsValidRuc(V(customerId)))) return ("EMU-027", "En una factura el adquirente debe identificarse con un RUC válido (tipo 6).");
 
         if (!DateOnly.TryParseExact(V(inv.Element(Cbc + "IssueDate")), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var issue)) return ("EMU-028", "Fecha de emisión inválida.");
         if (issue > _today()) return ("EMU-029", "La fecha de emisión no puede ser futura.");
@@ -154,7 +240,7 @@ public sealed class OseEmulatorGateway : IOseGateway
             var expected = scheme switch { "1000" => sumTaxed, "9997" => sumExempt, "9998" => sumUnaff, _ => decimal.MinValue };
             if (Math.Abs(taxable - expected) > 0.01m) return ("EMU-047", $"La base del tributo {scheme} no coincide con las líneas.");
         }
-        return ("0", $"La Factura numero {id}, ha sido aceptada");
+        return ("0", $"La {(isBoleta ? "Boleta" : "Factura")} numero {id}, ha sido aceptada");
     }
 
     private OseResponse Reply(string receiptName, string baseName, string code, string description)

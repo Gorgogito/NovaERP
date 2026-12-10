@@ -238,7 +238,7 @@ public class SalesApiTests() : TenantApiTestBase("sale")
         await Setup();
         var o = await NewDoc("order", G(1));
         await Confirm(o.Id);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Invoice(o.Id, "B001")).StatusCode);        // boleta no es factura
+        Assert.Equal(HttpStatusCode.BadRequest, (await Invoice(o.Id, "X001")).StatusCode);        // ni factura (F) ni boleta (B)
         Assert.Equal(HttpStatusCode.BadRequest, (await Invoice(o.Id, "F1")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync($"/api/sales/orders/{o.Id}/invoice", new InvoiceRequest("F001", new DateOnly(2026, 12, 1), null))).StatusCode); // antes del pedido
         Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync($"/api/sales/orders/{o.Id}/invoice", new InvoiceRequest("F001", D, new DateOnly(2026, 12, 1)))).StatusCode);

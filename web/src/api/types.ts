@@ -57,8 +57,8 @@ export const SalesPerms = { Read: 'sales.read', Manage: 'sales.manage', Confirm:
 export const ApprPerms = { Read: 'approvals.read', Manage: 'approvals.manage', Decide: 'approvals.decide' } as const
 export interface OrderLineDto { lineNo: number; itemId: string; itemCode: string; description: string; warehouseId: string | null; quantity: number; unitPrice: number; discountPct: number; affectation: string; netAmount: number }
 export interface OrderSummary { id: string; number: string; docType: string; status: string; partnerName: string; issueDate: string; total: number }
-export interface OrderDto extends OrderSummary { partnerId: string; issueDate: string; validUntil: string | null; notes: string | null; taxable: number; exempt: number; unaffected: number; igv: number; approvalRequestId: string | null; invoiceId: string | null; lines: OrderLineDto[] }
-export interface InvoiceSummary { id: string; number: string; partnerName: string; issueDate: string; total: number }
+export interface OrderDto extends OrderSummary { partnerId: string; partnerDocType: string; issueDate: string; validUntil: string | null; notes: string | null; taxable: number; exempt: number; unaffected: number; igv: number; approvalRequestId: string | null; invoiceId: string | null; lines: OrderLineDto[] }
+export interface InvoiceSummary { docTypeCode: string; id: string; number: string; partnerName: string; issueDate: string; total: number }
 export interface ElectronicStatus { documentId: string; status: string; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastError: string | null }
 export interface InvoiceDto extends InvoiceSummary { orderNumber: string; dueDate: string; taxable: number; exempt: number; unaffected: number; igv: number; costOfSales: number; journalNumber: string | null; inventoryNumber: string | null; electronic: ElectronicStatus | null }
 export interface SetupStatus { complete: boolean; items: { key: string; currentValue: string | null; suggestedValue: string; suggestedSource: string }[] }
@@ -70,5 +70,8 @@ export interface RequestDetail { summary: RequestSummary; stages: { seq: number;
 
 export const EInvPerms = { Read: 'einvoicing.read', Send: 'einvoicing.send', Setup: 'einvoicing.setup' } as const
 export interface IssuerDto { ruc: string; legalName: string; tradeName: string | null; address: string | null }
-export interface ElectronicDoc { id: string; invoiceId: string; docTypeCode: string; number: string; status: string; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastAttemptAt: string | null; lastError: string | null; createdAt: string }
+export interface ElectronicDoc { id: string; sourceId: string; docTypeCode: string; number: string; status: string; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastAttemptAt: string | null; lastError: string | null; createdAt: string; delivery: 'direct' | 'summary' }
+export interface BatchInfo { id: string; kind: 'summary' | 'voided'; code: string; referenceDate: string; status: string; ticket: string | null; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastError: string | null; documents: number; createdAt: string }
+export const BATCH_STATUS: Record<string, string> = { pending: 'Pendiente de envío', sent: 'Enviado, esperando resultado', accepted: 'Aceptado', rejected: 'Rechazado', send_error: 'Error de envío (reintentar)' }
+export const DOC_NAME: Record<string, string> = { '01': 'Factura', '03': 'Boleta', '07': 'Nota de crédito', '08': 'Nota de débito' }
 export const EDOC_STATUS: Record<string, string> = { pending: 'Pendiente de envío', accepted: 'Aceptado', rejected: 'Rechazado', send_error: 'Error de envío (reintentar)' }

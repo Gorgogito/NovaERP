@@ -112,12 +112,12 @@ internal static class Store
     public static async Task<InvoiceDto?> InvoiceAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
     {
         InvoiceDto? inv;
-        await using (var cmd = new NpgsqlCommand("select i.id, i.number, i.order_id, o.number, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.cost_of_sales, i.journal_number, i.inventory_number from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c))
+        await using (var cmd = new NpgsqlCommand("select i.id, i.number, i.order_id, o.number, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.cost_of_sales, i.journal_number, i.inventory_number, i.doc_type_code from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) return null;
-            inv = new(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5), S(r, 6), DateOnly.FromDateTime(r.GetDateTime(7)), DateOnly.FromDateTime(r.GetDateTime(8)),
+            inv = new(r.GetGuid(0), r.GetString(17), r.GetString(1), r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5), S(r, 6), DateOnly.FromDateTime(r.GetDateTime(7)), DateOnly.FromDateTime(r.GetDateTime(8)),
                 r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetDecimal(14), S(r, 15), S(r, 16), []);
         }
         var lines = new List<InvoiceLineDto>();
@@ -132,11 +132,11 @@ internal static class Store
 
     public static async Task<IReadOnlyList<InvoiceSummary>> InvoicesAsync(NpgsqlConnection c, int take, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("select id, number, partner_name, issue_date, total from sales.invoices order by created_at desc limit @n", c);
+        await using var cmd = new NpgsqlCommand("select id, number, partner_name, issue_date, total, doc_type_code from sales.invoices order by created_at desc limit @n", c);
         cmd.Parameters.AddWithValue("n", Math.Clamp(take, 1, 200));
         var l = new List<InvoiceSummary>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), DateOnly.FromDateTime(r.GetDateTime(3)), r.GetDecimal(4)));
+        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(5), r.GetString(1), r.GetString(2), DateOnly.FromDateTime(r.GetDateTime(3)), r.GetDecimal(4)));
         return l;
     }
 }

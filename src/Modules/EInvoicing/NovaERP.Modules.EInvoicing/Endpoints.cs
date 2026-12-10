@@ -11,11 +11,12 @@ namespace NovaERP.Modules.EInvoicing;
 internal static class Endpoints
 {
     private static IResult Problem(int status, string m) => Results.Problem(m, statusCode: status);
-    private const string Cols = "id, invoice_id, doc_type_code, series, number, status, response_code, response_description, environment, attempts, last_attempt_at, last_error, created_at";
+    private const string Cols = ElectronicInvoicingService.InfoCols;
 
     public static void Map(IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/einvoicing");
+        MapBatches(g);
 
         g.MapGet("/issuer", (HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => await ElectronicInvoicingService.IssuerAsync(c, null, ctx.RequestAborted) is { } i ? Results.Ok(i) : Results.NoContent())).RequireAuthorization(EInvoicePermissions.Read);
@@ -72,7 +73,8 @@ internal static class Endpoints
         // Descargas: XML (firmado si existe) y constancia de recepción (CDR).
         g.MapGet("/documents/{id:guid}/xml", (Guid id, HttpContext ctx, ITenantDatabase db) => Blob(id, ctx, db, "coalesce(xml_signed, xml_unsigned)", "application/xml", ".xml", false))
             .RequireAuthorization(EInvoicePermissions.Read);
-        g.MapGet("/documents/{id:guid}/cdr", (Guid id, HttpContext ctx, ITenantDatabase db) => Blob(id, ctx, db, "cdr", "application/zip", ".zip", true))
+        g.MapGet("/documents/{id:guid}/cdr", (Guid id, HttpContext ctx, ITenantDatabase db) => // la constancia de una boleta es la del resumen aceptado que la informó
+            Blob(id, ctx, db, "coalesce(cdr, (select b.cdr from einvoicing.batch_items i join einvoicing.batches b on b.id = i.batch_id where i.document_id = documents.id and b.status = 'accepted' order by b.created_at desc limit 1))", "application/zip", ".zip", true))
             .RequireAuthorization(EInvoicePermissions.Read);
 
         g.MapPost("/documents/{id:guid}/send", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing svc, IAuditWriter audit) =>
@@ -80,8 +82,9 @@ internal static class Endpoints
             {
                 var ct = ctx.RequestAborted;
                 Guid? invoiceId;
-                await using (var q = new NpgsqlCommand("select invoice_id from einvoicing.documents where id = @id", c)) { q.Parameters.AddWithValue("id", id); invoiceId = (Guid?)await q.ExecuteScalarAsync(ct); }
+                await using (var q = new NpgsqlCommand("select source_id from einvoicing.documents where id = @id", c)) { q.Parameters.AddWithValue("id", id); invoiceId = (Guid?)await q.ExecuteScalarAsync(ct); }
                 if (invoiceId is null) return Results.NotFound();
+                if (await IsSummaryAsync(c, id, ct)) return Problem(409, "Las boletas y sus notas no se envían una a una: genere el resumen diario.");
                 var info = await svc.SendAsync(c, invoiceId.Value, ct);
                 await using var tx = await c.BeginTransactionAsync(ct);
                 await audit.WriteAsync(c, tx, ctx, "einvoicing.send", "einvoicing_document", id.ToString(), new { info?.Number, info?.Status, info?.ResponseCode }, ct);
@@ -95,7 +98,7 @@ internal static class Endpoints
             {
                 var ct = ctx.RequestAborted;
                 var ids = new List<Guid>();
-                await using (var q = new NpgsqlCommand("select invoice_id from einvoicing.documents where status in ('pending', 'send_error') order by created_at limit 20", c))
+                await using (var q = new NpgsqlCommand("select source_id from einvoicing.documents where status in ('pending', 'send_error') and delivery = 'direct' order by created_at limit 20", c))
                 await using (var r = await q.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) ids.Add(r.GetGuid(0));
                 var results = new List<ElectronicDocInfo>();
                 foreach (var i in ids) if (await svc.SendAsync(c, i, ct) is { } info) results.Add(info);
@@ -105,6 +108,64 @@ internal static class Endpoints
                 return Results.Ok(results);
             })).RequireAuthorization(EInvoicePermissions.Send);
     }
+
+    private static async Task<bool> IsSummaryAsync(NpgsqlConnection c, Guid documentId, CancellationToken ct)
+    {
+        await using var q = new NpgsqlCommand("select delivery = 'summary' from einvoicing.documents where id = @id", c);
+        q.Parameters.AddWithValue("id", documentId);
+        return await q.ExecuteScalarAsync(ct) is true;
+    }
+
+    private static void MapBatches(RouteGroupBuilder g)
+    {
+        g.MapGet("/batches", (HttpContext ctx, ITenantDatabase db, ElectronicInvoicingService svc, int? take) =>
+            db.RunAsync(ctx, async c => Results.Ok(await svc.ListBatchesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(EInvoicePermissions.Read);
+
+        // Genera el resumen diario de una fecha y lo envía.
+        g.MapPost("/summaries", (CreateSummaryRequest r, HttpContext ctx, ITenantDatabase db, ElectronicInvoicingService svc, IAuditWriter audit) =>
+            db.RunAsync(ctx, async c =>
+            {
+                var ct = ctx.RequestAborted;
+                var (ids, error) = await svc.CreateSummariesAsync(c, r.Date, CurrentUser.Id(ctx), ct);
+                if (error is not null) return Problem(409, error);
+                if (ids.Count == 0) return Problem(409, "No hay boletas ni notas pendientes de informar para esa fecha.");
+                var results = new List<BatchInfo>();
+                foreach (var id in ids) if (await svc.ProcessBatchAsync(c, id, ct) is { } b) results.Add(b);
+                await using var tx = await c.BeginTransactionAsync(ct);
+                await audit.WriteAsync(c, tx, ctx, "einvoicing.summary", "einvoicing_batch", ids[0].ToString(), new { r.Date, batches = results.Select(x => new { x.Code, x.Status }) }, ct);
+                await tx.CommitAsync(ct);
+                return Results.Ok(results);
+            })).RequireAuthorization(EInvoicePermissions.Send);
+
+        // Reintenta el envío o vuelve a consultar el ticket.
+        g.MapPost("/batches/{id:guid}/process", (Guid id, HttpContext ctx, ITenantDatabase db, ElectronicInvoicingService svc, IAuditWriter audit) =>
+            db.RunAsync(ctx, async c =>
+            {
+                var ct = ctx.RequestAborted;
+                var info = await svc.ProcessBatchAsync(c, id, ct);
+                if (info is null) return Results.NotFound();
+                await using var tx = await c.BeginTransactionAsync(ct);
+                await audit.WriteAsync(c, tx, ctx, "einvoicing.batch_process", "einvoicing_batch", id.ToString(), new { info.Code, info.Status }, ct);
+                await tx.CommitAsync(ct);
+                return Results.Ok(info);
+            })).RequireAuthorization(EInvoicePermissions.Send);
+
+        g.MapGet("/batches/{id:guid}/xml", (Guid id, HttpContext ctx, ITenantDatabase db) => BatchBlob(id, ctx, db, "coalesce(xml_signed, xml_unsigned)", "application/xml", ".xml"))
+            .RequireAuthorization(EInvoicePermissions.Read);
+        g.MapGet("/batches/{id:guid}/cdr", (Guid id, HttpContext ctx, ITenantDatabase db) => BatchBlob(id, ctx, db, "cdr", "application/zip", ".zip"))
+            .RequireAuthorization(EInvoicePermissions.Read);
+    }
+
+    private static Task<IResult> BatchBlob(Guid id, HttpContext ctx, ITenantDatabase db, string column, string contentType, string ext) =>
+        db.RunAsync(ctx, async c =>
+        {
+            await using var cmd = new NpgsqlCommand($"select {column}, kind, issue_date, seq from einvoicing.batches where id = @id", c);
+            cmd.Parameters.AddWithValue("id", id);
+            await using var r = await cmd.ExecuteReaderAsync(ctx.RequestAborted);
+            if (!await r.ReadAsync(ctx.RequestAborted) || r.IsDBNull(0)) return Results.NotFound();
+            var name = SummaryXmlBuilder.Code(r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetInt32(3)) + ext;
+            return Results.File(r.GetFieldValue<byte[]>(0), contentType, name);
+        });
 
     private static Task<IResult> Blob(Guid id, HttpContext ctx, ITenantDatabase db, string column, string contentType, string ext, bool nullIsNotFound) =>
         db.RunAsync(ctx, async c =>

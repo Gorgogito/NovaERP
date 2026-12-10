@@ -20,7 +20,7 @@ internal static partial class Endpoints
     private static IResult Problem(int status, string m) => Results.Problem(m, statusCode: status);
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    [GeneratedRegex("^F[A-Z0-9]{3}$")] private static partial Regex InvoiceSeries();
+    [GeneratedRegex("^[FB][A-Z0-9]{3}$")] private static partial Regex InvoiceSeries();
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -198,7 +198,10 @@ internal static partial class Endpoints
         IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv)
     {
         var ct = ctx.RequestAborted;
-        if (r.SeriesCode is null || !InvoiceSeries().IsMatch(r.SeriesCode)) return Problem(400, "Serie inválida: las facturas usan F más tres letras o dígitos (p. ej. F001).");
+        if (r.SeriesCode is null || !InvoiceSeries().IsMatch(r.SeriesCode)) return Problem(400, "Serie inválida: F más tres letras o dígitos para facturas (p. ej. F001), B para boletas (p. ej. B001).");
+        var isBoleta = r.SeriesCode[0] == 'B';
+        var docCode = isBoleta ? Sunat.BoletaCode : Sunat.InvoiceCode;
+        var docName = isBoleta ? "Boleta" : "Factura";
         var issue = r.IssueDate ?? Today;
         if (issue > Today) return Problem(400, "La fecha de emisión no puede ser futura.");
 
@@ -209,8 +212,15 @@ internal static partial class Endpoints
         if (issue < h.IssueDate) return Problem(400, "La factura no puede tener fecha anterior al pedido.");
         var due = r.DueDate ?? issue;
         if (due < issue) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
-        if (h.PartnerDocType != "6" || !PeruDocuments.IsValidRuc(h.PartnerDocNumber))
-            return Problem(409, "Una factura requiere un cliente con RUC válido. Para clientes con DNI u otro documento corresponde una boleta (aún no disponible).");
+        if (!isBoleta && (h.PartnerDocType != "6" || !PeruDocuments.IsValidRuc(h.PartnerDocNumber)))
+            return Problem(409, "Una factura requiere un cliente con RUC válido. Para clientes con DNI u otro documento emita una boleta (serie B).");
+        if (isBoleta && (h.PartnerDocType == "0" || string.IsNullOrWhiteSpace(h.PartnerDocNumber)))
+        {
+            var limit = await pars.GetAsync(c, SalesParameters.BoletaIdThreshold, issue, ct);
+            if (limit is null || !decimal.TryParse(limit.Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var max))
+                return Problem(409, "Falta configurar el monto desde el que la boleta identifica al adquirente. Complete la configuración de ventas.");
+            if (h.Totals.Total > max) return Problem(409, $"Una boleta mayor a {max.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} debe identificar al adquirente con su documento.");
+        }
         if (!await einv.IssuerConfiguredAsync(c, ct)) return Problem(409, "Faltan los datos del emisor (RUC y razón social) de facturación electrónica. Configúrelos antes de facturar.");
 
         string? Acc(ParameterValue? p) => p?.Value;
@@ -248,19 +258,19 @@ internal static partial class Endpoints
         // 3) asiento contable
         var revenueGoods = lines.Where(l => l.Kind != "service").Sum(l => l.Net);
         var revenueServices = lines.Where(l => l.Kind == "service").Sum(l => l.Net);
-        var jl = new List<JournalLineDraft> { new(receivable!, h.Totals.Total, 0, $"Factura {number}") };
+        var jl = new List<JournalLineDraft> { new(receivable!, h.Totals.Total, 0, $"{docName} {number}") };
         if (revenueGoods > 0) jl.Add(new(revGoods!, 0, revenueGoods, $"Ventas de bienes {number}"));
         if (revenueServices > 0) jl.Add(new(revServ!, 0, revenueServices, $"Ventas de servicios {number}"));
         if (h.Totals.Igv > 0) jl.Add(new(igvAcc!, 0, h.Totals.Igv, $"IGV {number}"));
         if (cost > 0) { jl.Add(new(cogsAcc!, cost, 0, $"Costo de ventas {number}")); jl.Add(new(invAcc!, 0, cost, $"Salida de existencias {number}")); }
-        var je = await journal.PostAsync(c, tx, new(issue, $"Factura {number} — {h.PartnerName}", "sales.invoice", number, jl), CurrentUser.Id(ctx), ct);
+        var je = await journal.PostAsync(c, tx, new(issue, $"{docName} {number} — {h.PartnerName}", "sales.invoice", number, jl), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
         // 4) comprobante
         await using (var ins = new NpgsqlCommand("""
             insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
-                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by)
-            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by)
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code)
+            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc)
             """, c, tx))
         {
             ins.Parameters.AddWithValue("id", invoiceId); ins.Parameters.AddWithValue("num", number); ins.Parameters.AddWithValue("o", id); ins.Parameters.AddWithValue("p", h.PartnerId);
@@ -268,7 +278,7 @@ internal static partial class Endpoints
             ins.Parameters.AddWithValue("d", issue); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("tx", h.Totals.Taxable); ins.Parameters.AddWithValue("ex", h.Totals.Exempt);
             ins.Parameters.AddWithValue("un", h.Totals.Unaffected); ins.Parameters.AddWithValue("igv", h.Totals.Igv); ins.Parameters.AddWithValue("tot", h.Totals.Total); ins.Parameters.AddWithValue("cost", cost);
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("mv", (object?)movId ?? DBNull.Value);
-            ins.Parameters.AddWithValue("mn", (object?)movNumber ?? DBNull.Value); ins.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
+            ins.Parameters.AddWithValue("mn", (object?)movNumber ?? DBNull.Value); ins.Parameters.AddWithValue("dtc", docCode); ins.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
             await ins.ExecuteNonQueryAsync(ct);
         }
         foreach (var l in lines)
@@ -280,8 +290,8 @@ internal static partial class Endpoints
             await il.ExecuteNonQueryAsync(ct);
         }
         // XML UBL del comprobante, en la misma transacción: si no se pudiera generar, no se emite la factura.
-        var prep = await einv.PrepareAsync(c, tx, invoiceId, new("01", r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", "0101",
-            new("6", h.PartnerDocNumber!, h.PartnerName), h.IgvRate, h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.Totals.Total, due > issue,
+        var prep = await einv.PrepareAsync(c, tx, invoiceId, new(docCode, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", "0101",
+            new(h.PartnerDocType, string.IsNullOrWhiteSpace(h.PartnerDocNumber) ? "-" : h.PartnerDocNumber, h.PartnerName), h.IgvRate, h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.Totals.Total, due > issue,
             lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList()), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
         await Store.SetStatusAsync(c, tx, id, OrderStatuses.Invoiced, h.ApprovalRequestId, false, ct);

@@ -16,7 +16,8 @@ public sealed class EInvoicingModule : IModule
         services.AddSingleton(new TenantMigrationSet("einvoicing", typeof(EInvoicingModule).Assembly, "NovaERP.Modules.EInvoicing.Migrations.Tenant"));
         services.AddSingleton(new ModulePermissions(Name, EInvoicePermissions.All));
         services.AddSingleton<ICertificateProvider, ConfigCertificateProvider>();
-        services.AddSingleton<IElectronicInvoicing, ElectronicInvoicingService>();
+        services.AddSingleton<ElectronicInvoicingService>();
+        services.AddSingleton<IElectronicInvoicing>(sp => sp.GetRequiredService<ElectronicInvoicingService>());
         var policies = services.AddAuthorizationBuilder();
         foreach (var p in EInvoicePermissions.All)
             policies.AddPolicy(p, policy => policy.RequireAuthenticatedUser().RequireClaim("perm", p));
