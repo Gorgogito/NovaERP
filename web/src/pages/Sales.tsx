@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
+import Notes from './Notes'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { SalesPerms, ORDER_STATUS, EDOC_STATUS, DOC_NAME, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
@@ -120,6 +121,7 @@ export default function Sales() {
               {invoice.electronic.environment === 'SIMULACION' && <small> (ambiente de simulación, no válido ante SUNAT)</small>}
               {invoice.docTypeCode === '03' && invoice.electronic.status === 'pending' && <small> Las boletas se informan con el resumen diario (pestaña «Fact. electrónica»).</small>}</p>
           : <small>Sin comprobante electrónico.</small>}<br />
+        <Notes key={invoice.id} invoice={invoice} onIssued={() => Promise.all([showInvoice(invoice.id), refresh()])} />
         <button onClick={() => setInvoice(null)}>Cerrar</button>
       </div>}
     </section>

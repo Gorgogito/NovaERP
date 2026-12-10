@@ -25,6 +25,7 @@ internal static partial class Endpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/sales");
+        MapNotes(g);
 
         g.MapGet("/orders", (HttpContext ctx, ITenantDatabase db, string? docType, string? status, int? take) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.ListAsync(c, docType, status, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);

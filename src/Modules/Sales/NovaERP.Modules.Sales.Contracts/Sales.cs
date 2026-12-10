@@ -40,6 +40,8 @@ public static class SalesParameters
         Igv = "sales.account.igv", Cogs = "sales.account.cogs", Inventory = "sales.account.inventory";
     /// <summary>Total desde el cual una boleta exige identificar al adquirente.</summary>
     public const string BoletaIdThreshold = "sales.boleta.id_threshold";
+    /// <summary>Ingresos de las notas de débito por intereses y por penalidades.</summary>
+    public const string InterestIncome = "sales.account.interest_income", PenaltyIncome = "sales.account.penalty_income";
 
     public static readonly IReadOnlyDictionary<string, (string Value, string Source)> Defaults = new Dictionary<string, (string, string)>
     {
@@ -50,6 +52,8 @@ public static class SalesParameters
         [Igv] = ("4011", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Cogs] = ("691", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Inventory] = ("201", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [InterestIncome] = ("77", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [PenaltyIncome] = ("75", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [BoletaIdThreshold] = ("700", "Monto desde el que la boleta identifica al adquirente (fuentes secundarias) — verificar"),
     };
 }
@@ -68,8 +72,36 @@ public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, Date
 public sealed record InvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal CostValue);
 public sealed record ElectronicStatusDto(Guid DocumentId, string Status, string? ResponseCode, string? ResponseDescription, string? Environment, int Attempts, string? LastError);
 public sealed record InvoiceDto(Guid Id, string DocTypeCode, string Number, Guid OrderId, string OrderNumber, string PartnerName, string PartnerDocType, string? PartnerDocNumber, DateOnly IssueDate, DateOnly DueDate,
-    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines, ElectronicStatusDto? Electronic = null);
+    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines, ElectronicStatusDto? Electronic = null, IReadOnlyList<NoteSummary>? Notes = null);
 public sealed record InvoiceSummary(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, decimal Total);
+
+/// <summary>Motivos admitidos de notas de crédito (catálogo 09) y débito (catálogo 10). Los demás motivos aún no se soportan.</summary>
+public static class NoteReasons
+{
+    public const string Annulment = "01", WrongRuc = "02", ItemDiscount = "05", TotalReturn = "06", ItemReturn = "07", ValueDecrease = "09";
+    public const string Interest = "01", ValueIncrease = "02", Penalty = "03";
+    public static readonly IReadOnlyDictionary<string, string> Credit = new Dictionary<string, string>
+    {
+        [Annulment] = "Anulación de la operación", [WrongRuc] = "Anulación por error en el RUC", [ItemDiscount] = "Descuento por ítem",
+        [TotalReturn] = "Devolución total", [ItemReturn] = "Devolución por ítem", [ValueDecrease] = "Disminución en el valor",
+    };
+    public static readonly IReadOnlyDictionary<string, string> Debit = new Dictionary<string, string>
+    {
+        [Interest] = "Intereses por mora", [ValueIncrease] = "Aumento en el valor", [Penalty] = "Penalidades u otros conceptos",
+    };
+    public static bool IsTotal(string code) => code is Annulment or WrongRuc or TotalReturn;
+    public static bool ReturnsStock(string code) => code is Annulment or WrongRuc or TotalReturn or ItemReturn;
+}
+
+/// <param name="InvoiceLineNo">Notas de crédito parciales: línea del comprobante que se ajusta.</param>
+/// <param name="Quantity">Devolución por ítem: cantidad devuelta.</param>
+/// <param name="Amount">Rebajas y notas de débito: importe sin IGV.</param>
+public sealed record NoteLineInput(int? InvoiceLineNo, decimal? Quantity, decimal? Amount, string? Description, string? Affectation);
+public sealed record NoteRequest(string SeriesCode, string ReasonCode, string Reason, DateOnly? IssueDate, IReadOnlyList<NoteLineInput>? Lines);
+public sealed record NoteLineDto(int LineNo, int? InvoiceLineNo, string ItemCode, string Description, decimal Quantity, decimal UnitValue, string Affectation, decimal NetAmount);
+public sealed record NoteDto(Guid Id, string DocTypeCode, string Number, Guid InvoiceId, string InvoiceNumber, string PartnerName, string ReasonCode, string Reason, DateOnly IssueDate,
+    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber, string? InventoryNumber, IReadOnlyList<NoteLineDto> Lines, ElectronicStatusDto? Electronic = null);
+public sealed record NoteSummary(Guid Id, string DocTypeCode, string Number, string ReasonCode, DateOnly IssueDate, decimal Total);
 
 public sealed record SetupItem(string Key, string? CurrentValue, string SuggestedValue, string SuggestedSource);
 public sealed record SetupStatus(bool Complete, IReadOnlyList<SetupItem> Items);

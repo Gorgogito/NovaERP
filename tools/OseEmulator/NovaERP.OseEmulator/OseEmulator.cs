@@ -164,7 +164,9 @@ public sealed class OseEmulatorGateway : IOseGateway
         if (parts is null) return ("EMU-002", "Nombre de archivo inválido; formato esperado RUC-TT-SSSS-CCCCCCCC.zip.");
         var (doc, xml, openCode, openError) = Open(zipFileName, zip);
         if (doc is null) return (openCode, openError);
-        if (parts.TypeCode is not ("01" or "03")) return ("EMU-004", "El emulador no procesa ese tipo de comprobante.");
+        
+        var expectedRoot = parts.TypeCode switch { "07" => UblInvoiceBuilder.Credit + "CreditNote", "08" => UblInvoiceBuilder.Debit + "DebitNote", _ => UblInvoiceBuilder.Inv + "Invoice" };
+        if (doc.Root!.Name != expectedRoot) return ("EMU-020", "El tipo de documento del XML no coincide con el nombre del archivo.");
 
         var errors = new List<string>();
         doc.Validate(SchemaProvider.Schemas, (_, e) => { if (e.Severity == XmlSeverityType.Error) errors.Add(e.Message); });
@@ -184,11 +186,25 @@ public sealed class OseEmulatorGateway : IOseGateway
     {
         var inv = doc.Root!;
         var id = V(inv.Element(Cbc + "ID"));
-        var typeCode = V(inv.Element(Cbc + "InvoiceTypeCode"));
+        var isNote = name.TypeCode is "07" or "08";
+        var typeCode = isNote ? name.TypeCode : V(inv.Element(Cbc + "InvoiceTypeCode"));
+        var lineName = name.TypeCode switch { "07" => "CreditNoteLine", "08" => "DebitNoteLine", _ => "InvoiceLine" };
+        var quantityName = name.TypeCode switch { "07" => "CreditedQuantity", "08" => "DebitedQuantity", _ => "InvoicedQuantity" };
+        var reference = inv.Element(Cac + "BillingReference")?.Element(Cac + "InvoiceDocumentReference");
+        var reasonCode = V(inv.Element(Cac + "DiscrepancyResponse")?.Element(Cbc + "ResponseCode"));
+        if (isNote)
+        {
+            var refType = V(reference?.Element(Cbc + "DocumentTypeCode")); var refId = V(reference?.Element(Cbc + "ID"));
+            if (refType is not ("01" or "03") || refId.Length == 0) return ("EMU-050", "La nota debe indicar la factura o boleta que modifica.");
+            if (refId[0] != (refType == "03" ? 'B' : 'F') || id.Length == 0 || id[0] != refId[0]) return ("EMU-051", "La serie de la nota debe empezar con la misma letra que el comprobante modificado.");
+            var codes = name.TypeCode == "07" ? new[] { "01", "02", "03", "04", "05", "06", "07", "08", "09", "10" } : ["01", "02", "03"];
+            if (!codes.Contains(reasonCode)) return ("EMU-052", "Motivo de la nota fuera del catálogo.");
+            if (V(inv.Element(Cac + "DiscrepancyResponse")?.Element(Cbc + "Description")).Length == 0) return ("EMU-053", "La nota debe incluir su sustento.");
+        }
         if (typeCode != name.TypeCode) return ("EMU-020", "El tipo de documento del XML no coincide con el nombre del archivo.");
         if (id != $"{name.Series}-{name.Number}" && id != $"{name.Series}-{name.Number:00000000}") return ("EMU-021", "La serie y el correlativo del XML no coinciden con el nombre del archivo.");
         var idParts = id.Split('-');
-        var isBoleta = typeCode == "03";
+        var isBoleta = typeCode == "03" || (isNote && V(reference?.Element(Cbc + "DocumentTypeCode")) == "03");
         if (idParts.Length != 2 || idParts[0].Length != 4 || idParts[0][0] != (isBoleta ? 'B' : 'F') || !idParts[0].All(char.IsAsciiLetterOrDigit) || idParts[0] != idParts[0].ToUpperInvariant())
             return ("EMU-022", "La serie debe tener 4 caracteres alfanuméricos y empezar con F (factura) o B (boleta).");
         if (!long.TryParse(idParts[1], out var corr) || corr < 1 || idParts[1].Length > 8) return ("EMU-023", "El correlativo debe tener de 1 a 8 dígitos y empezar en 1.");
@@ -206,18 +222,18 @@ public sealed class OseEmulatorGateway : IOseGateway
         if (issue < _today().AddDays(-_maxAgeDays)) return ("EMU-030", $"La fecha de emisión excede el plazo de envío ({_maxAgeDays} días) del emulador.");   // regla de plazo propia del emulador, sin verificar
         var currency = V(inv.Element(Cbc + "DocumentCurrencyCode"));
         if (currency is not ("PEN" or "USD" or "EUR")) return ("EMU-031", "Moneda no soportada.");
-        if (inv.Element(Cbc + "InvoiceTypeCode")?.Attribute("listID")?.Value != "0101")
+        if (!isNote && inv.Element(Cbc + "InvoiceTypeCode")?.Attribute("listID")?.Value != "0101")
             return ("EMU-032", "Tipo de operación no soportado por el emulador (solo 0101 venta interna).");
 
         // importes
         var valid = new HashSet<string> { "10", "20", "30" };
         decimal sumTaxed = 0, sumExempt = 0, sumUnaff = 0, sumLineIgv = 0, sumLines = 0;
-        var lines = inv.Elements(Cac + "InvoiceLine").ToList();
+        var lines = inv.Elements(Cac + lineName).ToList();
         if (lines.Count == 0) return ("EMU-040", "La factura debe tener al menos una línea.");
         foreach (var line in lines)
         {
             var net = D(line.Element(Cbc + "LineExtensionAmount"));
-            var qty = D(line.Element(Cbc + "InvoicedQuantity")); var price = D(line.Element(Cac + "Price")?.Element(Cbc + "PriceAmount"));
+            var qty = D(line.Element(Cbc + quantityName)); var price = D(line.Element(Cac + "Price")?.Element(Cbc + "PriceAmount"));
             var code = V(line.Descendants(Cbc + "TaxExemptionReasonCode").FirstOrDefault());
             if (!valid.Contains(code)) return ("EMU-041", $"Afectación del IGV no soportada por el emulador: '{code}'.");
             if (qty <= 0 || price < 0 || net < 0) return ("EMU-042", "Cantidad, precio o importe de línea inválidos.");
@@ -229,7 +245,7 @@ public sealed class OseEmulatorGateway : IOseGateway
         }
         var header = inv.Element(Cac + "TaxTotal");
         var igv = D(header?.Element(Cbc + "TaxAmount"));
-        var monetary = inv.Element(Cac + "LegalMonetaryTotal");
+        var monetary = inv.Element(Cac + (name.TypeCode == "08" ? "RequestedMonetaryTotal" : "LegalMonetaryTotal"));
         var lineExt = D(monetary?.Element(Cbc + "LineExtensionAmount")); var payable = D(monetary?.Element(Cbc + "PayableAmount")); var inclusive = D(monetary?.Element(Cbc + "TaxInclusiveAmount"));
         if (Math.Abs(sumLines - lineExt) > 0.01m) return ("EMU-044", "El total valor de venta no es la suma de los valores de venta por ítem.");
         if (Math.Abs(sumLineIgv - igv) > 0.01m) return ("EMU-045", "El IGV del comprobante no es la suma del IGV por ítem.");
@@ -240,7 +256,9 @@ public sealed class OseEmulatorGateway : IOseGateway
             var expected = scheme switch { "1000" => sumTaxed, "9997" => sumExempt, "9998" => sumUnaff, _ => decimal.MinValue };
             if (Math.Abs(taxable - expected) > 0.01m) return ("EMU-047", $"La base del tributo {scheme} no coincide con las líneas.");
         }
-        return ("0", $"La {(isBoleta ? "Boleta" : "Factura")} numero {id}, ha sido aceptada");
+        if (name.TypeCode == "08" && reasonCode == "03" && sumTaxed + sumExempt > 0) return ("EMU-054", "Las notas de débito por penalidades se emiten como operaciones inafectas.");
+        var what = name.TypeCode switch { "07" => "Nota de Credito", "08" => "Nota de Debito", "03" => "Boleta", _ => "Factura" };
+        return ("0", $"La {what} numero {id}, ha sido aceptada");
     }
 
     private OseResponse Reply(string receiptName, string baseName, string code, string description)

@@ -127,7 +127,38 @@ internal static class Store
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) lines.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.GetString(6), r.GetDecimal(7), r.GetDecimal(8)));
         }
-        return inv with { Lines = lines };
+        var notes = new List<NoteSummary>();
+        await using (var cmd = new NpgsqlCommand("select id, doc_type_code, number, reason_code, issue_date, total from sales.notes where invoice_id = @id order by created_at", c))
+        {
+            cmd.Parameters.AddWithValue("id", id);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) notes.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5)));
+        }
+        return inv with { Lines = lines, Notes = notes };
+    }
+
+    public static async Task<NoteDto?> NoteAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
+    {
+        NoteDto? note;
+        await using (var cmd = new NpgsqlCommand("""
+            select n.id, n.doc_type_code, n.number, n.invoice_id, i.number, i.partner_name, n.reason_code, n.reason, n.issue_date, n.taxable, n.exempt, n.unaffected, n.igv, n.total, n.journal_number, n.inventory_number
+            from sales.notes n join sales.invoices i on i.id = n.invoice_id where n.id = @id
+            """, c))
+        {
+            cmd.Parameters.AddWithValue("id", id);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) return null;
+            note = new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetFieldValue<DateOnly>(8),
+                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetString(14), S(r, 15), []);
+        }
+        var lines = new List<NoteLineDto>();
+        await using (var cmd = new NpgsqlCommand("select line_no, invoice_line_no, item_code, description, quantity, unit_value, affectation, net_amount from sales.note_lines where note_id = @id order by line_no", c))
+        {
+            cmd.Parameters.AddWithValue("id", id);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) lines.Add(new(r.GetInt32(0), r.IsDBNull(1) ? null : r.GetInt32(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), r.GetDecimal(5), r.GetString(6), r.GetDecimal(7)));
+        }
+        return note with { Lines = lines };
     }
 
     public static async Task<IReadOnlyList<InvoiceSummary>> InvoicesAsync(NpgsqlConnection c, int take, CancellationToken ct)

@@ -27,8 +27,11 @@ internal static class SchemaProvider
         var resolver = new EmbeddedResolver();
         var set = new XmlSchemaSet { XmlResolver = resolver };
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = resolver };
-        using var reader = XmlReader.Create("embedded:///maindoc/UBL-Invoice-2.1.xsd", settings);
-        set.Add(null, reader);
+        foreach (var doc in new[] { "Invoice", "CreditNote", "DebitNote" })
+        {
+            using var reader = XmlReader.Create($"embedded:///maindoc/UBL-{doc}-2.1.xsd", settings);
+            set.Add(null, reader);
+        }
         set.Compile();
         return set;
     }

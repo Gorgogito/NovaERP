@@ -20,10 +20,13 @@ public sealed record EInvoiceLine(int LineNo, string ItemCode, string Descriptio
 /// <summary>Datos de un comprobante listos para generar el XML UBL 2.1 (factura 01 o boleta 03).</summary>
 public sealed record EInvoiceData(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime, DateOnly? DueDate,
     string Currency, string OperationType, EInvoiceParty Issuer, EInvoiceParty Customer, decimal IgvRate,
-    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines)
+    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines, NoteReference? Reference = null)
 {
     public string DisplayNumber => $"{Series}-{Number:00000000}";
 }
+
+/// <summary>Comprobante que una nota modifica, con el motivo (catálogos 09 y 10) y su sustento.</summary>
+public sealed record NoteReference(string DocTypeCode, string Number, string ReasonCode, string Reason);
 
 /// <summary>Resultado del envío al OSE. Delivered=false: no hubo respuesta del servicio (reintentable).</summary>
 public sealed record OseResponse(bool Delivered, string? ReceiptFileName, byte[]? ReceiptZip, string? TransportError);
@@ -59,7 +62,8 @@ public static class EDocStatuses { public const string Pending = "pending", Acce
 
 /// <summary>Comprobante a generar (sin el emisor: lo aporta el módulo desde sus datos de configuración).</summary>
 public sealed record EInvoiceRequest(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime, DateOnly? DueDate, string Currency, string OperationType,
-    EInvoiceParty Customer, decimal IgvRate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines);
+    EInvoiceParty Customer, decimal IgvRate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines,
+    NoteReference? Reference = null);
 
 /// <param name="SourceId">Documento de ventas que lo originó (factura, boleta o nota).</param>
 /// <param name="Delivery">"direct" (envío individual) o "summary" (se informa en el resumen diario).</param>

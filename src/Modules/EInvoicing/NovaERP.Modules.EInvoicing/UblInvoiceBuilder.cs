@@ -5,7 +5,7 @@ using NovaERP.Modules.EInvoicing.Contracts;
 namespace NovaERP.Modules.EInvoicing;
 
 /// <summary>
-/// Genera el XML UBL 2.1 de una factura (01) o boleta (03) a partir de <see cref="EInvoiceData"/>. Estructura según el manual del programador y los anexos de
+/// Genera el XML UBL 2.1 de una factura (01), boleta (03), nota de crédito (07) o de débito (08) a partir de <see cref="EInvoiceData"/>. Estructura según el manual del programador y los anexos de
 /// SUNAT leídos (docs/09); los detalles marcados allí como «sin verificar» (CustomizationID, formas de pago a crédito, leyendas) son de la guía XML
 /// vigente, que SUNAT no permitió descargar, y deben contrastarse antes de homologar.
 /// </summary>
@@ -16,6 +16,8 @@ public static class UblInvoiceBuilder
     public static readonly XNamespace Cbc = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
     public static readonly XNamespace Ext = "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2";
     public static readonly XNamespace Ds = "http://www.w3.org/2000/09/xmldsig#";
+    public static readonly XNamespace Credit = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
+    public static readonly XNamespace Debit = "urn:oasis:names:specification:ubl:schema:xsd:DebitNote-2";
     public const string SignatureId = "SignSUNAT";
 
     private static string N(decimal v, int dp = 2) => decimal.Round(v, dp, MidpointRounding.AwayFromZero).ToString("0." + new string('0', dp), CultureInfo.InvariantCulture);
@@ -56,12 +58,16 @@ public static class UblInvoiceBuilder
     /// <summary>XML sin firmar, con el espacio de extensión listo para insertar la firma.</summary>
     public static XDocument Build(EInvoiceData d)
     {
-        if (d.DocTypeCode is not ("01" or "03")) throw new NotSupportedException("Este generador solo produce facturas (01) y boletas (03).");
+        var isNote = d.DocTypeCode is "07" or "08";
+        if (d.DocTypeCode is not ("01" or "03" or "07" or "08")) throw new NotSupportedException($"Tipo de comprobante no soportado: {d.DocTypeCode}.");
+        if (isNote != (d.Reference is not null)) throw new ArgumentException("Solo las notas llevan comprobante de referencia, y es obligatorio.");
+        var rootNs = d.DocTypeCode switch { "07" => Credit, "08" => Debit, _ => Inv };
+        var rootName = d.DocTypeCode switch { "07" => "CreditNote", "08" => "DebitNote", _ => "Invoice" };
         var cur = d.Currency;
         var igvByLine = LineIgv(d.Lines, d.IgvRate, d.Igv);
         var valueTotal = d.Taxable + d.Exempt + d.Unaffected;
 
-        var root = new XElement(Inv + "Invoice",
+        var root = new XElement(rootNs + rootName,
             new XAttribute(XNamespace.Xmlns + "cac", Cac), new XAttribute(XNamespace.Xmlns + "cbc", Cbc), new XAttribute(XNamespace.Xmlns + "ext", Ext), new XAttribute(XNamespace.Xmlns + "ds", Ds),
             new XElement(Ext + "UBLExtensions", new XElement(Ext + "UBLExtension", new XElement(Ext + "ExtensionContent"))),
             new XElement(Cbc + "UBLVersionID", "2.1"),
@@ -69,12 +75,17 @@ public static class UblInvoiceBuilder
             new XElement(Cbc + "ID", d.DisplayNumber),
             new XElement(Cbc + "IssueDate", d.IssueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
             new XElement(Cbc + "IssueTime", d.IssueTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)));
-        if (d.DueDate is { } due) root.Add(new XElement(Cbc + "DueDate", due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        if (!isNote && d.DueDate is { } due) root.Add(new XElement(Cbc + "DueDate", due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        if (!isNote) root.Add(new XElement(Cbc + "InvoiceTypeCode", new XAttribute("listID", d.OperationType), d.DocTypeCode));
         root.Add(
-            new XElement(Cbc + "InvoiceTypeCode", new XAttribute("listID", d.OperationType), d.DocTypeCode),
             new XElement(Cbc + "Note", new XAttribute("languageLocaleID", "1000"), AmountInWords.Of(d.Total, cur)),
             new XElement(Cbc + "DocumentCurrencyCode", cur),
-            new XElement(Cbc + "LineCountNumeric", d.Lines.Count),
+            new XElement(Cbc + "LineCountNumeric", d.Lines.Count));
+        if (d.Reference is { } note)
+            root.Add(
+                new XElement(Cac + "DiscrepancyResponse", new XElement(Cbc + "ReferenceID", note.Number), new XElement(Cbc + "ResponseCode", note.ReasonCode), new XElement(Cbc + "Description", note.Reason)),
+                new XElement(Cac + "BillingReference", new XElement(Cac + "InvoiceDocumentReference", new XElement(Cbc + "ID", note.Number), new XElement(Cbc + "DocumentTypeCode", note.DocTypeCode))));
+        root.Add(
             new XElement(Cac + "Signature",
                 new XElement(Cbc + "ID", SignatureId),
                 new XElement(Cac + "SignatoryParty",
@@ -84,7 +95,8 @@ public static class UblInvoiceBuilder
             Party(Cac + "AccountingSupplierParty", d.Issuer, true),
             Party(Cac + "AccountingCustomerParty", d.Customer, false));
 
-        if (d.OnCredit && d.DueDate is { } dd)
+        if (isNote) { }
+        else if (d.OnCredit && d.DueDate is { } dd)
         {
             root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "FormaPago"), new XElement(Cbc + "PaymentMeansID", "Credito"), Amount(Cbc + "Amount", d.Total, cur)));
             root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "FormaPago"), new XElement(Cbc + "PaymentMeansID", "Cuota001"), Amount(Cbc + "Amount", d.Total, cur),
@@ -101,17 +113,19 @@ public static class UblInvoiceBuilder
         }
         Sub("taxed", d.Taxable, d.Igv); Sub("exempt", d.Exempt, 0m); Sub("unaffected", d.Unaffected, 0m);
         root.Add(taxTotal);
-        root.Add(new XElement(Cac + "LegalMonetaryTotal",
+        root.Add(new XElement(Cac + (d.DocTypeCode == "08" ? "RequestedMonetaryTotal" : "LegalMonetaryTotal"),
             Amount(Cbc + "LineExtensionAmount", valueTotal, cur), Amount(Cbc + "TaxInclusiveAmount", d.Total, cur), Amount(Cbc + "PayableAmount", d.Total, cur)));
+        var lineName = d.DocTypeCode switch { "07" => "CreditNoteLine", "08" => "DebitNoteLine", _ => "InvoiceLine" };
+        var quantityName = d.DocTypeCode switch { "07" => "CreditedQuantity", "08" => "DebitedQuantity", _ => "InvoicedQuantity" };
 
         for (var i = 0; i < d.Lines.Count; i++)
         {
             var l = d.Lines[i]; var igv = igvByLine[i];
             var gross = decimal.Round(l.Quantity * l.UnitValue, 2, MidpointRounding.AwayFromZero);
             var unitWithTax = l.Affectation == "taxed" ? l.UnitValue * (1 + d.IgvRate) : l.UnitValue;
-            var line = new XElement(Cac + "InvoiceLine",
+            var line = new XElement(Cac + lineName,
                 new XElement(Cbc + "ID", l.LineNo),
-                new XElement(Cbc + "InvoicedQuantity", new XAttribute("unitCode", l.UnitCode), N(l.Quantity, 4)),
+                new XElement(Cbc + quantityName, new XAttribute("unitCode", l.UnitCode), N(l.Quantity, 4)),
                 Amount(Cbc + "LineExtensionAmount", l.NetAmount, cur),
                 new XElement(Cac + "PricingReference", new XElement(Cac + "AlternativeConditionPrice", Amount(Cbc + "PriceAmount", unitWithTax, cur, 6), new XElement(Cbc + "PriceTypeCode", "01"))));
             if (l.DiscountPct > 0)

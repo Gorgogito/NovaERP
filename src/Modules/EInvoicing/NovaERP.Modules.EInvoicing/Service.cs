@@ -25,14 +25,14 @@ internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, IC
         var issuer = await IssuerAsync(c, tx, ct);
         if (issuer is null) return new(null, "Faltan los datos del emisor (RUC y razón social) de facturación electrónica.");
         var data = new EInvoiceData(r.DocTypeCode, r.Series, r.Number, r.IssueDate, r.IssueTime, r.DueDate, r.Currency, r.OperationType,
-            new("6", issuer.Ruc, issuer.LegalName, issuer.TradeName, issuer.Address), r.Customer, r.IgvRate, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.OnCredit, r.Lines);
+            new("6", issuer.Ruc, issuer.LegalName, issuer.TradeName, issuer.Address), r.Customer, r.IgvRate, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.OnCredit, r.Lines, r.Reference);
         using var ms = new MemoryStream();
         UblInvoiceBuilder.Build(data).Save(ms);
         var id = Guid.NewGuid();
         // Las boletas (y sus notas, serie B) no se envían una a una: se informan en el resumen diario.
         var delivery = r.Series.StartsWith('B') ? "summary" : "direct";
         var summary = delivery == "summary"
-            ? System.Text.Json.JsonSerializer.Serialize(new SummaryData(r.Customer.DocType, r.Customer.DocNumber, r.Currency, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total), Json) : null;
+            ? System.Text.Json.JsonSerializer.Serialize(new SummaryData(r.Customer.DocType, r.Customer.DocNumber, r.Currency, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.Reference?.DocTypeCode, r.Reference?.Number), Json) : null;
         await using var cmd = new NpgsqlCommand("insert into einvoicing.documents(id, source_id, doc_type_code, series, number, xml_unsigned, status, delivery, issue_date, summary_data) values (@id, @src, @t, @s, @n, @x, 'pending', @dl, @d, @sd::jsonb)", c, tx);
         cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("src", sourceId); cmd.Parameters.AddWithValue("t", r.DocTypeCode);
         cmd.Parameters.AddWithValue("s", r.Series); cmd.Parameters.AddWithValue("n", r.Number); cmd.Parameters.AddWithValue("x", ms.ToArray());
