@@ -21,6 +21,7 @@ export const AccPerms = {
   PeriodsManage: 'accounting.periods.manage', ReportsRead: 'accounting.reports.read',
 } as const
 export interface AccountDto { code: string; name: string; nature: 'debit' | 'credit'; isPosting: boolean; isActive: boolean }
+export interface DestinationRule { sourcePrefix: string; shares: { targetCode: string; percent: number }[] }
 export interface PeriodDto { year: number; month: number; status: 'open' | 'closed' }
 export interface JournalLineDto { lineNo: number; accountCode: string; accountName: string; debit: number; credit: number; description: string | null }
 export interface JournalEntryDto { id: string; number: string; date: string; description: string; sourceType: string; reversesId: string | null; isReversed: boolean; totalDebit: number; totalCredit: number; lines: JournalLineDto[] }

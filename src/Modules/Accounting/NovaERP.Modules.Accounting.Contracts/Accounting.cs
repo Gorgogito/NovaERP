@@ -97,3 +97,8 @@ public interface IPeriodCloseGuard
 {
     Task<IReadOnlyList<string>> BlockersAsync(NpgsqlConnection c, int year, int month, CancellationToken ct = default);
 }
+
+public sealed record DestinationShare(string TargetCode, decimal Percent);
+/// <summary>Reparto de las cuentas de gasto que empiezan con un prefijo (p. ej. 63) entre cuentas de la clase 9.</summary>
+public sealed record DestinationRule(string SourcePrefix, IReadOnlyList<DestinationShare> Shares);
+public sealed record DestinationResult(Guid EntryId, string Number, decimal Amount);

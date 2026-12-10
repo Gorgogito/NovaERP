@@ -21,3 +21,7 @@
 El Libro Diario y el Mayor electrónicos piden, por línea, el documento de identidad del tercero y el comprobante (tipo, serie, número, fechas). `JournalLineDraft.Document` (o el del asiento, que se aplica a todas sus líneas) los guarda; los contra-asientos los copian. Tesorería registra una línea por documento cancelado, sin agrupar. `journal_entries.kind` distingue apertura, movimiento y cierre. Los asientos anteriores quedan sin estos datos (son de solo añadir).
 
 Correcciones del mismo día (docs/contabilidad/criterios-contables.md): los servicios van a la 703 (la 704 es subproductos); el contra-asiento de una baja lleva la fecha del comprobante si el periodo está abierto; desde 2027 el plazo de baja se cuenta desde la generación.
+
+## Asientos de destino (2026-12-10)
+
+Reparto por prefijo de cuenta de gasto (62 a 68) entre cuentas de la clase 9, con abono a la 79. Se generan por mes, una vez (para rehacerlos se revierte el asiento). Se ven en Periodos. La 79 no cuenta como ingreso en los reportes. La plantilla agrega 94, 95 y 97; una empresa existente debe volver a cargarla. Que la empresa esté obligada a usar la clase 9 lo confirma su contador.

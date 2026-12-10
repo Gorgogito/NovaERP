@@ -72,7 +72,7 @@ internal static class ReportQueries
             from accounting.journal_lines l
             join accounting.journal_entries e on e.id = l.entry_id
             join accounting.accounts a on a.code = l.account_code
-            where left(a.code, 1) = any(@cl) and e.entry_date <= @t and (@f::date is null or e.entry_date >= @f::date)
+            where left(a.code, 1) = any(@cl) and a.code not like '79%' and e.entry_date <= @t and (@f::date is null or e.entry_date >= @f::date)
             group by a.code, a.name having sum(l.debit) + sum(l.credit) > 0 order by a.code
             """, c);
         q.Parameters.AddWithValue("cl", classes.Select(ch => ch.ToString()).ToArray());

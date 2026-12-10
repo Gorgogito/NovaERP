@@ -83,3 +83,6 @@
 75;Otros ingresos de gestión;credit
 77;Ingresos financieros;credit
 79;Cargas imputables a cuentas de costos y gastos;credit
+94;Gastos de administración;debit
+95;Gastos de ventas;debit
+97;Gastos financieros;debit

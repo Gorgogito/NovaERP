@@ -68,6 +68,8 @@ internal static partial class AccountingEndpoints
                 return Results.Ok(res);
             })).RequireAuthorization(AccountingPermissions.AccountsManage);
 
+        MapDestinations(g);
+
         // ---------- periodos ----------
         g.MapGet("/periods", (HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c =>
