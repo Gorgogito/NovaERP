@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { Permissions, type ParameterDto } from '../api/types'
+import { todayPe } from '../dates'
 
 export default function Parameters() {
   const { can } = useSession()
   const p = useLoad<ParameterDto>('/api/parameters')
-  const [f, setF] = useState({ key: '', validFrom: new Date().toISOString().slice(0, 10), value: '', source: '' })
+  const [f, setF] = useState({ key: '', validFrom: todayPe(), value: '', source: '' })
   const add = (e: FormEvent) => { e.preventDefault(); void p.act(() => p.api.request('/api/parameters', { method: 'POST', body: f })) }
   return (
     <section>

@@ -6,6 +6,7 @@ using Npgsql;
 using NovaERP.Modules.Inventory.Contracts;
 using NovaERP.Modules.MasterData.Contracts;
 using NovaERP.Modules.Platform.Contracts;
+using NovaERP.BuildingBlocks;
 
 namespace NovaERP.Modules.Inventory;
 
@@ -82,7 +83,7 @@ internal static partial class Endpoints
             {
                 var ct = ctx.RequestAborted;
                 await using var tx = await c.BeginTransactionAsync(ct);
-                var (res, msg, status) = await svc.ReverseAsync(c, tx, id, r.Date ?? DateOnly.FromDateTime(DateTime.UtcNow), r.Reason, CurrentUser.Id(ctx), ct);
+                var (res, msg, status) = await svc.ReverseAsync(c, tx, id, r.Date ?? PeruTime.Today, r.Reason, CurrentUser.Id(ctx), ct);
                 if (status == 404) return Results.NotFound();
                 if (status != 201) return Problem(status, msg ?? "No se pudo revertir.");
                 await audit.WriteAsync(c, tx, ctx, "inventory.reverse", "movement", id.ToString(), new { reversal = res!.Movement!.Number, r.Reason }, ct);

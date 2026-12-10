@@ -11,6 +11,7 @@ using NovaERP.Modules.Inventory.Contracts;
 using NovaERP.Modules.MasterData.Contracts;
 using NovaERP.Modules.Platform.Contracts;
 using NovaERP.Modules.Sales.Contracts;
+using NovaERP.BuildingBlocks;
 
 namespace NovaERP.Modules.Sales;
 
@@ -18,7 +19,7 @@ internal static partial class Endpoints
 {
     private const string ApprovalDocType = "sales.order";
     private static IResult Problem(int status, string m) => Results.Problem(m, statusCode: status);
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static DateOnly Today => PeruTime.Today;
 
     [GeneratedRegex("^[FB][A-Z0-9]{3}$")] private static partial Regex InvoiceSeries();
 
@@ -101,8 +102,8 @@ internal static partial class Endpoints
                 return Results.Ok(await Store.DetailAsync(c, null, id, ct));
             })).RequireAuthorization(SalesPermissions.Confirm);
 
-        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv) =>
-            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv))).RequireAuthorization(SalesPermissions.Invoice);
+        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners) =>
+            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, partners))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
@@ -197,7 +198,7 @@ internal static partial class Endpoints
 
     // ---------- facturación: salida de stock + costo de ventas + asiento + comprobante, todo en una transacción ----------
     private static async Task<IResult> Invoice(Guid id, InvoiceRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
-        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv)
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners)
     {
         var ct = ctx.RequestAborted;
         if (r.SeriesCode is null || !InvoiceSeries().IsMatch(r.SeriesCode)) return Problem(400, "Serie inválida: F más tres letras o dígitos para facturas (p. ej. F001), B para boletas (p. ej. B001).");
@@ -212,7 +213,8 @@ internal static partial class Endpoints
         if (h is null) return Results.NotFound();
         if (h.DocType != SalesDocTypes.Order || h.Status != OrderStatuses.Confirmed) return Problem(409, "Solo se factura un pedido confirmado (y aprobado, si lo requería).");
         if (issue < h.IssueDate) return Problem(400, "La factura no puede tener fecha anterior al pedido.");
-        var due = r.DueDate ?? issue;
+        // Sin vencimiento explícito se aplica el plazo de pago del cliente.
+        var due = r.DueDate ?? issue.AddDays((await partners.GetAsync(c, h.PartnerId, ct))?.PaymentTermsDays ?? 0);
         if (due < issue) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
         if (!isBoleta && (h.PartnerDocType != "6" || !PeruDocuments.IsValidRuc(h.PartnerDocNumber)))
             return Problem(409, "Una factura requiere un cliente con RUC válido. Para clientes con DNI u otro documento emita una boleta (serie B).");

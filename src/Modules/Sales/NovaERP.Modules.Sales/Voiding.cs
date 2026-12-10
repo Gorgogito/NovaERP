@@ -7,6 +7,7 @@ using NovaERP.Modules.EInvoicing.Contracts;
 using NovaERP.Modules.Inventory.Contracts;
 using NovaERP.Modules.Platform.Contracts;
 using NovaERP.Modules.Sales.Contracts;
+using NovaERP.BuildingBlocks;
 
 namespace NovaERP.Modules.Sales;
 
@@ -72,7 +73,7 @@ internal sealed class SalesVoidingListener(IJournalPosting journal, IInventoryPo
             entry = r.IsDBNull(0) ? null : r.GetGuid(0); movement = r.IsDBNull(1) ? null : r.GetGuid(1); number = r.GetString(2);
         }
         if (entry is null) return $"El comprobante {number} no tiene asiento que revertir.";
-        var date = DateOnly.FromDateTime(DateTime.UtcNow);
+        var date = PeruTime.Today;
         var text = $"Anulación de {number}: {reason}";
 
         PostedMovement? back = null;

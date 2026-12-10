@@ -102,7 +102,7 @@ public class VoidingTests() : InvoicingTestBase("void")
     {
         await Prepare();
         var inv = await Issue(await ConfirmedOrder());
-        var now = DateTime.UtcNow;
+        var now = DateTime.UtcNow.AddHours(-5);        // la reversa se fecha en hora de Perú
         await using var conn = new NpgsqlConnection(TenantConn); await conn.OpenAsync();
         await using (var close = new NpgsqlCommand($"insert into accounting.periods(year, month, status) values ({now.Year}, {now.Month}, 'closed') on conflict (year, month) do update set status = 'closed'", conn))
             await close.ExecuteNonQueryAsync();

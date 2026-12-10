@@ -3,6 +3,7 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt, toCents } from '../money'
 import { AccPerms, type AccountDto, type JournalEntryDto, type JournalEntrySummary } from '../api/types'
+import { todayPe } from '../dates'
 
 interface Line { account: string; debit: string; credit: string }
 const blank = (): Line => ({ account: '', debit: '', credit: '' })
@@ -13,7 +14,7 @@ export default function Entries() {
   const accounts = useLoad<AccountDto>('/api/accounting/accounts?onlyActive=true')
   const [detail, setDetail] = useState<JournalEntryDto | null>(null)
   const [open, setOpen] = useState(false)
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(() => todayPe())
   const [desc, setDesc] = useState('')
   const [lines, setLines] = useState<Line[]>([blank(), blank()])
   const [err, setErr] = useState<string | null>(null)

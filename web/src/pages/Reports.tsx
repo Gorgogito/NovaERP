@@ -3,9 +3,10 @@ import { Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import type { BalanceSheetDto, IncomeStatementDto, LedgerDto, StatementSection, TrialBalanceDto } from '../api/types'
+import { todayPe } from '../dates'
 
 type Kind = 'trial' | 'ledger' | 'income' | 'balance'
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => todayPe()
 const yearStart = () => `${new Date().getFullYear()}-01-01`
 
 const Section = ({ s }: { s: StatementSection }) => (

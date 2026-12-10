@@ -3,6 +3,7 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { InvPerms, MOVEMENT_KINDS, type ItemDto, type MovementDto, type MovementSummary, type WarehouseDto } from '../api/types'
+import { todayPe } from '../dates'
 
 interface Line { itemId: string; warehouseId: string; toWarehouseId: string; quantity: string; unitCost: string }
 const blank = (): Line => ({ itemId: '', warehouseId: '', toWarehouseId: '', quantity: '', unitCost: '' })
@@ -16,7 +17,7 @@ export default function Movements() {
   const [detail, setDetail] = useState<MovementDto | null>(null)
   const [open, setOpen] = useState(false)
   const [kind, setKind] = useState('receipt')
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(() => todayPe())
   const [reason, setReason] = useState('')
   const [lines, setLines] = useState<Line[]>([blank()])
   const [err, setErr] = useState<string | null>(null)

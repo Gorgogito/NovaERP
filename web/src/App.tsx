@@ -41,10 +41,10 @@ function Shell() {
   const pages: Record<Page, React.ReactNode> = { users: <Users />, roles: <Roles />, audit: <Audit />, currencies: <Currencies />, series: <Series />, parameters: <Parameters />, udf: <Udf />, accounts: <Accounts />, entries: <Entries />, periods: <Periods />, reports: <Reports />, partners: <Partners />, items: <Items />, crm: <Crm />, warehouses: <Warehouses />, stock: <Stock />, movements: <Movements />, sales: <Sales />, approvals: <Approvals />, einvoicing: <EInvoicing /> }
   return (
     <div style={{ fontFamily: 'system-ui, sans-serif', margin: '1.5rem auto', maxWidth: 960 }}>
-      <header style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+      <header style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <strong>NovaERP · {me.tenant}</strong>
-        <nav style={{ display: 'flex', gap: 8, flex: 1 }}>{allowed.map(([k, label]) => <button key={k} onClick={() => setPage(k)} aria-current={current?.[0] === k}>{label}</button>)}</nav>
-        <span>{me.displayName}</span><button onClick={() => void signOut()}>Salir</button>
+        <nav style={{ display: 'flex', gap: 6, flex: '1 1 100%', order: 1, flexWrap: 'wrap' }}>{allowed.map(([k, label]) => <button key={k} onClick={() => setPage(k)} aria-current={current?.[0] === k}>{label}</button>)}</nav>
+        <span style={{ marginLeft: 'auto' }}>{me.displayName}</span><button onClick={() => void signOut()}>Salir</button>
       </header>
       {!current ? <p>No tiene permisos para ningún módulo.</p> : pages[current[0]]}
     </div>

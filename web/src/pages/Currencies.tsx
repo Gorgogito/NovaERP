@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { Permissions, type CurrencyDto, type ExchangeRateDto } from '../api/types'
+import { todayPe } from '../dates'
 
 export default function Currencies() {
   const { can } = useSession()
@@ -9,7 +10,7 @@ export default function Currencies() {
   const cur = useLoad<CurrencyDto>('/api/currencies')
   const rates = useLoad<ExchangeRateDto>('/api/exchange-rates?take=30')
   const [nc, setNc] = useState({ code: '', name: '', symbol: '', decimals: 2 })
-  const [nr, setNr] = useState({ currencyCode: '', rateDate: new Date().toISOString().slice(0, 10), buy: '', sell: '' })
+  const [nr, setNr] = useState({ currencyCode: '', rateDate: todayPe(), buy: '', sell: '' })
 
   const addCur = (e: FormEvent) => { e.preventDefault(); void cur.act(() => cur.api.request('/api/currencies', { method: 'POST', body: { ...nc, code: nc.code.toUpperCase(), isActive: true } })).then((ok) => ok && setNc({ code: '', name: '', symbol: '', decimals: 2 })) }
   const addRate = (e: FormEvent) => { e.preventDefault(); void rates.act(() => rates.api.request('/api/exchange-rates', { method: 'PUT', body: { currencyCode: nr.currencyCode, rateDate: nr.rateDate, buy: Number(nr.buy), sell: Number(nr.sell), source: 'manual' } })) }

@@ -2,13 +2,14 @@ using System.Xml.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NovaERP.Modules.EInvoicing.Contracts;
+using NovaERP.BuildingBlocks;
 
 namespace NovaERP.Modules.EInvoicing;
 
 /// <summary>Envíos agrupados (resumen diario): se generan, se firman, se envían (ticket) y se consulta su resultado.</summary>
 internal sealed partial class ElectronicInvoicingService
 {
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-5));   // hora de Perú
+    private static DateOnly Today => PeruTime.Today;
 
     private const string BatchCols = "b.id, b.kind, b.issue_date, b.seq, b.reference_date, b.status, b.ticket, b.response_code, b.response_description, b.environment, b.attempts, b.last_error, (select count(*) from einvoicing.batch_items i where i.batch_id = b.id)::int, b.created_at";
 
@@ -277,7 +278,7 @@ internal sealed partial class ElectronicInvoicingService
             q.Parameters.AddWithValue("id", doc.Id);
             await using var r = await q.ExecuteReaderAsync(ct);
             await r.ReadAsync(ct);
-            issued = r.GetFieldValue<DateOnly>(0); acceptedOn = DateOnly.FromDateTime(r.GetFieldValue<DateTimeOffset>(1).UtcDateTime.AddHours(-5)); series = r.GetString(2); number = r.GetInt64(3); summary = r.IsDBNull(4) ? null : r.GetString(4);
+            issued = r.GetFieldValue<DateOnly>(0); acceptedOn = PeruTime.DateOf(r.GetFieldValue<DateTimeOffset>(1)); series = r.GetString(2); number = r.GetInt64(3); summary = r.IsDBNull(4) ? null : r.GetString(4);
         }
         if (Today.DayNumber - acceptedOn.DayNumber > VoidingDays)
             return new(null, $"Pasó el plazo de {VoidingDays} días para anular: corrija con una nota de crédito.");

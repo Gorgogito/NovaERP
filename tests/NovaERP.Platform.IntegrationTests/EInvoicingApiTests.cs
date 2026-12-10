@@ -61,6 +61,14 @@ public abstract class InvoicingTestBase(string slug) : TenantApiTestBase(slug)
 public class EInvoicingApiTests() : InvoicingTestBase("einv")
 {
     [RequiresPostgresFact]
+    public async Task Sin_vencimiento_se_aplica_el_plazo_de_pago_del_cliente()
+    {
+        await Prepare();                                                                    // cliente a 30 días
+        Assert.Equal(D.AddDays(30), (await Issue(await ConfirmedOrder())).DueDate);
+        Assert.Equal(D, (await Issue(await ConfirmedOrder(), due: D)).DueDate);             // el indicado manda
+    }
+
+    [RequiresPostgresFact]
     public async Task Factura_emitida_se_firma_se_envia_y_queda_aceptada_con_CDR_de_simulacion()
     {
         await Prepare();

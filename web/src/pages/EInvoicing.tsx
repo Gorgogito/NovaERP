@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { EInvPerms, EDOC_STATUS, BATCH_STATUS, DOC_NAME, type BatchInfo, type ElectronicDoc, type IssuerDto } from '../api/types'
+import { todayPe } from '../dates'
 
 const save = (blob: Blob, name: string) => {
   const url = URL.createObjectURL(blob); const a = document.createElement('a')
@@ -13,7 +14,7 @@ export default function EInvoicing() {
   const [filter, setFilter] = useState('')
   const docs = useLoad<ElectronicDoc>(`/api/einvoicing/documents?take=100${filter ? `&status=${filter}` : ''}`)
   const batches = useLoad<BatchInfo>('/api/einvoicing/batches?take=50')
-  const [day, setDay] = useState(() => new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10))   // fecha de Perú
+  const [day, setDay] = useState(() => todayPe())
   const [issuer, setIssuer] = useState<IssuerDto>({ ruc: '', legalName: '', tradeName: '', address: '' })
   const [issuerSaved, setIssuerSaved] = useState<boolean | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -93,7 +94,7 @@ export default function EInvoicing() {
             <button onClick={() => void downloadBatch(b, 'xml')}>XML</button>
             {(b.status === 'accepted' || b.status === 'rejected') && <button onClick={() => void downloadBatch(b, 'cdr')}>CDR</button>}
           </td></tr>)}</tbody></table>
-      {docs.data.some((d) => d.status === 'rejected') && <p><small>Un comprobante rechazado no se reenvía: debe corregirse con una nota de crédito y un comprobante nuevo (aún no disponible).</small></p>}
+      {docs.data.some((d) => d.status === 'rejected') && <p><small>Un comprobante rechazado no se reenvía ni admite notas. El ERP todavía no puede revertir su venta.</small></p>}
     </section>
   )
 }

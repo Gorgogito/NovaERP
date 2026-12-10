@@ -3,6 +3,7 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import type { KardexDto, StockRow } from '../api/types'
+import { todayPe } from '../dates'
 
 const q4 = (n: number) => n.toLocaleString('es-PE', { maximumFractionDigits: 4 })
 
@@ -11,7 +12,7 @@ export default function Stock() {
   const stock = useLoad<StockRow>('/api/inventory/stock')
   const [kardex, setKardex] = useState<KardexDto | null>(null)
   const [from, setFrom] = useState(`${new Date().getFullYear()}-01-01`)
-  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10))
+  const [to, setTo] = useState(() => todayPe())
   const [sel, setSel] = useState<StockRow | null>(null)
   const [err, setErr] = useState<string | null>(null)
 

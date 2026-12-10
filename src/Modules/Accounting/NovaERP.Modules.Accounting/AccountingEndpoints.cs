@@ -8,6 +8,7 @@ using NovaERP.Modules.Accounting.Contracts;
 using NovaERP.Modules.Accounting.Journal;
 using NovaERP.Modules.Accounting.Reports;
 using NovaERP.Modules.Platform.Contracts;
+using NovaERP.BuildingBlocks;
 
 namespace NovaERP.Modules.Accounting;
 
@@ -107,7 +108,7 @@ internal static partial class AccountingEndpoints
             {
                 var ct = ctx.RequestAborted;
                 await using var tx = await c.BeginTransactionAsync(ct);
-                var (res, msg, status) = await svc.ReverseAsync(c, tx, id, r.Date ?? DateOnly.FromDateTime(DateTime.UtcNow), r.Reason, CurrentUser.Id(ctx), ct);
+                var (res, msg, status) = await svc.ReverseAsync(c, tx, id, r.Date ?? PeruTime.Today, r.Reason, CurrentUser.Id(ctx), ct);
                 if (status == 404) return Results.NotFound();
                 if (status != 201) return Problem(status, msg ?? "No se pudo revertir.");
                 await audit.WriteAsync(c, tx, ctx, "journal.reverse", "journal_entry", id.ToString(), new { reversal = res!.Entry!.Number, r.Reason }, ct);
