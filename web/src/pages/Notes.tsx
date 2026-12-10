@@ -48,7 +48,7 @@ export default function Notes({ invoice, onIssued, onVoid, onRevert }: { invoice
               ? <button type="button" onClick={() => onRevert(n.id)}>Revertir</button>
               : <button type="button" onClick={() => onVoid(n.id)}>Anular</button>)}</>}</td></tr>)}</tbody></table>}
       {last && <p role="status">{DOC_NAME[last.docTypeCode]} {last.number} emitida: {EDOC_STATUS[last.electronic?.status ?? ''] ?? '—'}</p>}
-      {can(SalesPerms.Invoice) && !kind && !invoice.electronic?.voidedAt && !invoice.electronic?.voidPending && <div style={{ display: 'flex', gap: 8 }}>
+      {can(SalesPerms.Invoice) && !kind && invoice.electronic?.status === 'accepted' && !invoice.electronic.voidedAt && !invoice.electronic.voidPending && <div style={{ display: 'flex', gap: 8 }}>
         <button onClick={() => open('credit')}>Nota de crédito</button><button onClick={() => open('debit')}>Nota de débito</button></div>}
       {kind && <form onSubmit={(e) => void submit(e)} style={{ border: '1px solid #ccc', padding: 12, display: 'grid', gap: 8 }}>
         <strong>{kind === 'credit' ? 'Nueva nota de crédito' : 'Nueva nota de débito'}</strong>

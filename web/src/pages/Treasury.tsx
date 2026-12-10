@@ -36,7 +36,15 @@ export default function Treasury() {
   const mayPay = can(kind === 'receivable' ? TreasuryPerms.Collect : TreasuryPerms.Pay)
   const selected = Object.entries(amounts)
   const total = selected.reduce((s, [, v]) => s + (Number(v) || 0), 0)
-  const switchKind = (k: Kind) => { setKind(k); setAmounts({}); setReversing(null); setErr(null); setMsg(null) }
+  const switchKind = (k: Kind) => { setKind(k); setAcceptCash(false); setAmounts({}); setReversing(null); setErr(null); setMsg(null) }
+  // Retención que se descontará al pagar (misma regla que el servidor: sobre el acumulado pagado).
+  const cents = (v: number) => Math.round(v * 100 + 1e-7) / 100
+  const withheld = kind === 'payable' ? selected.reduce((sum, [id, v]) => {
+    const i = items.data.find((x) => x.id === id)
+    if (!i?.withholdingRate || !(Number(v) > 0)) return sum
+    const paid = i.amount + i.adjusted - i.balance
+    return sum + cents((paid + Number(v)) * i.withholdingRate) - cents(paid * i.withholdingRate)
+  }, 0) : 0
   const toggle = (i: OpenItemDto, on: boolean) => {
     const next = { ...amounts }
     if (on) next[i.id] = String(i.balance); else delete next[i.id]
@@ -46,7 +54,7 @@ export default function Treasury() {
   const pay = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
     const p = await api.request<PaymentSummary>('/api/treasury/payments', { method: 'POST', body: {
       date, accountId, method, reference: reference || null, acceptNonDeductible: method === 'cash' && acceptCash, lines: selected.map(([openItemId, v]) => ({ openItemId, amount: Number(v) })) } })
-    setAmounts({}); setReference(''); await refresh()
+    setAmounts({}); setReference(''); setAcceptCash(false); await refresh()
     setMsg(`${p.flow === 'in' ? 'Cobro' : 'Pago'} ${p.number} registrado por ${fmt(p.amount)}.`)
   }) }
   const saveAccount = (e: FormEvent) => { e.preventDefault(); if (!account) return; void wrap(async () => {
@@ -69,7 +77,7 @@ export default function Treasury() {
       <div style={{ display: 'flex', gap: 8 }}>
         <button onClick={() => switchKind('receivable')} aria-current={kind === 'receivable'}>Por cobrar</button>
         <button onClick={() => switchKind('payable')} aria-current={kind === 'payable'}>Por pagar</button>
-        {can(TreasuryPerms.Setup) && <button onClick={() => setOpenings(!openings)} aria-expanded={openings}>Saldos iniciales</button>}
+        {can(TreasuryPerms.Setup) && <button onClick={() => { setOpenings(!openings); setMsg(null) }} aria-expanded={openings}>Saldos iniciales</button>}
       </div>
       <Err msg={err ?? items.err ?? accounts.err} />
       {msg && <p role="status">{msg}</p>}
@@ -90,6 +98,7 @@ export default function Treasury() {
         <input placeholder="N.º de operación" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Fecha" />
         <strong>Total {fmt(Math.abs(total))}</strong>
+        {withheld > 0 && <span>Retención {fmt(withheld)} · <strong>sale de caja {fmt(total - withheld)}</strong></span>}
         {kind === 'payable' && method === 'cash' && <label><input type="checkbox" checked={acceptCash} onChange={(e) => setAcceptCash(e.target.checked)} /> Pagar en efectivo aunque supere el umbral de bancarización (sin deducción ni crédito fiscal)</label>}
         <button>Registrar {kind === 'receivable' ? 'cobro' : 'pago'}</button>
       </form>}

@@ -99,7 +99,8 @@ internal static partial class Endpoints
     private static async Task<IReadOnlyList<OpenItemDto>> OpenItemsAsync(NpgsqlConnection c, string kind, Guid? partnerId, bool all, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
-            select id, source_id, kind, partner_id, partner_name, doc_type, number, issue_date, due_date, amount, adjusted, applied, balance, on_hold
+            select id, source_id, kind, partner_id, partner_name, doc_type, number, issue_date, due_date, amount, adjusted, applied, balance, on_hold,
+                   (select i.withholding_rate from treasury.open_items i where i.id = balances.id)
             from treasury.balances where kind = @k and (@p::uuid is null or partner_id = @p::uuid) and (@all or balance <> 0)
             order by due_date, number limit 500
             """, c);
@@ -111,7 +112,7 @@ internal static partial class Endpoints
         {
             var due = r.GetFieldValue<DateOnly>(8);
             list.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetFieldValue<DateOnly>(7), due,
-                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), Math.Max(0, today.DayNumber - due.DayNumber), r.GetBoolean(13)));
+                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), Math.Max(0, today.DayNumber - due.DayNumber), r.GetBoolean(13), r.GetDecimal(14)));
         }
         return list;
     }
