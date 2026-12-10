@@ -10,7 +10,8 @@ public static class MovementValidator
     public static IReadOnlyList<string> Validate(MovementDraft d)
     {
         var errors = new List<string>();
-        if (!MovementKinds.Postable.Contains(d.Kind)) { errors.Add($"Tipo de movimiento inválido. Use: {string.Join(", ", MovementKinds.Postable)}."); return errors; }
+        var adjustment = d.Kind == MovementKinds.ValueAdjustment;
+        if (!adjustment && !MovementKinds.Postable.Contains(d.Kind)) { errors.Add($"Tipo de movimiento inválido. Use: {string.Join(", ", MovementKinds.Postable)}."); return errors; }
         if (d.Date.Year < 2000 || d.Date > DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1))) errors.Add("Fecha fuera de rango (no puede ser futura).");
         if (d.Reason is { Length: > 500 }) errors.Add("El motivo es demasiado largo.");
         if (d.Kind is MovementKinds.AdjustmentIn or MovementKinds.AdjustmentOut && string.IsNullOrWhiteSpace(d.Reason)) errors.Add("Un ajuste requiere el motivo.");
@@ -24,6 +25,12 @@ public static class MovementValidator
             if (l.ItemId == Guid.Empty || l.WarehouseId == Guid.Empty) errors.Add($"Línea {n}: falta el artículo o el almacén.");
             if (l.Quantity <= 0) errors.Add($"Línea {n}: la cantidad debe ser mayor que cero.");
             else if (decimal.Round(l.Quantity, 4) != l.Quantity || l.Quantity > 99_999_999_999m) errors.Add($"Línea {n}: cantidad inválida (máximo 4 decimales).");
+            if (adjustment)
+            {
+                if (l.UnitCost is not null || l.ToWarehouseId is not null || l.ValueDelta is not { } v || v == 0 || decimal.Round(v, 2) != v) errors.Add($"Línea {n}: indique solo el importe del ajuste (2 decimales).");
+                continue;
+            }
+            if (l.ValueDelta is { } exact && (!needsCost || exact < 0 || decimal.Round(exact, 2) != exact)) errors.Add($"Línea {n}: el valor exacto solo se admite en entradas, con 2 decimales.");
             if (needsCost)
             {
                 if (l.UnitCost is null or < 0) errors.Add($"Línea {n}: el costo unitario es obligatorio y no puede ser negativo.");

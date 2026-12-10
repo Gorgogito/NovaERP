@@ -90,10 +90,19 @@ internal sealed class InventoryService(INumberSeries numbering, IItemLookup item
                 var src = slots[(l.ItemId, l.WarehouseId)];
                 switch (draft.Kind)
                 {
+                    case MovementKinds.ValueAdjustment:
+                    {
+                        // Solo la parte que sigue en stock cambia de valor; el resto ya salió y lo asume quien registra (costo de ventas).
+                        var share = decimal.Round(l.ValueDelta!.Value * Math.Min(src.Balance.Quantity, l.Quantity) / l.Quantity, 2, MidpointRounding.AwayFromZero);
+                        if (share < -src.Balance.Value) share = -src.Balance.Value;
+                        src.Balance = new(src.Balance.Quantity, src.Balance.Value + share);
+                        effects.Add(new(l.ItemId, l.WarehouseId, 0, share, 0));
+                        break;
+                    }
                     case MovementKinds.Receipt or MovementKinds.AdjustmentIn:
                     {
-                        var r = costing.Receive(src.Balance, l.Quantity, l.UnitCost!.Value);
-                        src.Balance = r.Balance; effects.Add(new(l.ItemId, l.WarehouseId, l.Quantity, r.ValueDelta, l.UnitCost.Value));
+                        var r = l.ValueDelta is { } exact ? costing.ReceiveValue(src.Balance, l.Quantity, exact) : costing.Receive(src.Balance, l.Quantity, l.UnitCost!.Value);
+                        src.Balance = r.Balance; effects.Add(new(l.ItemId, l.WarehouseId, l.Quantity, r.ValueDelta, l.UnitCost!.Value));
                         break;
                     }
                     default:
@@ -129,6 +138,7 @@ internal sealed class InventoryService(INumberSeries numbering, IItemLookup item
         var lineNo = 0; var posted = new List<PostedLine>();
         foreach (var e in effects)
         {
+            if (e.Qty == 0 && e.Value == 0) { posted.Add(new(e.ItemId, e.WarehouseId, 0, 0, 0)); continue; }     // nada que anotar en el kardex
             var key = (e.ItemId, e.WarehouseId);
             var cur = running[key]; cur = new(cur.Quantity + e.Qty, cur.Value + e.Value); running[key] = cur;
             await using var ins = new NpgsqlCommand("""

@@ -21,6 +21,7 @@ internal static partial class Endpoints
 
     private static void MapDocuments(RouteGroupBuilder g)
     {
+        MapSupplierNotes(g);
         g.MapPost("/orders/{id:guid}/receipts", (Guid id, ReceiptRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit) =>
             db.RunAsync(ctx, c => Receive(id, r, ctx, c, pars, numbering, inventory, journal, audit))).RequireAuthorization(PurchasingPermissions.Receive);
         g.MapPost("/orders/{id:guid}/invoices", (Guid id, PurchaseInvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, IJournalPosting journal, IPartnerLookup partners, IOpenItems openItems, IAuditWriter audit) =>
@@ -84,7 +85,7 @@ internal static partial class Endpoints
 
         var amounts = selected.Select(s => (s.Line, s.Quantity, Amount: PurchaseAmounts.Partial(s.Line.Net, s.Line.Qty, s.Line.Received, s.Line.ReceivedAmount, s.Quantity))).ToList();
         var mv = await inventory.PostAsync(c, tx, new MovementDraft("receipt", date, $"Compra {h.Number}", "purchasing.receipt", number,
-            amounts.Select(a => new MovementLineDraft(a.Line.ItemId, a.Line.WarehouseId!.Value, a.Quantity, decimal.Round(a.Amount / a.Quantity, 4, MidpointRounding.AwayFromZero))).ToList()),
+            amounts.Select(a => new MovementLineDraft(a.Line.ItemId, a.Line.WarehouseId!.Value, a.Quantity, decimal.Round(a.Amount / a.Quantity, 6, MidpointRounding.AwayFromZero), ValueDelta: a.Amount)).ToList()),
             CurrentUser.Id(ctx), ct);
         if (!mv.Ok) return Problem(409, $"Inventario: {mv.Error}");
 
@@ -280,6 +281,11 @@ internal static partial class Endpoints
         var h = (await Store.OrderAsync(c, tx, orderId, true, ct))!;
         if (reversed) return Problem(409, "La factura ya está anulada.");
         if (await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "La factura tiene pagos aplicados: anule primero los pagos.");
+        await using (var q = new NpgsqlCommand("select exists(select 1 from purchasing.notes where invoice_id = @id and reversed_at is null)", c, tx))
+        {
+            q.Parameters.AddWithValue("id", id);
+            if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "La factura tiene notas vigentes: anúlelas primero.");
+        }
 
         var je = await journal.ReverseAsync(c, tx, entry, PeruTime.Today, $"Anulación de {number}: {reason}", CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");

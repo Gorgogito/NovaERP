@@ -23,3 +23,7 @@ Los importes parciales se calculan sobre el acumulado de la línea y, al factura
 - Documentos registrados no se editan: se revierten (con contra-asiento y reversa de inventario). El mismo comprobante de un proveedor no se registra dos veces.
 - La factura crea la cuenta por pagar en tesorería (`IOpenItems`).
 - La plantilla PCGE añade 4211, 4212, 611 y 639. En empresas con la plantilla ya cargada, 421 sigue siendo de detalle: hay que volver a cargarla para tener las cuentas nuevas.
+
+## Notas del proveedor (2026-12-10)
+
+Sobre una factura registrada: devolución (07), rebaja (07) y aumento de precio (08). La devolución saca stock al costo promedio; la rebaja y el aumento cambian solo el valor del stock que queda (movimiento `value_adjustment`, sin cantidad) y la parte ya vendida va al costo de ventas (691). Reducen o aumentan la deuda y se pueden anular. Una factura con notas vigentes no se anula. Las recepciones entran al kardex por su importe exacto, así 601/611 y 20 cuadran.

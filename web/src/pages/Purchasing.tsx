@@ -3,6 +3,7 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
+import SupplierNotes from './SupplierNotes'
 import { PurPerms, PURCHASE_STATUS, type ItemDto, type PartnerSummary, type PurchaseInvoiceSummary, type PurchaseOrderDto, type PurchaseOrderSummary, type SetupStatus, type WarehouseDto } from '../api/types'
 
 interface Line { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountPct: string }
@@ -29,13 +30,14 @@ export default function Purchasing() {
   const [reference, setReference] = useState('')
   const [reversing, setReversing] = useState<{ what: 'receipts' | 'invoices'; id: string; label: string } | null>(null)
   const [reason, setReason] = useState('')
+  const [notesOf, setNotesOf] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
 
   const wrap = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
   const act = async (fn: () => Promise<unknown>) => { setActionErr(null); try { await fn() } catch (x) { setActionErr(x instanceof Error ? x.message : 'Error') } }
   const refresh = () => Promise.all([orders.load(), invoices.load()])
-  const reset = () => { setPanel(null); setQty({}); setReversing(null); setActionErr(null) }
+  const reset = () => { setPanel(null); setQty({}); setReversing(null); setActionErr(null); setNotesOf(null) }
   const show = (id: string) => wrap(async () => { reset(); setDetail(await api.request<PurchaseOrderDto>(`/api/purchasing/orders/${id}`)) })
   const reload = async (id: string) => { reset(); setDetail(await api.request<PurchaseOrderDto>(`/api/purchasing/orders/${id}`)); await refresh() }
   const setLine = (i: number, p: Partial<Line>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...p } : l)))
@@ -124,7 +126,8 @@ export default function Purchasing() {
             <td>{r.isReversed ? 'Revertida' : can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'receipts', id: r.id, label: r.number }) }}>Revertir</button>}</td></tr>)}</tbody></table>}
         {detail.invoices.length > 0 && <table><thead><tr><th>Factura</th><th>Emisión</th><th>Vence</th><th>Total</th><th /></tr></thead>
           <tbody>{detail.invoices.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td>
-            <td>{i.isReversed ? 'Anulada' : can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'invoices', id: i.id, label: i.number }) }}>Anular</button>}</td></tr>)}</tbody></table>}
+            <td>{i.isReversed ? 'Anulada' : <><button onClick={() => setNotesOf(i.id)}>Notas</button>{can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'invoices', id: i.id, label: i.number }) }}>Anular</button>}</>}</td></tr>)}</tbody></table>}
+        {notesOf && <SupplierNotes key={notesOf} invoiceId={notesOf} onChange={refresh} onClose={() => setNotesOf(null)} />}
 
         <Err msg={actionErr} />
         {reversing && <form onSubmit={submitReversal} style={{ display: 'flex', gap: 8, margin: '8px 0' }}>

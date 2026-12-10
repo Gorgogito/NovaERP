@@ -34,6 +34,7 @@ public static class PurchasingParameters
     public const string NotInvoiced = "purchase.account.received_not_invoiced";
     public const string Payable = "purchase.account.payable";
     public const string Services = "purchase.account.services";
+    public const string CostOfSales = "purchase.account.cost_of_sales";
 
     public static readonly IReadOnlyDictionary<string, (string Value, string Source)> Defaults = new Dictionary<string, (string, string)>
     {
@@ -45,6 +46,7 @@ public static class PurchasingParameters
         [NotInvoiced] = ("4211", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Payable] = ("4212", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Services] = ("639", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [CostOfSales] = ("691", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
     };
 }
 
@@ -70,5 +72,20 @@ public sealed record PurchaseInvoiceLineDto(int LineNo, string ItemCode, string 
 public sealed record PurchaseInvoiceDto(Guid Id, Guid OrderId, string OrderNumber, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, string? PartnerDocNumber,
     DateOnly IssueDate, DateOnly DueDate, DateOnly PostingDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber,
     bool IsReversed, IReadOnlyList<PurchaseInvoiceLineDto> Lines);
+/// <summary>Motivos de nota de proveedor. Return y Discount son notas de crédito (07); PriceIncrease, de débito (08).</summary>
+public static class SupplierNoteReasons
+{
+    public const string Return = "return", Discount = "discount", PriceIncrease = "price_increase";
+    public static readonly IReadOnlyList<string> All = [Return, Discount, PriceIncrease];
+}
+/// <param name="Quantity">Devolución: cantidad devuelta.</param>
+/// <param name="Amount">Rebaja o aumento de precio: importe sin IGV.</param>
+public sealed record SupplierNoteLineInput(int LineNo, decimal? Quantity, decimal? Amount);
+/// <param name="Igv">IGV que muestra la nota; si difiere del calculado en más de 1.00 se rechaza.</param>
+public sealed record SupplierNoteRequest(string Reason, string Series, string Number, DateOnly IssueDate, DateOnly? PostingDate, string? Description, decimal? Igv,
+    IReadOnlyList<SupplierNoteLineInput> Lines);
+public sealed record SupplierNoteDto(Guid Id, Guid InvoiceId, string DocTypeCode, string Number, string Reason, DateOnly IssueDate, decimal Taxable, decimal Exempt,
+    decimal Unaffected, decimal Igv, decimal Total, string JournalNumber, string? InventoryNumber, bool IsReversed);
+
 public sealed record PurchaseSetupItem(string Key, string? CurrentValue, string SuggestedValue, string Source);
 public sealed record PurchaseSetupStatus(bool Complete, IReadOnlyList<PurchaseSetupItem> Items);

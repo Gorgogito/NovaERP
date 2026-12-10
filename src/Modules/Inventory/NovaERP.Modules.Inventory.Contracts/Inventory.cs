@@ -13,6 +13,8 @@ public static class InventoryPermissions
 public static class MovementKinds
 {
     public const string Receipt = "receipt", Issue = "issue", Transfer = "transfer", AdjustmentIn = "adjustment_in", AdjustmentOut = "adjustment_out", Reversal = "reversal";
+    /// <summary>Cambia el valor del stock sin mover cantidad (nota de proveedor por precio). Solo lo registran otros módulos.</summary>
+    public const string ValueAdjustment = "value_adjustment";
     /// <summary>Tipos que el usuario puede registrar (la reversa tiene su propia operación).</summary>
     public static readonly IReadOnlyList<string> Postable = [Receipt, Issue, Transfer, AdjustmentIn, AdjustmentOut];
 }
@@ -22,7 +24,9 @@ public sealed record SaveWarehouseRequest(string Code, string Name, bool IsActiv
 
 /// <param name="ToWarehouseId">Solo en transferencias (destino).</param>
 /// <param name="UnitCost">Obligatorio en entradas y ajustes positivos; no se admite en salidas (se valoran al costo promedio).</param>
-public sealed record MovementLineDraft(Guid ItemId, Guid WarehouseId, decimal Quantity, decimal? UnitCost = null, Guid? ToWarehouseId = null);
+/// <param name="ValueDelta">En entradas: valor exacto de la línea (evita diferencias de céntimos por redondear el costo unitario).
+/// En ajustes de valor: importe del ajuste (con signo) que corresponde a Quantity unidades; solo se aplica a las que sigan en stock.</param>
+public sealed record MovementLineDraft(Guid ItemId, Guid WarehouseId, decimal Quantity, decimal? UnitCost = null, Guid? ToWarehouseId = null, decimal? ValueDelta = null);
 public sealed record MovementDraft(string Kind, DateOnly Date, string? Reason, string SourceType, string? SourceRef, IReadOnlyList<MovementLineDraft> Lines);
 public sealed record PostedLine(Guid ItemId, Guid WarehouseId, decimal QuantityDelta, decimal ValueDelta, decimal UnitCost);
 public sealed record PostedMovement(Guid Id, string Number, IReadOnlyList<PostedLine> Lines);
