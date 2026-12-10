@@ -40,7 +40,7 @@ public static class OpenItemKinds
 /// <summary>Documento que genera una cuenta por cobrar o por pagar.</summary>
 /// <param name="AccountCode">Cuenta de control que el cobro o pago cancelará.</param>
 public sealed record OpenItemDraft(Guid SourceId, string Kind, Guid PartnerId, string PartnerName, string DocType, string Number,
-    DateOnly IssueDate, DateOnly DueDate, decimal Amount, string AccountCode);
+    DateOnly IssueDate, DateOnly DueDate, decimal Amount, string AccountCode, string? PartyDocType = null, string? PartyDocNumber = null);
 
 /// <summary>Documento que modifica el saldo de otro (nota de crédito: importe negativo; de débito: positivo).</summary>
 public sealed record AdjustmentDraft(Guid SourceId, Guid TargetSourceId, string DocType, string Number, DateOnly Date, decimal Amount);

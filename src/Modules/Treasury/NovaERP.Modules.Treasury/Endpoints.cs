@@ -218,12 +218,22 @@ internal static class Endpoints
         var number = (await numbering.NextAsync(c, tx, type, code, ct)).Formatted;
 
         var lines = new List<JournalLineDraft> { flow == "in" ? new(ledger, amount, 0, $"{label} {number}") : new(ledger, 0, amount, $"{label} {number}") };
-        foreach (var group in r.Lines.GroupBy(l => items[l.OpenItemId].Account))
+        // Una línea por documento cancelado, con su tercero y comprobante (Libro Diario y Mayor).
+        var documents = new Dictionary<Guid, JournalDocument>();
+        await using (var q = new NpgsqlCommand("select id, party_doc_type, party_doc_number, doc_type, number, issue_date, due_date from treasury.open_items where id = any(@ids)", c, tx))
         {
-            var total = Math.Abs(group.Sum(l => l.Amount));
-            var docs = string.Join(", ", group.Select(l => items[l.OpenItemId].Number));
-            var text = $"{label} de {docs}"; if (text.Length > 200) text = text[..200];
-            lines.Add(flow == "in" ? new(group.Key, 0, total, text) : new(group.Key, total, 0, text));
+            q.Parameters.AddWithValue("ids", ids);
+            await using var rd = await q.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct))
+                documents[rd.GetGuid(0)] = JournalDocument.For(rd.IsDBNull(1) ? null : rd.GetString(1), rd.IsDBNull(2) ? null : rd.GetString(2), rd.GetString(3), rd.GetString(4),
+                    rd.GetFieldValue<DateOnly>(5), rd.GetFieldValue<DateOnly>(6));
+        }
+        foreach (var l in r.Lines)
+        {
+            var item = items[l.OpenItemId];
+            var value = Math.Abs(l.Amount);
+            var text = $"{label} de {item.Number}";
+            lines.Add(flow == "in" ? new(item.Account, 0, value, text, Document: documents[l.OpenItemId]) : new(item.Account, value, 0, text, Document: documents[l.OpenItemId]));
         }
         var je = await journal.PostAsync(c, tx, new(date, $"{label} {number} — {first.PartnerName}", type, number, lines), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");

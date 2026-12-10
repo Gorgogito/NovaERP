@@ -169,3 +169,30 @@ public class SupplierPaymentTests() : PurchasingTestBase("pagos")
         }
     }
 }
+
+public class LineDocumentTests() : InvoicingTestBase("linedoc")
+{
+    [RequiresPostgresFact]
+    public async Task Cada_linea_del_asiento_guarda_tercero_y_comprobante_y_el_cobro_no_agrupa()
+    {
+        await Prepare();
+        var first = await Issue(await ConfirmedOrder());
+        var second = await Issue(await ConfirmedOrder());
+        var account = await Admin.CashAccount();
+        var open = await Admin.Open();
+        var paid = await Admin.Paid(account.Id, open.Select(i => new PaymentLineInput(i.Id, i.Balance)).ToArray());
+
+        async Task<JournalEntryDto> Entry(string number)
+        {
+            var id = (await Admin.GetFromJsonAsync<JournalEntrySummary[]>("/api/accounting/entries"))!.Single(e => e.Number == number).Id;
+            return (await Admin.GetFromJsonAsync<JournalEntryDto>($"/api/accounting/entries/{id}"))!;
+        }
+        var sale = await Entry(first.JournalNumber!);
+        Assert.All(sale.Lines, l => Assert.Equal(("6", Ruc, "01", "F001", "00000001"), (l.Document!.PartyDocType, l.Document.PartyDocNumber, l.Document.DocType, l.Document.Series, l.Document.Number)));
+
+        var collection = await Entry(paid.JournalNumber);
+        Assert.Equal(3, collection.Lines.Count);                                                      // banco + una por comprobante
+        Assert.Equal(new[] { "00000001", "00000002" }, collection.Lines.Where(l => l.Document is not null).Select(l => l.Document!.Number!).Order());
+        Assert.Equal(second.IssueDate, collection.Lines.Single(l => l.Document?.Number == "00000002").Document!.IssueDate);
+    }
+}

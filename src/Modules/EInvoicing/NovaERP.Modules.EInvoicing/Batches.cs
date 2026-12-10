@@ -254,8 +254,12 @@ internal sealed partial class ElectronicInvoicingService
         await tx.CommitAsync(ct);
     }
 
-    /// <summary>Plazo para anular: 7 días calendario contados desde el día siguiente a la aceptación (docs/09).</summary>
+    /// <summary>
+    /// Plazo para anular: 7 días calendario contados desde el día siguiente a la aceptación (docs/09). Para comprobantes generados
+    /// desde 2027 se cuenta desde la generación (RS 000048-2026; docs/contabilidad).
+    /// </summary>
     private const int VoidingDays = 7;
+    private static readonly DateOnly FromGeneration = new(2027, 1, 1);
 
     public async Task<VoidResult> RequestVoidAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default)
     {
@@ -282,7 +286,7 @@ internal sealed partial class ElectronicInvoicingService
             await r.ReadAsync(ct);
             issued = r.GetFieldValue<DateOnly>(0); acceptedOn = PeruTime.DateOf(r.GetFieldValue<DateTimeOffset>(1)); series = r.GetString(2); number = r.GetInt64(3); summary = r.IsDBNull(4) ? null : r.GetString(4);
         }
-        if (Today.DayNumber - acceptedOn.DayNumber > VoidingDays)
+        if (Today.DayNumber - (issued >= FromGeneration ? issued : acceptedOn).DayNumber > VoidingDays)
             return new(null, $"Pasó el plazo de {VoidingDays} días para anular: corrija con una nota de crédito.");
 
         // Boletas y sus notas: resumen diario con estado «anulado». Facturas y sus notas: comunicación de baja.

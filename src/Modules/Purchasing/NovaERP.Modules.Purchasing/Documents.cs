@@ -94,7 +94,8 @@ internal static partial class Endpoints
         if (total > 0) { jl.Add(new(purchases, total, 0, $"Compras {number}")); jl.Add(new(notInvoiced, 0, total, $"Por facturar {h.Number}")); }
         if (value > 0) { jl.Add(new(inventoryAcc, value, 0, $"Ingreso de existencias {number}")); jl.Add(new(variation, 0, value, $"Variación de existencias {number}")); }
         if (jl.Count == 0) return Problem(409, "El importe recibido es cero.");
-        var je = await journal.PostAsync(c, tx, new(date, $"Recepción {number} — {h.PartnerName}", "purchasing.receipt", number, jl), CurrentUser.Id(ctx), ct);
+        var je = await journal.PostAsync(c, tx, new(date, $"Recepción {number} — {h.PartnerName}", "purchasing.receipt", number, jl,
+            JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, "00", number, date)), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
         var id = Guid.NewGuid();
@@ -183,7 +184,8 @@ internal static partial class Endpoints
         if (other > 0) jl.Add(new(services, other, 0, $"Servicios {number}"));
         if (igv > 0) jl.Add(new(igvAcc, igv, 0, $"IGV {number}"));
         jl.Add(new(payable, 0, total, $"Por pagar {number} — {h.PartnerName}"));
-        var je = await journal.PostAsync(c, tx, new(posting, $"Compra {number} — {h.PartnerName}", "purchasing.invoice", number, jl), CurrentUser.Id(ctx), ct);
+        var je = await journal.PostAsync(c, tx, new(posting, $"Compra {number} — {h.PartnerName}", "purchasing.invoice", number, jl,
+            JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, r.DocTypeCode, number, r.IssueDate, due)), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
         var id = Guid.NewGuid();
@@ -208,7 +210,7 @@ internal static partial class Endpoints
             il.Parameters.AddWithValue("q", l.Quantity); il.Parameters.AddWithValue("a", l.Net); il.Parameters.AddWithValue("f", l.Line.Aff);
             await il.ExecuteNonQueryAsync(ct);
         }
-        await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, h.PartnerId, h.PartnerName, r.DocTypeCode, number, r.IssueDate, due, total, payable), ct);
+        await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, h.PartnerId, h.PartnerName, r.DocTypeCode, number, r.IssueDate, due, total, payable, h.PartnerDocType, h.PartnerDocNumber), ct);
         await Store.RefreshStatusAsync(c, tx, h, ct);
         await audit.WriteAsync(c, tx, ctx, "purchasing.bill", "purchase_invoice", id.ToString(), new { number, order = h.Number, total, journal = je.Entry.Number }, ct);
         await tx.CommitAsync(ct);

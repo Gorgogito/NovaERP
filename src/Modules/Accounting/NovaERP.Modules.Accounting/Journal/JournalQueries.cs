@@ -21,7 +21,8 @@ internal static class JournalQueries
             sr = r.IsDBNull(5) ? null : r.GetString(5); rev = r.IsDBNull(6) ? null : r.GetGuid(6); reversed = r.GetBoolean(7);
         }
         await using var l = new NpgsqlCommand("""
-            select l.line_no, l.account_code, a.name, l.debit, l.credit, l.description, l.foreign_currency, l.foreign_amount
+            select l.line_no, l.account_code, a.name, l.debit, l.credit, l.description, l.foreign_currency, l.foreign_amount,
+                   l.party_doc_type, l.party_doc_number, l.doc_type, l.doc_series, l.doc_number, l.issue_date, l.due_date
             from accounting.journal_lines l join accounting.accounts a on a.code = l.account_code where l.entry_id = @id order by l.line_no
             """, c, tx);
         l.Parameters.AddWithValue("id", id);
@@ -29,7 +30,10 @@ internal static class JournalQueries
         await using (var r = await l.ExecuteReaderAsync(ct))
             while (await r.ReadAsync(ct))
                 lines.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4),
-                    r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetDecimal(7)));
+                    r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetDecimal(7),
+                    r.IsDBNull(10) ? null : new JournalDocument(r.IsDBNull(8) ? null : r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9), r.GetString(10),
+                        r.IsDBNull(11) ? null : r.GetString(11), r.IsDBNull(12) ? null : r.GetString(12),
+                        r.IsDBNull(13) ? null : r.GetFieldValue<DateOnly>(13), r.IsDBNull(14) ? null : r.GetFieldValue<DateOnly>(14))));
         return new(eid, number, date, desc, st, sr, rev, reversed, lines.Sum(x => x.Debit), lines.Sum(x => x.Credit), lines);
     }
 

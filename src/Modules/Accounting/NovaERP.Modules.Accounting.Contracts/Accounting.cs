@@ -24,15 +24,30 @@ public sealed record LoadTemplateResult(int Added, int Skipped);
 public sealed record PeriodDto(int Year, int Month, string Status);
 
 // ---- Asientos ----
+/// <summary>Tercero y comprobante que sustentan una línea; los exigen el Libro Diario y el Mayor electrónicos.</summary>
+/// <param name="PartyDocType">Catálogo 06 de SUNAT (documento de identidad del tercero).</param>
+/// <param name="DocType">Tabla 10 de SUNAT (tipo de comprobante); "00" = otros.</param>
+public sealed record JournalDocument(string? PartyDocType, string? PartyDocNumber, string DocType, string? Series, string? Number, DateOnly? IssueDate = null, DateOnly? DueDate = null)
+{
+    /// <summary>Separa un número "F001-00000001" en serie y correlativo.</summary>
+    public static JournalDocument For(string? partyDocType, string? partyDocNumber, string docType, string number, DateOnly? issueDate = null, DateOnly? dueDate = null)
+    {
+        var cut = number.IndexOf('-', StringComparison.Ordinal);
+        return new(partyDocType, partyDocNumber, docType, cut > 0 ? number[..cut] : null, cut > 0 ? number[(cut + 1)..] : number, issueDate, dueDate);
+    }
+}
 public sealed record JournalLineDraft(string AccountCode, decimal Debit, decimal Credit, string? Description = null,
-                                      string? ForeignCurrency = null, decimal? ForeignAmount = null);
-public sealed record JournalEntryDraft(DateOnly Date, string Description, string SourceType, string? SourceRef, IReadOnlyList<JournalLineDraft> Lines);
+                                      string? ForeignCurrency = null, decimal? ForeignAmount = null, JournalDocument? Document = null);
+public static class JournalKinds { public const string Opening = "opening", Movement = "movement", Closing = "closing"; }
+/// <param name="Document">Se aplica a las líneas que no indiquen el suyo.</param>
+public sealed record JournalEntryDraft(DateOnly Date, string Description, string SourceType, string? SourceRef, IReadOnlyList<JournalLineDraft> Lines,
+                                       JournalDocument? Document = null, string Kind = JournalKinds.Movement);
 public sealed record PostedEntry(Guid Id, string Number);
 public sealed record PostResult(PostedEntry? Entry, string? Error) { public bool Ok => Entry is not null; }
 
 public sealed record CreateEntryRequest(DateOnly Date, string Description, string? Reference, IReadOnlyList<JournalLineDraft> Lines);
 public sealed record ReverseEntryRequest(DateOnly? Date, string? Reason);
-public sealed record JournalLineDto(int LineNo, string AccountCode, string AccountName, decimal Debit, decimal Credit, string? Description, string? ForeignCurrency, decimal? ForeignAmount);
+public sealed record JournalLineDto(int LineNo, string AccountCode, string AccountName, decimal Debit, decimal Credit, string? Description, string? ForeignCurrency, decimal? ForeignAmount, JournalDocument? Document = null);
 public sealed record JournalEntryDto(Guid Id, string Number, DateOnly Date, string Description, string SourceType, string? SourceRef,
                                      Guid? ReversesId, bool IsReversed, decimal TotalDebit, decimal TotalCredit, IReadOnlyList<JournalLineDto> Lines);
 public sealed record JournalEntrySummary(Guid Id, string Number, DateOnly Date, string Description, string SourceType, decimal Total, bool IsReversed);

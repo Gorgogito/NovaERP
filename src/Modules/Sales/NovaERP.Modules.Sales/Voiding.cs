@@ -53,14 +53,7 @@ internal static partial class Endpoints
         }
         if (!isNote && await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "El comprobante tiene cobros aplicados: revierta primero los cobros.");
 
-        DateOnly issueDate;
-        await using (var q = new NpgsqlCommand("select issue_date from sales.invoices where id = @id union all select issue_date from sales.notes where id = @id", c, tx))
-        {
-            q.Parameters.AddWithValue("id", id);
-            await using var r = await q.ExecuteReaderAsync(ct);
-            await r.ReadAsync(ct);
-            issueDate = r.GetFieldValue<DateOnly>(0);
-        }
+        var issueDate = await SalesReversal.IssueDateAsync(c, tx, id, ct);
         var reason = $"Rechazado {electronic.ResponseCode}: {electronic.ResponseDescription}";
         if (await reversal.ApplyAsync(c, tx, id, "Reversión por rechazo de", reason, CurrentUser.Id(ctx), issueDate, ct) is { } problem) return Problem(409, problem);
         // El pedido vuelve a quedar confirmado: puede facturarse de nuevo (con otro número) o cancelarse.
@@ -115,14 +108,22 @@ internal sealed class SalesVoidingListener(IJournalPosting journal, IInventoryPo
     // Un comprobante rechazado no se cobra hasta que se regularice.
     public Task OnRejectedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default) => openItems.SetHoldAsync(c, tx, sourceId, true, ct);
 
-    public Task<string?> OnVoidedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default) =>
-        new SalesReversal(journal, inventory, openItems).ApplyAsync(c, tx, sourceId, "Anulación de", reason, userId, null, ct);
+    public async Task<string?> OnVoidedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default) =>
+        await new SalesReversal(journal, inventory, openItems).ApplyAsync(c, tx, sourceId, "Anulación de", reason, userId, await SalesReversal.IssueDateAsync(c, tx, sourceId, ct), ct);
 }
 
 /// <summary>Deshace los efectos de un comprobante o nota (asiento, stock y saldo) y lo deja registrado en sales.voidings.</summary>
 internal sealed class SalesReversal(IJournalPosting journal, IInventoryPosting inventory, IOpenItems openItems)
 {
     public const string CollectedMessage = "Los cobros aplicados superan el saldo que quedaría sin la nota de débito: revierta primero los cobros.";
+
+    public static async Task<DateOnly?> IssueDateAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct)
+    {
+        await using var q = new NpgsqlCommand("select issue_date from sales.invoices where id = @id union all select issue_date from sales.notes where id = @id", c, tx);
+        q.Parameters.AddWithValue("id", sourceId);
+        await using var r = await q.ExecuteReaderAsync(ct);
+        return await r.ReadAsync(ct) ? r.GetFieldValue<DateOnly>(0) : null;
+    }
 
     /// <summary>Quitar una nota de débito reduce el saldo del comprobante: no puede quedar negativo.</summary>
     public static async Task<bool> LeavesNegativeBalanceAsync(NpgsqlConnection c, NpgsqlTransaction tx, IOpenItems openItems, Guid sourceId, CancellationToken ct)

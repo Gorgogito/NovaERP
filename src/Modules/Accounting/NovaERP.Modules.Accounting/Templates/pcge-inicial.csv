@@ -75,7 +75,8 @@
 691;Mercaderías;debit
 70;Ventas;credit
 701;Mercaderías;credit
-704;Prestación de servicios;credit
+703;Prestación de servicios;credit
+704;Subproductos, desechos y desperdicios;credit
 71;Variación de la producción almacenada;credit
 75;Otros ingresos de gestión;credit
 77;Ingresos financieros;credit

@@ -169,7 +169,7 @@ public class SalesApiTests() : TenantApiTestBase("sale")
         var inv = (await (await Invoice(o.Id)).Content.ReadFromJsonAsync<InvoiceDto>())!;
         Assert.Null(inv.InventoryNumber); Assert.Equal(0m, inv.CostOfSales);
         var tb = (await Admin.GetFromJsonAsync<TrialBalanceDto>("/api/accounting/reports/trial-balance?from=2026-12-01&to=2026-12-31"))!;
-        Assert.Equal(400m, tb.Rows.Single(x => x.AccountCode == "704").Credit);
+        Assert.Equal(400m, tb.Rows.Single(x => x.AccountCode == "703").Credit);
     }
 
     [RequiresPostgresFact]

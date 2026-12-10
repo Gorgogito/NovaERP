@@ -45,15 +45,15 @@ internal sealed class JournalService(INumberSeries numbering) : IJournalPosting
         var id = Guid.NewGuid();
 
         await using (var e = new NpgsqlCommand("""
-            insert into accounting.journal_entries(id, number, entry_date, year, month, description, source_type, source_ref, reverses_id, created_by)
-            values (@id, @n, @d, @y, @m, @desc, @st, @sr, @rev, @u)
+            insert into accounting.journal_entries(id, number, entry_date, year, month, description, source_type, source_ref, reverses_id, created_by, kind)
+            values (@id, @n, @d, @y, @m, @desc, @st, @sr, @rev, @u, @k)
             """, c, tx))
         {
             e.Parameters.AddWithValue("id", id); e.Parameters.AddWithValue("n", number.Formatted); e.Parameters.AddWithValue("d", draft.Date);
             e.Parameters.AddWithValue("y", draft.Date.Year); e.Parameters.AddWithValue("m", draft.Date.Month);
             e.Parameters.AddWithValue("desc", draft.Description.Trim()); e.Parameters.AddWithValue("st", draft.SourceType);
             e.Parameters.AddWithValue("sr", (object?)draft.SourceRef ?? DBNull.Value);
-            e.Parameters.AddWithValue("rev", (object?)reversesId ?? DBNull.Value); e.Parameters.AddWithValue("u", (object?)userId ?? DBNull.Value);
+            e.Parameters.AddWithValue("rev", (object?)reversesId ?? DBNull.Value); e.Parameters.AddWithValue("u", (object?)userId ?? DBNull.Value); e.Parameters.AddWithValue("k", draft.Kind);
             await e.ExecuteNonQueryAsync(ct);
         }
 
@@ -61,13 +61,19 @@ internal sealed class JournalService(INumberSeries numbering) : IJournalPosting
         foreach (var l in draft.Lines)
         {
             await using var cmd = new NpgsqlCommand("""
-                insert into accounting.journal_lines(entry_id, line_no, account_code, debit, credit, description, foreign_currency, foreign_amount)
-                values (@e, @n, @a, @d, @c, @desc, @fc, @fa)
+                insert into accounting.journal_lines(entry_id, line_no, account_code, debit, credit, description, foreign_currency, foreign_amount,
+                                                     party_doc_type, party_doc_number, doc_type, doc_series, doc_number, issue_date, due_date)
+                values (@e, @n, @a, @d, @c, @desc, @fc, @fa, @pt, @pn, @dt, @ds, @dn, @di, @du)
                 """, c, tx);
             cmd.Parameters.AddWithValue("e", id); cmd.Parameters.AddWithValue("n", ++no); cmd.Parameters.AddWithValue("a", l.AccountCode.Trim());
             cmd.Parameters.AddWithValue("d", l.Debit); cmd.Parameters.AddWithValue("c", l.Credit);
             cmd.Parameters.AddWithValue("desc", (object?)l.Description ?? DBNull.Value);
             cmd.Parameters.AddWithValue("fc", (object?)l.ForeignCurrency ?? DBNull.Value); cmd.Parameters.AddWithValue("fa", (object?)l.ForeignAmount ?? DBNull.Value);
+            var doc = l.Document ?? draft.Document;
+            object Value(object? v) => v ?? DBNull.Value;
+            cmd.Parameters.AddWithValue("pt", Value(doc?.PartyDocType)); cmd.Parameters.AddWithValue("pn", Value(doc?.PartyDocNumber));
+            cmd.Parameters.AddWithValue("dt", Value(doc?.DocType)); cmd.Parameters.AddWithValue("ds", Value(doc?.Series)); cmd.Parameters.AddWithValue("dn", Value(doc?.Number));
+            cmd.Parameters.AddWithValue("di", Value(doc?.IssueDate)); cmd.Parameters.AddWithValue("du", Value(doc?.DueDate));
             await cmd.ExecuteNonQueryAsync(ct);
         }
         return new(new PostedEntry(id, number.Formatted), null);
@@ -88,7 +94,7 @@ internal sealed class JournalService(INumberSeries numbering) : IJournalPosting
         if (original.ReversesId is not null) return (null, "Un contra-asiento no se puede revertir.", 409);
         if (original.IsReversed) return (null, "El asiento ya fue revertido.", 409);
 
-        var lines = original.Lines.Select(l => new JournalLineDraft(l.AccountCode, l.Credit, l.Debit, l.Description, l.ForeignCurrency, l.ForeignAmount)).ToList();
+        var lines = original.Lines.Select(l => new JournalLineDraft(l.AccountCode, l.Credit, l.Debit, l.Description, l.ForeignCurrency, l.ForeignAmount, l.Document)).ToList();
         var text = $"Reversa de {original.Number}" + (string.IsNullOrWhiteSpace(reason) ? "" : $": {reason.Trim()}");
         var draft = new JournalEntryDraft(date, text.Length > 500 ? text[..500] : text, "reversal", original.Number, lines);
         try

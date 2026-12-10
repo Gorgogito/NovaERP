@@ -37,7 +37,7 @@ public static class PurchasingParameters
 
     public static readonly IReadOnlyDictionary<string, (string Value, string Source)> Defaults = new Dictionary<string, (string, string)>
     {
-        [IgvRate] = ("0.18", "Tasa del IGV 18% (16% IGV + 2% IPM) según la Ley del IGV e ISC — verificar vigencia"),
+        [IgvRate] = ("0.18", "Tasa total 18% (IGV + IPM; en 2026: 15,5% + 2,5%, Ley 32387) — verificar vigencia"),
         [Purchases] = ("601", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [StockVariation] = ("611", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Inventory] = ("201", "Plantilla inicial NovaERP (PCGE) — validar con contador"),

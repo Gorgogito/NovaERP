@@ -268,7 +268,8 @@ internal static partial class Endpoints
         if (revenueServices > 0) jl.Add(new(revServ!, 0, revenueServices, $"Ventas de servicios {number}"));
         if (h.Totals.Igv > 0) jl.Add(new(igvAcc!, 0, h.Totals.Igv, $"IGV {number}"));
         if (cost > 0) { jl.Add(new(cogsAcc!, cost, 0, $"Costo de ventas {number}")); jl.Add(new(invAcc!, 0, cost, $"Salida de existencias {number}")); }
-        var je = await journal.PostAsync(c, tx, new(issue, $"{docName} {number} — {h.PartnerName}", "sales.invoice", number, jl), CurrentUser.Id(ctx), ct);
+        var je = await journal.PostAsync(c, tx, new(issue, $"{docName} {number} — {h.PartnerName}", "sales.invoice", number, jl,
+            JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, docCode, number, issue, due)), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
         // 4) comprobante
@@ -299,7 +300,7 @@ internal static partial class Endpoints
             new(h.PartnerDocType, string.IsNullOrWhiteSpace(h.PartnerDocNumber) ? "-" : h.PartnerDocNumber, h.PartnerName), h.IgvRate, h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.Totals.Total, due > issue,
             lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList()), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
-        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, h.Totals.Total, receivable!), ct);
+        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, h.Totals.Total, receivable!, h.PartnerDocType, h.PartnerDocNumber), ct);
         await Store.SetStatusAsync(c, tx, id, OrderStatuses.Invoiced, h.ApprovalRequestId, false, ct);
         await audit.WriteAsync(c, tx, ctx, "sales.invoice", "sales_invoice", invoiceId.ToString(), new { number, order = h.Number, h.Totals.Total, cost, journal = je.Entry.Number, inventory = movNumber }, ct);
         await tx.CommitAsync(ct);

@@ -241,7 +241,8 @@ internal static partial class Endpoints
             if (igv > 0) jl.Add(new(igvAcc!, 0, igv, $"IGV {number}"));
         }
         var sourceType = credit ? "sales.credit_note" : "sales.debit_note";
-        var je = await journal.PostAsync(c, tx, new(issue, $"{docName} {number} — {inv.PartnerName}", sourceType, number, jl), CurrentUser.Id(ctx), ct);
+        var je = await journal.PostAsync(c, tx, new(issue, $"{docName} {number} — {inv.PartnerName}", sourceType, number, jl,
+            JournalDocument.For(inv.PartnerDocType, inv.PartnerDocNumber, docType, number, issue)), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
         await using (var ins = new NpgsqlCommand("""
