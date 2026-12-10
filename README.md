@@ -2,7 +2,8 @@
 
 ERP de uso libre (licencia [MIT](LICENSE)) para Perú, con distribución SaaS y on-premise.
 Estado: **en desarrollo, no apto para producción.** Hay una primera versión de plataforma, contabilidad (PCGE), datos maestros y CRM, inventario, aprobaciones, ventas, compras, cobranzas y pagos, y facturación electrónica **solo contra un emulador del OSE (sin validez ante SUNAT)**. El tratamiento contable y tributario está sin validar por un contador.
-Faltan: libros electrónicos (PLE), activos fijos, producción, servicio, recursos humanos y planilla, y el empaquetado SaaS / on-premise.
+Hay también una primera versión de libros electrónicos (PLE 5.1, 5.3 y 6.1; reemplazo SIRE de ventas y compras), sin validar con los programas de SUNAT.
+Faltan: inventario permanente (PLE 12.1 y 13.1), moneda extranjera, detracciones, retenciones y percepciones, anticipos, importaciones, activos fijos, producción, servicio, recursos humanos y planilla, y el empaquetado SaaS / on-premise.
 
 ## Estructura
 ```

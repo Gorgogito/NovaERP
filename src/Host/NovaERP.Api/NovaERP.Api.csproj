@@ -4,6 +4,7 @@
     <PackageReference Include="Npgsql" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\Modules\Books\NovaERP.Modules.Books\NovaERP.Modules.Books.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\NovaERP.BuildingBlocks\NovaERP.BuildingBlocks.csproj" />
     <ProjectReference Include="..\..\Modules\Platform\NovaERP.Modules.Platform\NovaERP.Modules.Platform.csproj" />
     <ProjectReference Include="..\..\Modules\Accounting\NovaERP.Modules.Accounting\NovaERP.Modules.Accounting.csproj" />

@@ -108,3 +108,9 @@ public sealed record NoteSummary(Guid Id, string DocTypeCode, string Number, str
 
 public sealed record SetupItem(string Key, string? CurrentValue, string SuggestedValue, string SuggestedSource);
 public sealed record SetupStatus(bool Complete, IReadOnlyList<SetupItem> Items);
+
+/// <summary>Comprobantes de venta de un mes (por fecha de emisión), para el registro de ventas.</summary>
+public interface ISalesRegister
+{
+    Task<IReadOnlyList<NovaERP.BuildingBlocks.RegisterDocument>> DocumentsAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
+}

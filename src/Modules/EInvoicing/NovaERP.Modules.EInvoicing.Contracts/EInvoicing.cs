@@ -90,6 +90,9 @@ public sealed record IssuerDto(string Ruc, string LegalName, string? TradeName, 
 public interface IElectronicInvoicing
 {
     Task<bool> IssuerConfiguredAsync(NpgsqlConnection c, CancellationToken ct = default);
+    Task<(string Ruc, string LegalName)?> IssuerIdentityAsync(NpgsqlConnection c, CancellationToken ct = default);
+    /// <summary>Estado electrónico de cada comprobante que tenga uno.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> StatusesAsync(NpgsqlConnection c, IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
     /// <summary>Genera y guarda el XML UBL del comprobante dentro de la transacción del documento (queda en estado pendiente de envío).</summary>
     Task<PrepareResult> PrepareAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid invoiceId, EInvoiceRequest request, CancellationToken ct = default);
     /// <summary>Firma (si falta) y envía al OSE. Nunca lanza por fallas del OSE: el resultado queda en el estado del documento.</summary>

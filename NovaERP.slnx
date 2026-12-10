@@ -7,6 +7,9 @@
     <Project Path="src/Host/NovaERP.Api/NovaERP.Api.csproj" />
   </Folder>
   <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/Books/">
+    <Project Path="src/Modules/Books/NovaERP.Modules.Books/NovaERP.Modules.Books.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Accounting/">
     <Project Path="src/Modules/Accounting/NovaERP.Modules.Accounting.Contracts/NovaERP.Modules.Accounting.Contracts.csproj" />
     <Project Path="src/Modules/Accounting/NovaERP.Modules.Accounting/NovaERP.Modules.Accounting.csproj" />

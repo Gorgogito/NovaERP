@@ -75,3 +75,14 @@ public interface IJournalPosting
     /// <summary>Contra-asiento de un asiento ya registrado (p. ej. al anular su documento).</summary>
     Task<PostResult> ReverseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid entryId, DateOnly date, string? reason, Guid? userId, CancellationToken ct = default);
 }
+
+public sealed record BookJournalLine(string EntryNumber, string Kind, DateOnly EntryDate, string EntryDescription, int LineNo, string AccountCode, decimal Debit, decimal Credit,
+    string? Description, string? PartyDocType, string? PartyDocNumber, string? DocType, string? Series, string? Number, DateOnly? IssueDate, DateOnly? DueDate);
+public sealed record BookAccount(string Code, string Name);
+/// <summary>Lectura de la contabilidad para los libros electrónicos.</summary>
+public interface IAccountingBooks
+{
+    Task<IReadOnlyList<BookJournalLine>> LinesAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
+    Task<IReadOnlyList<BookAccount>> AccountsAsync(Npgsql.NpgsqlConnection c, CancellationToken ct = default);
+    Task<bool> IsPeriodClosedAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
+}

@@ -48,6 +48,19 @@ internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, IC
         r.IsDBNull(10) ? null : r.GetFieldValue<DateTimeOffset>(10), r.IsDBNull(11) ? null : r.GetString(11), r.GetFieldValue<DateTimeOffset>(12), r.GetString(13),
         r.IsDBNull(14) ? null : r.GetFieldValue<DateTimeOffset>(14), r.GetBoolean(15));
 
+    public async Task<(string Ruc, string LegalName)?> IssuerIdentityAsync(NpgsqlConnection c, CancellationToken ct = default) =>
+        await IssuerAsync(c, null, ct) is { } i ? (i.Ruc, i.LegalName) : null;
+
+    public async Task<IReadOnlyDictionary<Guid, string>> StatusesAsync(NpgsqlConnection c, IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand("select source_id, status from einvoicing.documents where source_id = any(@ids)", c);
+        cmd.Parameters.AddWithValue("ids", ids.ToArray());
+        var map = new Dictionary<Guid, string>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) map[r.GetGuid(0)] = r.GetString(1);
+        return map;
+    }
+
     public async Task<ElectronicDocInfo?> GetAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default)
     {
         await using var cmd = new NpgsqlCommand($"select {InfoCols} from einvoicing.documents where source_id = @i", c);

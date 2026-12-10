@@ -18,6 +18,7 @@ public sealed class AccountingModule : IModule
         services.AddSingleton(new TenantMigrationSet("accounting", typeof(AccountingModule).Assembly, "NovaERP.Modules.Accounting.Migrations.Tenant"));
         services.AddSingleton(new ModulePermissions(Name, AccountingPermissions.All));
         services.AddSingleton<JournalService>();
+        services.AddSingleton<IAccountingBooks, Reports.AccountingBooks>();
         services.AddSingleton<IJournalPosting>(sp => sp.GetRequiredService<JournalService>());
         var policies = services.AddAuthorizationBuilder();
         foreach (var p in AccountingPermissions.All)

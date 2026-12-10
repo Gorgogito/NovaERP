@@ -111,3 +111,11 @@ public sealed record ExpenseDto(Guid Id, string DocTypeCode, string Number, stri
 
 public sealed record PurchaseSetupItem(string Key, string? CurrentValue, string SuggestedValue, string Source);
 public sealed record PurchaseSetupStatus(bool Complete, IReadOnlyList<PurchaseSetupItem> Items);
+
+/// <summary>Comprobantes de compra anotados en un mes (por fecha de registro). No incluye recibos por honorarios, boletas ni tickets.</summary>
+public interface IPurchaseRegister
+{
+    Task<IReadOnlyList<NovaERP.BuildingBlocks.RegisterDocument>> DocumentsAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
+    /// <summary>Boletas y tickets del mes que quedan fuera del registro.</summary>
+    Task<int> WithoutCreditAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
+}

@@ -1,3 +1,4 @@
+using NovaERP.Modules.Books;
 using Npgsql;
 using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Accounting;
@@ -16,7 +17,7 @@ using NovaERP.Modules.Platform;
 var builder = WebApplication.CreateBuilder(args);
 
 // Módulos registrados explícitamente (sin reflexión). Cada rebanada agrega el suyo aquí.
-IModule[] modules = [new PlatformModule(), new AccountingModule(), new MasterDataModule(), new CrmModule(), new InventoryModule(), new ApprovalsModule(), new SalesModule(), new EInvoicingModule(), new TreasuryModule(), new PurchasingModule()];
+IModule[] modules = [new PlatformModule(), new AccountingModule(), new MasterDataModule(), new CrmModule(), new InventoryModule(), new ApprovalsModule(), new SalesModule(), new EInvoicingModule(), new TreasuryModule(), new PurchasingModule(), new BooksModule()];
 
 builder.Services.AddOpenApi();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
