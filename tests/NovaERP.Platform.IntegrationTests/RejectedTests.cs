@@ -38,7 +38,9 @@ public class RejectedTests() : InvoicingTestBase("rejected")
         Assert.True(after.Reverted);
         Assert.Equal("rejected", after.Electronic!.Status);
         Assert.Equal(50m, await Stock());
-        Assert.True((await Entries()).Single(e => e.Number == inv.JournalNumber).IsReversed);
+        var entries = await Entries();
+        Assert.True(entries.Single(e => e.Number == inv.JournalNumber).IsReversed);
+        Assert.Equal(2, entries.Count(e => e.Date == D));                                              // contra-asiento con la fecha del original
         Assert.Empty(await Admin.Open());
         Assert.Equal(HttpStatusCode.Conflict, (await Revert(inv.Id)).StatusCode);                      // una sola vez
 
@@ -60,8 +62,17 @@ public class RejectedTests() : InvoicingTestBase("rejected")
 
         var inv = await Rejected(await ConfirmedOrder());
         var account = await Admin.CashAccount();
+        var held = (await Admin.Open()).Single(i => i.Number == inv.Number);
+        Assert.True(held.OnHold);                                                                     // rechazada: no se cobra
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.Pay(account.Id, new PaymentLineInput(held.Id, 10m))).StatusCode);
+
+        // cobrada mientras el OSE no respondía y rechazada al reintentar
+        Ose.InjectNext(new Fault.Unavailable());
+        inv = await Issue(await ConfirmedOrder());
         var item = (await Admin.Open()).Single(i => i.Number == inv.Number);
         var paid = await Admin.Paid(account.Id, new PaymentLineInput(item.Id, 10m));
+        Ose.InjectNext(new Fault.Reject("EMU-900", "Rechazo de prueba"));
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync($"/api/einvoicing/documents/{inv.Electronic!.DocumentId}/send", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Revert(inv.Id)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Admin.Reverse(paid.Id)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Revert(inv.Id)).StatusCode);

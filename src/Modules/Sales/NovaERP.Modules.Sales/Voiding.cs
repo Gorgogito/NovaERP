@@ -53,8 +53,16 @@ internal static partial class Endpoints
         }
         if (!isNote && await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "El comprobante tiene cobros aplicados: revierta primero los cobros.");
 
+        DateOnly issueDate;
+        await using (var q = new NpgsqlCommand("select issue_date from sales.invoices where id = @id union all select issue_date from sales.notes where id = @id", c, tx))
+        {
+            q.Parameters.AddWithValue("id", id);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            await r.ReadAsync(ct);
+            issueDate = r.GetFieldValue<DateOnly>(0);
+        }
         var reason = $"Rechazado {electronic.ResponseCode}: {electronic.ResponseDescription}";
-        if (await reversal.ApplyAsync(c, tx, id, "Reversión por rechazo de", reason, CurrentUser.Id(ctx), ct) is { } problem) return Problem(409, problem);
+        if (await reversal.ApplyAsync(c, tx, id, "Reversión por rechazo de", reason, CurrentUser.Id(ctx), issueDate, ct) is { } problem) return Problem(409, problem);
         // El pedido vuelve a quedar confirmado: puede facturarse de nuevo (con otro número) o cancelarse.
         if (!isNote) await Store.SetStatusAsync(c, tx, orderId, OrderStatuses.Confirmed, null, false, ct);
         await audit.WriteAsync(c, tx, ctx, "sales.revert_rejected", isNote ? "sales_note" : "sales_invoice", id.ToString(), new { electronic.Number, reason }, ct);
@@ -104,8 +112,11 @@ internal sealed class SalesVoidingListener(IJournalPosting journal, IInventoryPo
 {
     public Task OnVoidRejectedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default) => openItems.SetHoldAsync(c, tx, sourceId, false, ct);
 
+    // Un comprobante rechazado no se cobra hasta que se regularice.
+    public Task OnRejectedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default) => openItems.SetHoldAsync(c, tx, sourceId, true, ct);
+
     public Task<string?> OnVoidedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default) =>
-        new SalesReversal(journal, inventory, openItems).ApplyAsync(c, tx, sourceId, "Anulación de", reason, userId, ct);
+        new SalesReversal(journal, inventory, openItems).ApplyAsync(c, tx, sourceId, "Anulación de", reason, userId, null, ct);
 }
 
 /// <summary>Deshace los efectos de un comprobante o nota (asiento, stock y saldo) y lo deja registrado en sales.voidings.</summary>
@@ -128,7 +139,8 @@ internal sealed class SalesReversal(IJournalPosting journal, IInventoryPosting i
     }
 
     /// <param name="action">Encabezado de la glosa; sigue el número del comprobante.</param>
-    public async Task<string?> ApplyAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string action, string reason, Guid? userId, CancellationToken ct)
+    /// <param name="journalDate">Fecha preferida del contra-asiento; si su periodo está cerrado se usa la de hoy. El stock siempre se revierte hoy.</param>
+    public async Task<string?> ApplyAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string action, string reason, Guid? userId, DateOnly? journalDate, CancellationToken ct)
     {
         Guid? entry; Guid? movement; string number;
         await using (var q = new NpgsqlCommand("""
@@ -153,7 +165,8 @@ internal sealed class SalesReversal(IJournalPosting journal, IInventoryPosting i
             if (!inv.Ok) return $"Inventario: {inv.Error}";
             back = inv.Movement;
         }
-        var je = await journal.ReverseAsync(c, tx, entry.Value, date, text, userId, ct);
+        var je = await journal.ReverseAsync(c, tx, entry.Value, journalDate ?? date, text, userId, ct);
+        if (!je.Ok && journalDate is { } preferred && preferred != date) je = await journal.ReverseAsync(c, tx, entry.Value, date, text, userId, ct);
         if (!je.Ok) return $"Contabilidad: {je.Error}";
 
         await using var ins = new NpgsqlCommand("insert into sales.voidings(source_id, reason, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by) values (@s, @r, @je, @jn, @mv, @mn, @by)", c, tx);

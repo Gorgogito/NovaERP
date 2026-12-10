@@ -25,6 +25,6 @@ La factura y la boleta comparten `sales.invoices` (`doc_type_code`). Las notas v
 
 ## Comprobantes rechazados (2026-12-10)
 
-Un comprobante rechazado por SUNAT/OSE no tiene validez. El ERP no lo revierte solo: un usuario con `sales.void` usa **Revertir**, que deshace asiento, salida de stock y saldo por cobrar con fecha del día y lo registra en `sales.voidings`. En una factura, el pedido vuelve a «confirmado» y se factura con otro número (el rechazado no se reutiliza). Con cobros aplicados hay que revertirlos antes. La unicidad «un comprobante vigente por pedido» la garantiza un trigger.
+Un comprobante rechazado por SUNAT/OSE no tiene validez. El ERP no lo revierte solo: un usuario con `sales.void` usa **Revertir**, que deshace asiento, salida de stock y saldo por cobrar y lo registra en `sales.voidings`. El contra-asiento lleva la fecha del comprobante si el periodo sigue abierto (si no, la de hoy); el stock se revierte hoy. Desde que llega el rechazo, el saldo queda retenido (no admite cobros). En una factura, el pedido vuelve a «confirmado» y se factura con otro número (el rechazado no se reutiliza). Con cobros aplicados hay que revertirlos antes. La unicidad «un comprobante vigente por pedido» la garantiza un trigger.
 
 La misma regla de saldo impide anular una nota de débito ya cobrada.

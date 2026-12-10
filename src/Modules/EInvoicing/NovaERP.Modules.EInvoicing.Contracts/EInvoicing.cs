@@ -78,6 +78,8 @@ public interface IVoidingListener
     Task<string?> OnVoidedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, Guid? userId, CancellationToken ct = default);
     /// <summary>La baja fue rechazada: el documento sigue vigente.</summary>
     Task OnVoidRejectedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
+    /// <summary>SUNAT/OSE rechazó el comprobante: no tiene validez mientras no se regularice.</summary>
+    Task OnRejectedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
 }
 
 public sealed record PrepareResult(Guid? DocumentId, string? Error) { public bool Ok => DocumentId is not null; }

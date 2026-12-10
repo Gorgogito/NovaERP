@@ -107,15 +107,19 @@ internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, IC
             if (cdr is not null) { status = cdr.Accepted ? EDocStatuses.Accepted : EDocStatuses.Rejected; code = cdr.ResponseCode; desc = cdr.Description; env = cdr.Environment; }
             else { status = EDocStatuses.SendError; error = resp.Delivered ? "El OSE respondió con una constancia ilegible." : resp.TransportError ?? "El OSE no respondió."; }
 
+            await using var tx = await c.BeginTransactionAsync(ct);
             await using var upd = new NpgsqlCommand("""
                 update einvoicing.documents set status = @st, cdr = @cdr, response_code = @rc, response_description = @rd, environment = @env, last_error = @err,
                     attempts = attempts + 1, last_attempt_at = now(), sending_since = null, accepted_at = case when @st = 'accepted' then now() else accepted_at end
                 where id = @id
-                """, c);
+                """, c, tx);
             upd.Parameters.AddWithValue("st", status); upd.Parameters.AddWithValue("cdr", (object?)(cdr is not null ? resp.ReceiptZip : null) ?? DBNull.Value);
             upd.Parameters.AddWithValue("rc", (object?)code ?? DBNull.Value); upd.Parameters.AddWithValue("rd", (object?)desc ?? DBNull.Value);
             upd.Parameters.AddWithValue("env", (object?)env ?? DBNull.Value); upd.Parameters.AddWithValue("err", error == "" ? DBNull.Value : error); upd.Parameters.AddWithValue("id", docId);
             await upd.ExecuteNonQueryAsync(ct);
+            if (status == EDocStatuses.Rejected)
+                foreach (var listener in sp.GetServices<IVoidingListener>()) await listener.OnRejectedAsync(c, tx, invoiceId, ct);
+            await tx.CommitAsync(ct);
         }
         catch
         {
