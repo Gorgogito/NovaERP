@@ -24,12 +24,12 @@ public class FreightTests() : PurchasingTestBase("freight")
         ExpenseRequest Freight(string account, params Guid[] receipts) =>
             new(Supplier, "01", "F009", "1", Today, null, null, account, "Flete de la compra", 200m, true, null, false, Freight: new(receipts));
         Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync("/api/purchasing/expenses", Freight("636", receipt.Id))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync("/api/purchasing/expenses", Freight("609", Guid.NewGuid()))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync("/api/purchasing/expenses", Freight("60911", Guid.NewGuid()))).StatusCode);
 
-        var expense = await Read<ExpenseDto>(await Admin.PostAsJsonAsync("/api/purchasing/expenses", Freight("609", receipt.Id)));
+        var expense = await Read<ExpenseDto>(await Admin.PostAsJsonAsync("/api/purchasing/expenses", Freight("60911", receipt.Id)));
         Assert.NotNull(expense.InventoryNumber);
         Assert.Equal((5m, 600m), ((await Stock())!.Quantity, (await Stock())!.Value));       // 500 + la mitad del flete
-        Assert.Equal(200m, await Balance("609"));
+        Assert.Equal(200m, await Balance("60911"));
         Assert.Equal(100m, await Balance("69121"));                                           // la parte ya vendida
 
         // el flete está en el stock: la recepción no se revierte antes que él
@@ -37,7 +37,7 @@ public class FreightTests() : PurchasingTestBase("freight")
         Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync($"/api/purchasing/receipts/{receipt.Id}/reverse", reverse)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsJsonAsync($"/api/purchasing/expenses/{expense.Id}/reverse", reverse)).StatusCode);
         Assert.Equal(500m, (await Stock())!.Value);
-        Assert.Equal(0m, await Balance("609"));
+        Assert.Equal(0m, await Balance("60911"));
         Assert.Equal(0m, await Balance("69121"));
     }
 }

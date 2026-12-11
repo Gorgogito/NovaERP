@@ -80,7 +80,7 @@ export const DOC_NAME: Record<string, string> = { '01': 'Factura', '03': 'Boleta
 export const PERCEPTION_REGIMES: Record<string, { name: string; rate: number }> = { '01': { name: 'Venta interna (2 %)', rate: 0.02 }, '02': { name: 'Combustible (1 %)', rate: 0.01 }, '03': { name: 'Tasa especial (0,5 %)', rate: 0.005 } }
 export const EDOC_STATUS: Record<string, string> = { pending: 'Pendiente de envío', accepted: 'Aceptado', rejected: 'Rechazado', send_error: 'Error de envío (reintentar)' }
 export interface NoteSummary { id: string; docTypeCode: string; number: string; reasonCode: string; issueDate: string; total: number; isVoided: boolean; electronicStatus: string | null; replacedByNumber: string | null }
-export interface NoteDto extends NoteSummary { invoiceId: string; invoiceNumber: string; electronic: ElectronicStatus | null }
+export interface NoteDto extends NoteSummary { invoiceId: string; invoiceNumber: string; electronic: ElectronicStatus | null; warnings?: string[] | null }
 export const CREDIT_REASONS: Record<string, string> = { '01': 'Anulación de la operación', '02': 'Anulación por error en el RUC', '06': 'Devolución total', '07': 'Devolución por ítem', '05': 'Descuento por ítem', '09': 'Disminución en el valor' }
 export const TOTAL_REASONS = ['01', '02', '06']
 export const DEBIT_REASONS: Record<string, string> = { '01': 'Intereses por mora', '02': 'Aumento en el valor', '03': 'Penalidades u otros conceptos' }

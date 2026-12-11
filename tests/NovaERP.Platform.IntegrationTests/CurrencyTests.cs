@@ -47,7 +47,7 @@ public class SalesCurrencyTests() : InvoicingTestBase("fxsales")
         var receivable = (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=receivable"))!.Single();
         Assert.Equal(("USD", 118m), (receivable.CurrencyCode, receivable.Balance));
 
-        var res = await Admin.PostAsJsonAsync("/api/treasury/accounts", new SaveCashAccountRequest("BCOUSD", "Banco dólares", "bank", "104", null, null, true, "USD"));
+        var res = await Admin.PostAsJsonAsync("/api/treasury/accounts", new SaveCashAccountRequest("BCOUSD", "Banco dólares", "bank", "1041", null, null, true, "USD"));
         Assert.True(res.StatusCode == HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         var bank = (await res.Content.ReadFromJsonAsync<CashAccountDto>())!;
         // Cobro de la mitad a 3.70: 59 × 3.70 = 218.30 contra 59 × 3.60 = 212.40
@@ -56,7 +56,7 @@ public class SalesCurrencyTests() : InvoicingTestBase("fxsales")
         var payment = (await paid.Content.ReadFromJsonAsync<PaymentDto>())!;
         Assert.Equal(("USD", 59m, 3.70m), (payment.CurrencyCode, payment.Amount, payment.ExchangeRate));   // la pantalla muestra la moneda del pago
         Assert.Equal(-5.90m, await Balance("776"));
-        Assert.Equal(218.30m, await Balance("104"));
+        Assert.Equal(218.30m, await Balance("1041"));
 
         // Cierre: activos a compra (3.50): saldo 59 USD en libros 212.40 → 206.50; banco 59 USD en libros 218.30 → 206.50
         var closing = await Admin.PostAsJsonAsync("/api/treasury/revaluation", new RevaluationRequest(D));
@@ -81,7 +81,7 @@ public class SalesCurrencyTests() : InvoicingTestBase("fxsales")
         await Rate(D, 3.50m, 3.60m);
         var invoice = await Issue(await DollarOrder());
         var item = (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=receivable"))!.Single();
-        var pen = (await (await Admin.PostAsJsonAsync("/api/treasury/accounts", new SaveCashAccountRequest("BCO", "Banco soles", "bank", "104", null, null, true))).Content.ReadFromJsonAsync<CashAccountDto>())!;
+        var pen = (await (await Admin.PostAsJsonAsync("/api/treasury/accounts", new SaveCashAccountRequest("BCO", "Banco soles", "bank", "1041", null, null, true))).Content.ReadFromJsonAsync<CashAccountDto>())!;
         Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync("/api/treasury/payments", new PaymentRequest(D, pen.Id, "transfer", null, [new PaymentLineInput(item.Id, invoice.Total)]))).StatusCode);
     }
 }

@@ -47,6 +47,16 @@ public class SupplierNoteTests() : PurchasingTestBase("supnote")
     }
 
     [RequiresPostgresFact]
+    public async Task Devolucion_con_diferencia_de_costo_deja_60_y_61_en_cero_y_la_diferencia_al_costo_de_ventas()
+    {
+        var inv = await Billed();                                                                  // 10 a 20, costo promedio 20
+        Assert.Equal(HttpStatusCode.Created, (await Note(inv.Id, "discount", "1", amount: 20m)).StatusCode);   // el stock baja a 180 (promedio 18)
+        Assert.Equal(HttpStatusCode.Created, (await Note(inv.Id, "return", "2", quantity: 4m)).StatusCode);    // se devuelven 4 al precio de la factura (80) con costo 72
+        Assert.Equal((100m, -100m), (await Balance("6011"), await Balance("6111")));                // compras y variación de existencias netean
+        Assert.Equal((108m, -8m), (await Balance("20111"), await Balance("69121")));                // la diferencia de 8 va al costo de ventas
+    }
+
+    [RequiresPostgresFact]
     public async Task Rebaja_y_aumento_reparten_entre_el_stock_que_queda_y_el_costo_de_ventas()
     {
         var inv = await Billed();

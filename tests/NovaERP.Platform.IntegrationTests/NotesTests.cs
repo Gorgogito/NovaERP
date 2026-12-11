@@ -88,7 +88,7 @@ public class NotesTests() : InvoicingTestBase("note")
         var note = await Created(Credit(inv.Id, "09", "F001", Off(50)));
         Assert.Equal((50m, 9m, 59m), (note.Taxable, note.Igv, note.Total));
         Assert.Null(note.InventoryNumber); Assert.Equal(48m, (await Stock()).Quantity);
-        Assert.Equal(new[] { ("70121", 50m, 0m), ("40111", 9m, 0m), ("1212", 0m, 59m) }, Lines(await Entry(note.JournalNumber)));
+        Assert.Equal(new[] { ("741", 50m, 0m), ("40111", 9m, 0m), ("1212", 0m, 59m) }, Lines(await Entry(note.JournalNumber)));      // un descuento posterior va a 741
         Assert.Equal(HttpStatusCode.Conflict, (await Credit(inv.Id, "09", "F001", Off(150.01m))).StatusCode);     // quedan 150
         Assert.Equal(HttpStatusCode.Conflict, (await Credit(inv.Id, "09", "F001", Off(10, line: 9))).StatusCode);
     }

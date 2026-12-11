@@ -23,7 +23,7 @@ internal sealed class PurchaseRegister : IPurchaseRegister
                 from purchasing.expenses e where e.reversed_at is null and e.doc_type_code in ('01', '14')
                 union all
                 select m.id, '50', m.customs_code, m.dam_number::text, m.date, null, '0', null, m.supplier_name,
-                       m.customs_value, 0, 0, m.igv, m.customs_value + m.igv, null, null, null, null, m.date, 'PEN', 1
+                       m.customs_value, 0, 0, m.igv, m.customs_value + m.igv, null, null, null, null, coalesce(m.igv_paid_date, m.date), 'PEN', 1
                 from purchasing.imports m where m.reversed_at is null
             ) d(id, dt, series, num, issue, due, pdt, pdn, pname, taxable, exempt, unaffected, igv, total, mt, ms, mn, md, posting, currency, rate)
             where posting >= @from and posting < @to order by posting, series, num

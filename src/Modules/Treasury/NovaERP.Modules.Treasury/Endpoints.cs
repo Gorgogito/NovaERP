@@ -31,6 +31,7 @@ internal static partial class Endpoints
         MapTaxPayments(g);
         MapStatement(g);
         MapRevaluation(g);
+        MapReclassification(g);
 
         // ---------- cuentas de caja y bancos ----------
         g.MapGet("/accounts", (HttpContext ctx, ITenantDatabase db) =>

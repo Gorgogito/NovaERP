@@ -51,7 +51,7 @@ public class DetractionTests() : InvoicingTestBase("detraction")
         var mixed = await Deposit(142m, "123456");
         Assert.Equal(HttpStatusCode.Conflict, mixed.StatusCode);
         Assert.Contains("cuenta contable propia", await mixed.Content.ReadAsStringAsync());
-        await Admin.PutAsJsonAsync($"/api/treasury/accounts/{shared.Id}", new SaveCashAccountRequest("OPER", "Cuenta OPER", "bank", "104", "Banco", "191-000", false));   // se desactiva
+        await Admin.PutAsJsonAsync($"/api/treasury/accounts/{shared.Id}", new SaveCashAccountRequest("OPER", "Cuenta OPER", "bank", "1041", "Banco", "191-000", false));   // se desactiva
         Assert.Equal(HttpStatusCode.BadRequest, (await Deposit(142m, null)).StatusCode);               // sin constancia
         Assert.Equal(HttpStatusCode.Conflict, (await Deposit(200m, "123456")).StatusCode);
         var ok = await Deposit(142m, "123456");

@@ -72,7 +72,10 @@ public sealed record PurchaseOrderSummary(Guid Id, string Number, string Status,
 /// <summary>Declaración de importación. Flete y seguro en la moneda del proveedor (se le pagan a él); aranceles, IGV y percepción en soles (se pagan a CustomsPartnerId).</summary>
 /// <param name="Lines">null = toda la mercadería pendiente.</param>
 public sealed record ImportRequest(string CustomsCode, string DamNumber, DateOnly? Date, Guid CustomsPartnerId, string InvoiceNumber, DateOnly InvoiceDate,
-    decimal FreightInsurance, decimal Duties, decimal Igv, decimal Perception, IReadOnlyList<QuantityInput>? Lines);
+    decimal FreightInsurance, decimal Duties, decimal Igv, decimal Perception, IReadOnlyList<QuantityInput>? Lines,
+    decimal Insurance = 0, DateOnly? IgvPaidDate = null, string? CustomsPaidTo = null);
+// Insurance: parte de FreightInsurance que es seguro (el resto es flete). IgvPaidDate: fecha de pago del IGV en aduana (crédito fiscal y registro de compras).
+// CustomsPaidTo: «agent» (agente de aduana que adelanta y factura, por defecto) o «sunat» (se pagan directo a SUNAT).
 public sealed record ImportSummary(Guid Id, string Number, DateOnly Date, decimal LandedCost, decimal TaxesPayable, bool IsReversed, string? Warning = null);
 
 public sealed record QuantityInput(int LineNo, decimal Quantity);

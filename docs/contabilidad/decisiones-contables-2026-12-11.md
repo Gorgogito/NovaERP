@@ -79,3 +79,20 @@ El PCGE 2026 (RCNC 002-2026-EF/30) es optativo y será obligatorio desde 2028-01
 
 ## Efecto sobre A1 a A4
 Sin conflicto. A5 se apoya en `/tax-payments` y `/transfers` para usar los fondos de detracciones que no se devuelven. A3 debería sumar `igv_paid_date` al aviso.
+
+## Estado de implementación (2026-12-11)
+
+| Punto | Estado |
+|---|---|
+| A5 | Hecho. La nota de crédito de venta reduce la percepción no cobrada (`Dr 40113 / Cr 1212`) y recalcula la detracción pendiente; la percepción cobrada, el depósito de detracción y la retención solo avisan (`Warnings` de la nota, que la pantalla muestra). Un ajuste de la nota guarda lo reducido y lo devuelve si la nota se anula. |
+| B7 | Hecho. La cuenta de la nota de crédito depende del motivo (709 devoluciones, 741 descuentos y disminuciones, ingreso para anulaciones del mismo ejercicio, 709 si es de ejercicio anterior). Parámetros opcionales `sales.account.returns`, `returns_services`, `discounts_granted`; sin ellos se usa 709 o 741 si existen en el plan y, si no, las cuentas de ingresos. Reclasificación al cierre de saldos a favor de clientes (`POST /api/treasury/customer-credit-reclassification`, cuenta 4699 o parámetro `sales.account.customer_credit`, con extorno), con botón en Caja y bancos. |
+| B2 | Hecho. Flete, seguro y derechos van a 60911, 60912 y 60913 (parámetros `purchasing.account.cost_freight`, `cost_insurance`, `cost_duties`). La solicitud admite `Insurance` (parte del flete y seguro). Las empresas con la 609 como cuenta de detalle siguen usándola. La plantilla de empresas nuevas lleva 6091 con 60911 a 60914 y 60919. Comisión del agente (60914) y otros (60919): sin campo propio todavía. |
+| B3 | Hecho. Parámetro `purchasing.account.igv_import` (por defecto 40111); `IgvPaidDate` guarda la fecha de pago del IGV, con la que la DAM se anota en el registro de compras, y la orden avisa si cae en otro mes. |
+| B5 | Hecho. `CustomsPaidTo = "sunat"` lleva los tributos a 40151 (parámetro `purchasing.account.customs_payable`). Plantilla con 4015 y 40151. |
+| B6 | Hecho. En la devolución a proveedor, 61 toma el valor de la nota y la diferencia con el costo de salida va a 69121; 60 y 61 netean en cero. |
+| B8 | Sin cambio de códigos: sigue por confirmar contra el PCGE oficial. Las cuentas viven en parámetros. |
+| B9 | El criterio se valida (la lista de ajustables es cerrada: documentos en moneda extranjera y bancos; no se ajustan existencias ni anticipos). Pendiente: exigir el ajuste al cerrar el periodo y limitarlo al último día del mes. |
+| B10 | Hecho. Texto del parámetro corregido: «mayor a» S/ 700. |
+| B11 | Hecho. La deuda en soles es la suma de las partes convertidas (sin céntimos); 676/776 solo para diferencias de hasta S/ 0.05; si es mayor se rechaza. |
+| B1 | Parcial. 281 en la plantilla; el asiento de mercadería en tránsito sigue siendo manual y falta el campo de fecha de embarque con su aviso al cierre. |
+| A4 | Hecho para empresas nuevas: la plantilla trae 104 como cuenta general con 1041 (operativas) y 1042 (detracciones); las pantallas proponen 1041. Las empresas existentes no se migran. |

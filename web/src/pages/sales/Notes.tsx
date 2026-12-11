@@ -36,6 +36,8 @@ export default function Notes({ invoice, onIssued, onVoid, onRevert, onReissue }
     const note = await api.request<NoteDto>(`/api/sales/invoices/${invoice.id}/${kind}-notes`, { method: 'POST', body: { seriesCode: series, reasonCode: reason, reason: why, issueDate: null, lines } })
     setKind(null)
     notifications.show({ color: 'teal', message: `${DOC_NAME[note.docTypeCode]} ${note.number} emitida: ${EDOC_STATUS[note.electronic?.status ?? ''] ?? '—'}` })
+    // Avisos contables de la nota (percepción cobrada, depósito de detracción, saldo a favor…): se muestran aparte para que se lean.
+    if (note.warnings?.length) notifications.show({ color: 'yellow', title: 'Tenga en cuenta', autoClose: false, message: note.warnings.join(' ') })
     await onIssued()
   }) }
 

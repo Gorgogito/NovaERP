@@ -28,12 +28,14 @@ export default function CashAccounts() {
   const accounts = useFetch<CashAccountDto[]>('/api/treasury/accounts')
   const [adding, setAdding] = useState(false)
   const [revaluing, setRevaluing] = useState(false)
+  const [reclassifying, setReclassifying] = useState(false)
 
   return (
     <Stack>
       <PageHeader title="Caja y bancos">
         {can(TreasuryPerms.Setup) && <Button leftSection={<IconPlus size={16} />} onClick={() => setAdding(true)}>Nueva cuenta</Button>}
         {can(TreasuryPerms.Reconcile) && <Button variant="default" onClick={() => setRevaluing(true)}>Diferencia de cambio</Button>}
+        {can(TreasuryPerms.Reconcile) && <Button variant="default" onClick={() => setReclassifying(true)}>Saldos a favor de clientes</Button>}
       </PageHeader>
       {accounts.err && <Alert color="red">{accounts.err}</Alert>}
       <Card>
@@ -41,6 +43,7 @@ export default function CashAccounts() {
       </Card>
       {adding && <NewAccount onClose={() => setAdding(false)} onSaved={accounts.reload} />}
       {revaluing && <Revaluation onClose={() => setRevaluing(false)} />}
+      {reclassifying && <CustomerCredit onClose={() => setReclassifying(false)} />}
     </Stack>
   )
 }
@@ -48,7 +51,7 @@ export default function CashAccounts() {
 function NewAccount({ onClose, onSaved }: { onClose: () => void; onSaved: () => Promise<void> }) {
   const { api } = useSession()
   const { busy, run } = useAction()
-  const [a, setA] = useState({ code: '', name: '', kind: 'bank', ledgerCode: '104', bankName: '', bankAccount: '', currencyCode: 'PEN' })
+  const [a, setA] = useState({ code: '', name: '', kind: 'bank', ledgerCode: '1041', bankName: '', bankAccount: '', currencyCode: 'PEN' })
   const set = (p: Partial<typeof a>) => setA({ ...a, ...p })
   const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => {
     await api.request('/api/treasury/accounts', { method: 'POST', body: { ...a, bankName: a.bankName || null, bankAccount: a.bankAccount || null, isActive: true } })
@@ -59,7 +62,7 @@ function NewAccount({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
       <form onSubmit={submit}><Stack>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <Select label="Tipo" value={a.kind} allowDeselect={false} data={[{ value: 'bank', label: 'Banco' }, { value: 'cash', label: 'Caja' }]}
-            onChange={(v) => v && set({ kind: v, ledgerCode: v === 'cash' ? '101' : '104' })} />
+            onChange={(v) => v && set({ kind: v, ledgerCode: v === 'cash' ? '101' : '1041' })} />
           <Select label="Moneda" value={a.currencyCode} allowDeselect={false} onChange={(v) => v && set({ currencyCode: v })} data={Object.entries(CURRENCIES).map(([value, label]) => ({ value, label }))} />
           <TextInput label="Código" value={a.code} onChange={(e) => set({ code: e.currentTarget.value })} maxLength={12} required data-autofocus />
           <TextInput label="Nombre" value={a.name} onChange={(e) => set({ name: e.currentTarget.value })} required />
@@ -89,6 +92,27 @@ function Revaluation({ onClose }: { onClose: () => void }) {
         <DateInput label="Fecha de cierre" value={day} onChange={setDay} maxDate={todayPe()} valueFormat="DD/MM/YYYY" required />
         <Text size="sm" c="dimmed">Ajusta los saldos en moneda extranjera al tipo de cambio del cierre y extorna el ajuste al día siguiente.</Text>
         <Group justify="flex-end"><Button variant="default" onClick={onClose}>Cancelar</Button><Button type="submit" loading={busy} disabled={!day}>Registrar ajuste</Button></Group>
+      </Stack></form>
+    </Modal>
+  )
+}
+
+/** Presenta como pasivo los saldos acreedores de clientes al cierre y los extorna al día siguiente. */
+function CustomerCredit({ onClose }: { onClose: () => void }) {
+  const { api } = useSession()
+  const { busy, run } = useAction()
+  const [day, setDay] = useState<string | null>(null)
+  const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => {
+    const r = await api.request<{ journalNumber: string; total: number; documents: number }>('/api/treasury/customer-credit-reclassification', { method: 'POST', body: { date: day } })
+    notifications.show({ color: 'teal', autoClose: 10000, message: `Asiento ${r.journalNumber}: ${money(r.total)} en ${r.documents} documento(s).` })
+    onClose()
+  }) }
+  return (
+    <Modal opened onClose={onClose} title="Saldos a favor de clientes al cierre">
+      <form onSubmit={submit}><Stack>
+        <DateInput label="Fecha de cierre" value={day} onChange={setDay} maxDate={todayPe()} valueFormat="DD/MM/YYYY" required />
+        <Text size="sm" c="dimmed">Un cliente con saldo a favor (por ejemplo, por una nota de crédito sobre una factura ya cobrada) queda como pasivo en la cuenta 4699, o en la del parámetro sales.account.customer_credit, y el asiento se extorna al día siguiente.</Text>
+        <Group justify="flex-end"><Button variant="default" onClick={onClose}>Cancelar</Button><Button type="submit" loading={busy} disabled={!day}>Registrar reclasificación</Button></Group>
       </Stack></form>
     </Modal>
   )

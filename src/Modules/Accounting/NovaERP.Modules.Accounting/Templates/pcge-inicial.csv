@@ -2,6 +2,8 @@
 101;Caja;debit
 102;Fondos fijos;debit
 104;Cuentas corrientes en instituciones financieras;debit
+1041;Cuentas corrientes operativas;debit
+1042;Cuentas corrientes para fines específicos (detracciones);debit
 105;Otros equivalentes de efectivo;debit
 12;Cuentas por cobrar comerciales - Terceros;debit
 121;Facturas, boletas y otros comprobantes por cobrar;debit
@@ -21,6 +23,7 @@
 25;Materiales auxiliares, suministros y repuestos;debit
 26;Envases y embalajes;debit
 28;Existencias por recibir;debit
+281;Mercaderías;debit
 29;Desvalorización de existencias;credit
 33;Inmuebles, maquinaria y equipo;debit
 331;Terrenos;debit
@@ -39,6 +42,8 @@
 40114;IGV - Régimen de retenciones;credit
 4017;Impuesto a la renta;credit
 40172;Renta de cuarta categoría - retenciones;credit
+4015;Derechos aduaneros;credit
+40151;Derechos arancelarios;credit
 403;Instituciones públicas;credit
 407;Administradoras de fondos de pensiones;credit
 41;Remuneraciones y participaciones por pagar;credit
@@ -53,6 +58,8 @@
 424;Honorarios por pagar;credit
 45;Obligaciones financieras;credit
 46;Cuentas por pagar diversas - Terceros;credit
+469;Otras cuentas por pagar;credit
+4699;Otras cuentas por pagar diversas;credit
 50;Capital;credit
 501;Capital social;credit
 58;Reservas;credit
@@ -64,6 +71,12 @@
 6011;Mercaderías manufacturadas;debit
 602;Materias primas;debit
 609;Costos vinculados con las compras;debit
+6091;Mercaderías;debit
+60911;Transporte;debit
+60912;Seguros;debit
+60913;Derechos aduaneros;debit
+60914;Comisiones;debit
+60919;Otros costos vinculados;debit
 61;Variación de existencias;debit
 611;Mercaderías;debit
 6111;Mercaderías manufacturadas;debit
@@ -92,7 +105,10 @@
 70121;Terceros;credit
 703;Prestación de servicios;credit
 704;Subproductos, desechos y desperdicios;credit
+709;Devoluciones sobre ventas;credit
 71;Variación de la producción almacenada;credit
+74;Descuentos, rebajas y bonificaciones;credit
+741;Descuentos, rebajas y bonificaciones concedidos;credit
 75;Otros ingresos de gestión;credit
 77;Ingresos financieros;credit
 772;Rendimientos ganados;credit

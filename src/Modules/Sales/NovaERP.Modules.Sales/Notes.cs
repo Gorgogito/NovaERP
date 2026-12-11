@@ -19,7 +19,7 @@ namespace NovaERP.Modules.Sales;
 internal static partial class Endpoints
 {
     private sealed record Original(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
-        DateOnly IssueDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal IgvRate, bool IsAdvance, decimal AdvanceTotal, string Currency, decimal Rate);
+        DateOnly IssueDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal IgvRate, bool IsAdvance, decimal AdvanceTotal, string Currency, decimal Rate, decimal PerceptionRate);
     private sealed record OriginalLine(int LineNo, Guid ItemId, string ItemCode, string Description, string Uom, Guid? WarehouseId, string Kind,
         decimal Qty, string Aff, decimal Net, decimal Cost, decimal UsedQty, decimal UsedNet);
     private sealed record NewLine(OriginalLine? Source, string ItemCode, string Description, string Uom, decimal Qty, decimal ReturnedQty, decimal UnitValue, string Aff, decimal Net);
@@ -29,12 +29,12 @@ internal static partial class Endpoints
     private static void MapNotes(RouteGroupBuilder g)
     {
         g.MapPost("/invoices/{id:guid}/credit-notes", (Guid id, NoteRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering,
-                IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems) =>
-            db.RunAsync(ctx, c => CreateNote(Sunat.CreditNoteCode, id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, openItems))).RequireAuthorization(SalesPermissions.Invoice);
+                IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems, IAccountingBooks books) =>
+            db.RunAsync(ctx, c => CreateNote(Sunat.CreditNoteCode, id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, openItems, books))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapPost("/invoices/{id:guid}/debit-notes", (Guid id, NoteRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering,
-                IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems) =>
-            db.RunAsync(ctx, c => CreateNote(Sunat.DebitNoteCode, id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, openItems))).RequireAuthorization(SalesPermissions.Invoice);
+                IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems, IAccountingBooks books) =>
+            db.RunAsync(ctx, c => CreateNote(Sunat.DebitNoteCode, id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, openItems, books))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapGet("/notes/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
             db.RunAsync(ctx, async c => await NoteWithElectronic(c, einv, id, ctx.RequestAborted) is { } n ? Results.Ok(n) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
@@ -53,7 +53,7 @@ internal static partial class Endpoints
     {
         Original? inv;
         await using (var cmd = new NpgsqlCommand("""
-            select i.id, i.doc_type_code, i.number, i.partner_id, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, o.igv_rate, i.is_advance, i.advance_total, i.currency_code, i.exchange_rate
+            select i.id, i.doc_type_code, i.number, i.partner_id, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, o.igv_rate, i.is_advance, i.advance_total, i.currency_code, i.exchange_rate, coalesce(i.perception_rate, 0)
             from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id for update of i
             """, c, tx))
         {
@@ -61,7 +61,7 @@ internal static partial class Endpoints
             await using var r = await cmd.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) return (null, []);
             inv = new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.GetFieldValue<DateOnly>(7),
-                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetBoolean(14), r.GetDecimal(15), r.GetString(16), r.GetDecimal(17));
+                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetBoolean(14), r.GetDecimal(15), r.GetString(16), r.GetDecimal(17), r.GetDecimal(18));
         }
         var lines = new List<OriginalLine>();
         await using (var cmd = new NpgsqlCommand("""
@@ -144,7 +144,7 @@ internal static partial class Endpoints
     }
 
     private static async Task<IResult> CreateNote(string docType, Guid invoiceId, NoteRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
-        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems)
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IOpenItems openItems, IAccountingBooks books)
     {
         var ct = ctx.RequestAborted;
         var credit = docType == Sunat.CreditNoteCode;
@@ -191,6 +191,36 @@ internal static partial class Endpoints
         var total = taxable + exempt + unaffected + igv;
         if (total <= 0) return Problem(409, "El importe de la nota debe ser mayor que cero.");
 
+        // Percepción, detracción y retención del comprobante (decisión A5): lo aún no cobrado ni depositado se ajusta; lo ya cobrado o depositado no se devuelve.
+        decimal perceptionCut = 0, detractionCut = 0;
+        var regimeWarnings = new List<string>();
+        if (credit && inv.Currency == "PEN" && await openItems.RegimesAsync(c, tx, invoiceId, ct) is { } st && st.Gross > 0)
+        {
+            string M(decimal v) => v.ToString("0.00", CultureInfo.InvariantCulture);
+            if (st.Perception > 0 || st.PerceptionCollected > 0)
+            {
+                var pending = R2(st.Perception * Math.Max(st.Balance, 0) / st.Gross);
+                var wanted = R2(total * inv.PerceptionRate);
+                perceptionCut = Math.Min(pending, wanted);
+                var collected = st.PerceptionCollected + (st.Perception - pending);
+                if (collected > 0 && perceptionCut < wanted || st.PerceptionCollected > 0)
+                    regimeWarnings.Add($"Esta factura tuvo percepción cobrada por S/ {M(collected)}: no se devuelve (RS 058-2006/SUNAT, art. 3.2); el cliente la aplica a su IGV.");
+            }
+            if (st.Detraction > 0)
+            {
+                var after = Math.Max(st.Gross - total, 0);
+                var renewed = Math.Max(st.DetractionDeposited, decimal.Round(st.Detraction * after / st.Gross, 0, MidpointRounding.AwayFromZero));
+                detractionCut = Math.Max(st.Detraction - renewed, 0);
+                if (detractionCut > 0) regimeWarnings.Add($"La detracción pendiente baja de S/ {M(st.Detraction)} a S/ {M(st.Detraction - detractionCut)} sobre el saldo ajustado.");
+                if (st.DetractionDeposited > 0)
+                    regimeWarnings.Add($"Hay un depósito de detracción de S/ {M(st.DetractionDeposited)} que no se devuelve por la nota: úselo para pagar tributos o solicite su libre disposición a SUNAT y traspáselo.");
+            }
+            if (st.RetentionApplied > 0)
+                regimeWarnings.Add($"El cliente retuvo S/ {M(st.RetentionApplied)} del IGV de esta factura: la retención no se devuelve y se descuenta de futuras retenciones.");
+            var left = st.Balance - total - perceptionCut;
+            if (left < 0) regimeWarnings.Add($"El cliente queda con saldo a favor de S/ {M(-left)}: devuélvalo desde Tesorería o aplíquelo a una venta futura.");
+        }
+
         // Cuentas contables.
         async Task<string?> Acc(string key) => (await pars.GetAsync(c, key, issue, ct))?.Value;
         var receivable = await Acc(SalesParameters.Receivable);
@@ -200,7 +230,22 @@ internal static partial class Endpoints
         var cogsAcc = await Acc(SalesParameters.Cogs);
         var invAcc = await Acc(SalesParameters.Inventory);
         if (inv.IsAdvance) revServ = await AdvanceAccountAsync(c, pars, issue, ct);
+        // Cuenta de la nota de crédito según su motivo (decisión B7): devoluciones a 709, descuentos y disminuciones de valor a 741, anulaciones a ingresos
+        // (a 709 si la venta es de un ejercicio anterior). Sin esas cuentas en el plan se mantienen las de ingresos.
+        async Task<string?> Optional(string key, string code) => await Acc(key) ?? (await books.IsPostingAsync(c, code, ct) == true ? code : null);
+        var warnings = new List<string>(regimeWarnings);
+        string? goodsAcc = revGoods, servicesAcc = revServ;
+        if (credit && !inv.IsAdvance)
+        {
+            var priorYear = inv.IssueDate.Year < issue.Year;
+            if (r.ReasonCode is NoteReasons.TotalReturn or NoteReasons.ItemReturn || (r.ReasonCode == NoteReasons.Annulment && priorYear))
+            { goodsAcc = await Optional(SalesParameters.Returns, "709") ?? revGoods; servicesAcc = await Optional(SalesParameters.ReturnsServices, "709") ?? revServ; }
+            else if (r.ReasonCode is NoteReasons.ItemDiscount or NoteReasons.ValueDecrease)
+            { goodsAcc = servicesAcc = await Optional(SalesParameters.DiscountsGranted, "741") ?? null; goodsAcc ??= revGoods; servicesAcc ??= revServ; }
+            if (r.ReasonCode == NoteReasons.WrongRuc && priorYear) warnings.Add("La venta es de un ejercicio anterior: un error de ejercicios anteriores se trata según la NIC 8; consulte al contador.");
+        }
         var otherIncome = r.ReasonCode == NoteReasons.Interest ? await Acc(SalesParameters.InterestIncome) : r.ReasonCode == NoteReasons.Penalty ? await Acc(SalesParameters.PenaltyIncome) : revGoods;
+        var perceptionAcc = perceptionCut > 0 ? await Acc("tax.account.perception") ?? await books.ResolveAsync(c, IgvAccounts.Perception, ct) : null;
         if (new[] { receivable, revGoods, revServ, igvAcc, cogsAcc, invAcc }.Any(x => x is null) || (!credit && otherIncome is null))
             return Problem(409, "Faltan cuentas contables de ventas. Complete la configuración de ventas.");
 
@@ -236,10 +281,16 @@ internal static partial class Endpoints
         {
             var goods = lines.Where(l => l.Source!.Kind != "service").Sum(l => l.Net);
             var services = lines.Where(l => l.Source!.Kind == "service").Sum(l => l.Net);
-            if (goods > 0) jl.Add(new(revGoods!, goods, 0, $"Anula/ajusta ventas de bienes {number}"));
-            if (services > 0) jl.Add(new(revServ!, services, 0, $"Anula/ajusta ventas de servicios {number}"));
+            if (goods > 0) jl.Add(new(goodsAcc!, goods, 0, $"Anula/ajusta ventas de bienes {number}"));
+            if (services > 0) jl.Add(new(servicesAcc!, services, 0, $"Anula/ajusta ventas de servicios {number}"));
             if (igv > 0) jl.Add(new(igvAcc!, igv, 0, $"IGV {number}"));
             jl.Add(new(receivable!, 0, total, $"{docName} {number}"));
+            if (perceptionCut > 0)
+            {
+                // La percepción aún no cobrada deja de ser un pasivo (40113) y de ser exigible al cliente (1212).
+                jl.Add(new(perceptionAcc!, perceptionCut, 0, $"Percepción no cobrada {number}"));
+                jl.Add(new(receivable!, 0, perceptionCut, $"Percepción no cobrada {number}"));
+            }
         }
         else
         {
@@ -281,7 +332,7 @@ internal static partial class Endpoints
         }
 
         // La nota de crédito reduce el saldo por cobrar del comprobante; la de débito lo aumenta.
-        await openItems.AdjustAsync(c, tx, new(noteId, invoiceId, docType, number, issue, docType == Sunat.CreditNoteCode ? -total : total), ct);
+        await openItems.AdjustAsync(c, tx, new(noteId, invoiceId, docType, number, issue, docType == Sunat.CreditNoteCode ? -(total + perceptionCut) : total, perceptionCut, detractionCut), ct);
         var prep = await einv.PrepareAsync(c, tx, noteId, new(docType, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), null, inv.Currency, "0101",
             new(inv.PartnerDocType, string.IsNullOrWhiteSpace(inv.PartnerDocNumber) ? "-" : inv.PartnerDocNumber, inv.PartnerName), inv.IgvRate, taxable, exempt, unaffected, igv, total, false,
             lines.Select((l, i) => new EInvoiceLine(i + 1, l.ItemCode, l.Description, l.Uom, l.Qty, l.UnitValue, 0m, l.Aff, l.Net)).ToList(),
@@ -290,6 +341,7 @@ internal static partial class Endpoints
         await audit.WriteAsync(c, tx, ctx, credit ? "sales.credit_note" : "sales.debit_note", "sales_note", noteId.ToString(), new { number, invoice = inv.Number, r.ReasonCode, total }, ct);
         await tx.CommitAsync(ct);
         try { await einv.SendAsync(c, noteId, ct); } catch (Exception e) when (e is not OperationCanceledException) { /* el estado del comprobante ya refleja el error */ }
-        return Results.Created($"/api/sales/notes/{noteId}", await NoteWithElectronic(c, einv, noteId, ct));
+        var created = await NoteWithElectronic(c, einv, noteId, ct);
+        return Results.Created($"/api/sales/notes/{noteId}", created is not null && warnings.Count > 0 ? created with { Warnings = warnings } : created);
     }
 }

@@ -31,6 +31,10 @@ public sealed record PaymentRequest(DateOnly? Date, Guid AccountId, string Metho
 /// <summary>Ajuste por diferencia de cambio de los saldos en moneda extranjera a una fecha de cierre ya pasada.</summary>
 public sealed record RevaluationRequest(DateOnly Date);
 public sealed record RevaluationResult(DateOnly Date, string JournalNumber, string ReversalNumber, decimal Gain, decimal Loss);
+/// <summary>Cuenta que recibe los saldos a favor de clientes al cierre; sin parámetro se usa la 4699.</summary>
+public static class CustomerCreditAccounts { public const string Parameter = "sales.account.customer_credit", Default = "4699"; }
+public sealed record ReclassificationRequest(DateOnly Date);
+public sealed record ReclassificationResult(DateOnly Date, string JournalNumber, string ReversalNumber, decimal Total, int Documents);
 public sealed record ReversePaymentRequest(string Reason);
 public sealed record ImportStatementRequest(string Content);
 public sealed record StatementImportResult(int Imported, int Duplicates, int Matched);
@@ -92,7 +96,18 @@ public sealed record OpenItemDraft(Guid SourceId, string Kind, Guid PartnerId, s
     decimal WithholdingRate = 0, string? WithholdingAccount = null, decimal DetractionAmount = 0, decimal PerceptionAmount = 0, string Currency = "PEN", decimal Rate = 1);
 
 /// <summary>Documento que modifica el saldo de otro (nota de crédito: importe negativo; de débito: positivo).</summary>
-public sealed record AdjustmentDraft(Guid SourceId, Guid TargetSourceId, string DocType, string Number, DateOnly Date, decimal Amount);
+/// <param name="PerceptionReduction">Percepción aún no cobrada que la nota quita del documento (ya incluida en <paramref name="Amount"/>).</param>
+/// <param name="DetractionReduction">Detracción aún sin depositar que la nota quita del documento.</param>
+public sealed record AdjustmentDraft(Guid SourceId, Guid TargetSourceId, string DocType, string Number, DateOnly Date, decimal Amount, decimal PerceptionReduction = 0, decimal DetractionReduction = 0);
+
+/// <summary>Estado de percepción, detracción y retención de un documento por cobrar o pagar, para decidir qué ajusta una nota de crédito.</summary>
+/// <param name="Gross">Importe vigente del documento (original más ajustes), sin descontar lo cobrado.</param>
+/// <param name="Perception">Percepción incluida en el importe vigente.</param>
+/// <param name="Detraction">Detracción vigente (soles enteros).</param>
+/// <param name="DetractionDeposited">Detracción ya depositada.</param>
+/// <param name="PerceptionCollected">Percepción cobrada al cobrar (cuando no iba en el comprobante).</param>
+/// <param name="RetentionApplied">Retención del IGV ya aplicada por cobros o pagos.</param>
+public sealed record OpenItemRegimes(decimal Balance, decimal Gross, decimal Perception, decimal Detraction, decimal DetractionDeposited, decimal PerceptionCollected, decimal RetentionApplied);
 
 /// <param name="DueDate">Solo para documentos; un ajuste (nota) no tiene vencimiento.</param>
 public sealed record DocumentReplacement(Guid SourceId, string DocType, string Number, DateOnly IssueDate, DateOnly? DueDate, string PartyName, string? PartyDocType, string? PartyDocNumber);
@@ -112,6 +127,8 @@ public interface IOpenItems
     Task<decimal> AppliedAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
     /// <summary>Saldo pendiente del documento (lo bloquea); null si no tiene saldo registrado.</summary>
     Task<decimal?> BalanceAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
+    /// <summary>Percepción, detracción y retención del documento (lo bloquea); null si no tiene saldo registrado.</summary>
+    Task<OpenItemRegimes?> RegimesAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default);
     /// <summary>Bloquea o libera nuevos cobros/pagos (p. ej. mientras se tramita una anulación).</summary>
     Task SetHoldAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, bool hold, CancellationToken ct = default);
 }

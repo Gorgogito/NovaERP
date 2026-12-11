@@ -191,7 +191,7 @@ public class IgvRegimeTests() : InvoicingTestBase("igvregimes")
         var paid = (await res.Content.ReadFromJsonAsync<PaymentDto>())!;
         var entry = await Entry(paid.JournalNumber);
         Assert.Equal(("40113", 350m, 0m), Line(entry, "40113"));
-        Assert.Equal(("104", 0m, 350m), Line(entry, "104"));
+        Assert.Equal(("1041", 0m, 350m), Line(entry, "1041"));
         Assert.Equal(HttpStatusCode.OK, (await Admin.Reverse(paid.Id)).StatusCode);
     }
 
@@ -223,7 +223,7 @@ public class IgvRegimeTests() : InvoicingTestBase("igvregimes")
         var taxPaid = (await tax.Content.ReadFromJsonAsync<PaymentDto>())!;
         var taxEntry = await Entry(taxPaid.JournalNumber);
         Assert.Equal(("40111", 100m, 0m), Line(taxEntry, "40111"));
-        Assert.Equal(("104", 0m, 100m), Line(taxEntry, "104"));
+        Assert.Equal(("1041", 0m, 100m), Line(taxEntry, "1041"));
         Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync("/api/treasury/tax-payments", new TaxPaymentRequest(null, bank.Id, "6011", 10m, null))).StatusCode);
 
         // Traspaso del banco a la caja: dos movimientos y un solo asiento
@@ -233,7 +233,7 @@ public class IgvRegimeTests() : InvoicingTestBase("igvregimes")
         var moved = (await tr.Content.ReadFromJsonAsync<PaymentDto>())!;
         var trEntry = await Entry(moved.JournalNumber);
         Assert.Equal(("101", 40m, 0m), Line(trEntry, "101"));
-        Assert.Equal(("104", 0m, 40m), Line(trEntry, "104"));
+        Assert.Equal(("1041", 0m, 40m), Line(trEntry, "1041"));
         var cashMovements = (await Admin.GetFromJsonAsync<AccountMovementsDto>($"/api/treasury/accounts/{cash.Id}/movements"))!;
         Assert.Equal(40m, cashMovements.Closing);
 

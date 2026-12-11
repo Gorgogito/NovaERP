@@ -12,7 +12,7 @@ namespace NovaERP.Platform.IntegrationTests;
 
 internal static class TreasuryApi
 {
-    public static async Task<CashAccountDto> CashAccount(this HttpClient http, string code = "BCP", string ledger = "104")
+    public static async Task<CashAccountDto> CashAccount(this HttpClient http, string code = "BCP", string ledger = "1041")
     {
         var res = await http.PostAsJsonAsync("/api/treasury/accounts", new SaveCashAccountRequest(code, "Cuenta " + code, "bank", ledger, "Banco", "191-000", true));
         Assert.True(res.StatusCode == HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
@@ -53,7 +53,7 @@ public class CollectionTests() : InvoicingTestBase("cobr")
         Assert.Equal(("CB-00000001", "in", 100m), (first.Number, first.Flow, first.Amount));
         Assert.Equal(136m, Assert.Single(await Admin.Open()).Balance);
         var entry = (await Admin.GetFromJsonAsync<JournalEntryDto>($"/api/accounting/entries/{(await Entries()).Single(e => e.Number == first.JournalNumber).Id}"))!;
-        Assert.Equal(new[] { ("104", 100m, 0m), ("1212", 0m, 100m) }, entry.Lines.Select(l => (l.AccountCode, l.Debit, l.Credit)));
+        Assert.Equal(new[] { ("1041", 100m, 0m), ("1212", 0m, 100m) }, entry.Lines.Select(l => (l.AccountCode, l.Debit, l.Credit)));
 
         Assert.Equal(HttpStatusCode.Conflict, (await Admin.Pay(bank.Id, new PaymentLineInput(item.Id, 137m))).StatusCode);   // excede el saldo
         var second = await Admin.Paid(bank.Id, new PaymentLineInput(item.Id, 136m));
@@ -146,7 +146,7 @@ public class SupplierPaymentTests() : PurchasingTestBase("pagos")
         Assert.Equal(354m, items.Sum(i => i.Balance));
         var payment = await Admin.Paid(bank.Id, items.Select(i => new PaymentLineInput(i.Id, i.Balance)).ToArray());
         Assert.Equal(("PG-00000001", "out", 354m, 2), (payment.Number, payment.Flow, payment.Amount, payment.Lines.Count));
-        Assert.Equal((0m, -354m), (await Balance("4212"), await Balance("104")));
+        Assert.Equal((0m, -354m), (await Balance("4212"), await Balance("1041")));
 
         // con pagos aplicados no se anula la factura del proveedor
         Task<HttpResponseMessage> ReverseInvoice() => Admin.PostAsJsonAsync($"/api/purchasing/invoices/{a.Id}/reverse", new ReversePurchaseRequest("Error de registro"));
@@ -222,7 +222,7 @@ public class OpeningTests() : InvoicingTestBase("opening")
 
         var item = (await Admin.Open()).Single();
         Assert.Equal((250m, "F001-900"), (item.Balance, item.Number));
-        Assert.Equal((250m, 1000m, -1250m), (await Balance("1212"), await Balance("104"), await Balance("591")));
+        Assert.Equal((250m, 1000m, -1250m), (await Balance("1212"), await Balance("1041"), await Balance("591")));
         Assert.Empty(await Docs());                                                                   // sin comprobante electrónico
 
         var paid = await Admin.Paid(account.Id, new PaymentLineInput(item.Id, 100m));

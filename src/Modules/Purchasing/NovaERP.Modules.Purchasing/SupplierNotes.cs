@@ -184,8 +184,12 @@ internal static partial class Endpoints
         var moved = movement?.Lines.Sum(l => l.ValueDelta) ?? 0;                  // negativo: sale valor del stock
         if (r.Reason == SupplierNoteReasons.Return)
         {
-            Add(variation, -moved, $"Variación de existencias {number}");
+            // 60 y 61 deben netear en cero: la variación toma el valor devuelto al proveedor y la diferencia con el costo de salida del kardex
+            // va al costo de ventas (decisión B6, docs/contabilidad/decisiones-contables-2026-12-11.md).
+            var returned = stock.Sum(x => x.Net);
+            Add(variation, returned, $"Variación de existencias {number}");
             Add(inventoryAcc, moved, $"Salida por devolución {number}");
+            Add(costOfSales, moved + returned == 0 ? 0 : -(returned + moved), $"Diferencia de costo en devolución {number}");
         }
         else if (stock.Count > 0)
         {

@@ -41,7 +41,11 @@ internal static partial class Endpoints
         if (date > PeruTime.Today || date.Year < 2000) return Problem(400, "La fecha de la DAM no puede ser futura.");
         if (r.InvoiceDate > date) return Problem(400, "La factura del exterior no puede ser posterior a la DAM.");
         static bool Bad(decimal v) => v < 0 || decimal.Round(v, 2) != v;
-        if (Bad(r.FreightInsurance) || Bad(r.Duties) || Bad(r.Igv) || Bad(r.Perception)) return Problem(400, "Los importes no pueden ser negativos y admiten 2 decimales.");
+        if (Bad(r.FreightInsurance) || Bad(r.Duties) || Bad(r.Igv) || Bad(r.Perception) || Bad(r.Insurance)) return Problem(400, "Los importes no pueden ser negativos y admiten 2 decimales.");
+        if (r.Insurance > r.FreightInsurance) return Problem(400, "El seguro no puede superar el total de flete y seguro.");
+        if (r.IgvPaidDate is { } paid && (paid > PeruTime.Today || paid.Year < 2000)) return Problem(400, "La fecha de pago del IGV no puede ser futura.");
+        var paidToSunat = string.Equals(r.CustomsPaidTo, "sunat", StringComparison.OrdinalIgnoreCase);
+        if (r.CustomsPaidTo is not null && !paidToSunat && !string.Equals(r.CustomsPaidTo, "agent", StringComparison.OrdinalIgnoreCase)) return Problem(400, "Los tributos se pagan al agente de aduana («agent») o a SUNAT («sunat»).");
 
         await using var tx = await c.BeginTransactionAsync(ct);
         var h = await Store.OrderAsync(c, tx, orderId, true, ct);
@@ -71,7 +75,17 @@ internal static partial class Endpoints
         var payable = (await pars.GetAsync(c, PurchasingParameters.Payable, date, ct))?.Value;
         var igvAcc = (await pars.GetAsync(c, PurchasingParameters.Igv, date, ct))?.Value;
         if (purchases is null || variation is null || inventoryAcc is null || payable is null || igvAcc is null) return Problem(409, "Faltan cuentas contables de compras. Complete la configuración de compras.");
-        var costsAcc = (await pars.GetAsync(c, "purchasing.account.import_costs", date, ct))?.Value ?? "609";
+        // Costos vinculados por concepto (decisión B2) y cuenta de los tributos de aduana (B5). Sin parámetro se usa la subcuenta de la plantilla si existe,
+        // y si no la cuenta general de costos vinculados (empresas con el plan anterior).
+        var costsAcc = (await pars.GetAsync(c, "purchasing.account.import_costs", date, ct))?.Value ?? (await books.IsPostingAsync(c, "609", ct) == true ? "609" : "60919");
+        async Task<string> CostAccount(string key, string code) =>
+            (await pars.GetAsync(c, key, date, ct))?.Value ?? (await books.IsPostingAsync(c, code, ct) == true ? code : costsAcc);
+        var freightAcc = await CostAccount("purchasing.account.cost_freight", "60911");
+        var insuranceAcc = await CostAccount("purchasing.account.cost_insurance", "60912");
+        var dutiesAcc = await CostAccount("purchasing.account.cost_duties", "60913");
+        var customsPayable = !paidToSunat ? payable
+            : (await pars.GetAsync(c, "purchasing.account.customs_payable", date, ct))?.Value ?? (await books.IsPostingAsync(c, "40151", ct) == true ? "40151" : payable);
+        if (r.Igv > 0) igvAcc = (await pars.GetAsync(c, "purchasing.account.igv_import", date, ct))?.Value ?? igvAcc;
         var perceptionAcc = r.Perception == 0 ? null : (await pars.GetAsync(c, "tax.account.perception", date, ct))?.Value ?? await books.ResolveAsync(c, IgvAccounts.Perception, ct);
 
         // Costo puesto en almacén en soles: cada línea lleva su FOB y una parte del flete, seguro y aranceles en proporción a su valor.
@@ -91,7 +105,10 @@ internal static partial class Endpoints
             landed.Add(local + share);
         }
         var total = r.FreightInsurance + fob;                                  // lo que se debe al proveedor, en su moneda
-        var totalLocal = ForeignCurrencies.ToLocal(total, rate);
+        // La deuda en soles es la suma de las partes ya convertidas: así no nacen céntimos de redondeo (decisión B11).
+        var insuranceLocal = ForeignCurrencies.ToLocal(r.Insurance, rate);
+        var freightOnlyLocal = freightLocal - insuranceLocal;
+        var totalLocal = fobLocal + freightLocal;
         var taxes = r.Duties + r.Igv + r.Perception;                           // lo que se paga en aduana, en soles
 
         await numbering.EnsureAsync(c, tx, "purchasing.receipt", "RC", ct);
@@ -106,13 +123,16 @@ internal static partial class Endpoints
         var supplierDoc = JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, ForeignInvoiceType, invoiceNumber, r.InvoiceDate);
         var damDoc = JournalDocument.For(agent.DocType, agent.DocNumber, DamType, damNumber, date);
         var jl = new List<JournalLineDraft> { new(purchases, fobLocal, 0, $"Importación {damNumber}", ForeignCurrency: h.Currency, ForeignAmount: fob, Document: supplierDoc) };
-        if (extra > 0) jl.Add(new(costsAcc, extra, 0, $"Flete, seguro y aranceles {damNumber}", Document: damDoc));
+        if (freightOnlyLocal > 0) jl.Add(new(freightAcc, freightOnlyLocal, 0, r.Insurance > 0 ? $"Flete {damNumber}" : $"Flete y seguro {damNumber}", Document: damDoc));
+        if (insuranceLocal > 0) jl.Add(new(insuranceAcc, insuranceLocal, 0, $"Seguro {damNumber}", Document: damDoc));
+        if (r.Duties > 0) jl.Add(new(dutiesAcc, r.Duties, 0, $"Derechos arancelarios {damNumber}", Document: damDoc));
         jl.Add(new(payable, 0, totalLocal, $"Por pagar {invoiceNumber} — {h.PartnerName}", ForeignCurrency: h.Currency, ForeignAmount: total, Document: supplierDoc));
         if (r.Igv > 0) jl.Add(new(igvAcc, r.Igv, 0, $"IGV de importación {damNumber}", Document: damDoc));
         if (r.Perception > 0) jl.Add(new(perceptionAcc!, r.Perception, 0, $"Percepción de importación {damNumber}", Document: damDoc));
-        if (taxes > 0) jl.Add(new(payable, 0, taxes, $"Tributos DAM {damNumber} — {agent.Name}", Document: damDoc));
+        if (taxes > 0) jl.Add(new(customsPayable, 0, taxes, $"Tributos DAM {damNumber} — {agent.Name}", Document: damDoc));
         // Céntimos de convertir el total frente a convertir cada línea.
         var difference = jl.Sum(x => x.Debit) - jl.Sum(x => x.Credit);
+        if (Math.Abs(difference) > 0.05m) return Problem(409, $"Diferencia de conversión inesperada ({difference:0.00}): revise los importes de la DAM.");
         if (difference > 0) jl.Add(new(await books.ExchangeAccountAsync(c, true, ct), 0, difference, $"Redondeo {damNumber}"));
         else if (difference < 0) jl.Add(new(await books.ExchangeAccountAsync(c, false, ct), -difference, 0, $"Redondeo {damNumber}"));
         if (value > 0) { jl.Add(new(inventoryAcc, value, 0, $"Ingreso de existencias {number}")); jl.Add(new(variation, 0, value, $"Variación de existencias {number}")); }
@@ -147,17 +167,17 @@ internal static partial class Endpoints
         }
         await Run("""
             insert into purchasing.imports(id, order_id, receipt_id, invoice_id, customs_code, dam_number, date, customs_partner_id, customs_partner_name, supplier_name, currency_code, exchange_rate,
-                                           fob, freight_insurance, duties, igv, perception, customs_value, landed_cost, journal_number, created_by)
-            values (@id, @o, @r, @i, @cc, @dn, @d, @cp, @cpn, @sn, @cur, @xr, @fob, @fi, @du, @igv, @per, @cv, @lc, @jn, @by)
+                                           fob, freight_insurance, duties, igv, perception, customs_value, landed_cost, journal_number, created_by, igv_paid_date)
+            values (@id, @o, @r, @i, @cc, @dn, @d, @cp, @cpn, @sn, @cur, @xr, @fob, @fi, @du, @igv, @per, @cv, @lc, @jn, @by, @ip)
             """,
             ("id", importId), ("o", orderId), ("r", receiptId), ("i", invoiceId), ("cc", customs), ("dn", long.Parse(dam)), ("d", date), ("cp", agent.Id), ("cpn", agent.Name), ("sn", h.PartnerName),
             ("cur", h.Currency), ("xr", rate), ("fob", fob), ("fi", r.FreightInsurance), ("du", r.Duties), ("igv", r.Igv), ("per", r.Perception), ("cv", fobLocal + extra), ("lc", landed.Sum()),
-            ("jn", je.Entry.Number), ("by", user));
+            ("jn", je.Entry.Number), ("by", user), ("ip", (object?)r.IgvPaidDate ?? DBNull.Value));
 
         await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Payable, h.PartnerId, h.PartnerName, ForeignInvoiceType, invoiceNumber, r.InvoiceDate, date, total, payable,
             h.PartnerDocType, h.PartnerDocNumber, Currency: h.Currency, Rate: rate), ct);
         if (taxes > 0)
-            await openItems.AddAsync(c, tx, new(importId, OpenItemKinds.Payable, agent.Id, agent.Name, DamType, damNumber, date, date, taxes, payable, agent.DocType, agent.DocNumber), ct);
+            await openItems.AddAsync(c, tx, new(importId, OpenItemKinds.Payable, agent.Id, agent.Name, DamType, damNumber, date, date, taxes, customsPayable, agent.DocType, agent.DocNumber), ct);
         await Store.RefreshStatusAsync(c, tx, h, ct);
         await audit.WriteAsync(c, tx, ctx, "purchasing.import", "purchase_import", importId.ToString(), new { dam = damNumber, order = h.Number, landed = landed.Sum(), journal = je.Entry.Number }, ct);
         await tx.CommitAsync(ct);

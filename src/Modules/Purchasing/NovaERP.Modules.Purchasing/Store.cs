@@ -114,7 +114,7 @@ internal static class Store
             while (await r.ReadAsync(ct)) receipts.Add(new(r.GetGuid(0), r.GetString(1), D(r, 2), S(r, 3), r.GetDecimal(4), r.GetBoolean(5), r.GetString(6), r.GetString(7)));
         }
         var imports = new List<ImportSummary>();
-        await using (var cmd = new NpgsqlCommand("select id, customs_code, dam_number, date, landed_cost, duties + igv + perception, reversed_at is not null, igv, customs_value from purchasing.imports where order_id = @id order by created_at", c))
+        await using (var cmd = new NpgsqlCommand("select id, customs_code, dam_number, date, landed_cost, duties + igv + perception, reversed_at is not null, igv, customs_value, igv_paid_date from purchasing.imports where order_id = @id order by created_at", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -124,6 +124,8 @@ internal static class Store
                 var warning = Math.Abs(r.GetDecimal(7) - expected) > 1m
                     ? $"El IGV digitado ({r.GetDecimal(7):0.00}) difiere del 18 % del valor en aduana con derechos ({expected:0.00}): revise la DAM."
                     : null;
+                if (!r.IsDBNull(9) && r.GetFieldValue<DateOnly>(9) is var paid && (paid.Year, paid.Month) != (D(r, 3).Year, D(r, 3).Month))
+                    warning = (warning is null ? "" : warning + " ") + $"El IGV se pagó el {paid:dd/MM/yyyy}: el crédito fiscal y el registro de compras van en ese mes, no en el de la DAM.";
                 imports.Add(new(r.GetGuid(0), $"{r.GetString(1)}-{D(r, 3).Year}-{r.GetInt64(2)}", D(r, 3), r.GetDecimal(4), r.GetDecimal(5), r.GetBoolean(6), warning));
             }
         }

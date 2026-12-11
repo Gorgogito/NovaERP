@@ -35,7 +35,8 @@ public class ImportTests() : PurchasingTestBase("imports")
         Assert.Contains("difiere del 18 %", import.Warning);                            // IGV digitado 85.32 contra 83.16 del 18 % de 462
         Assert.Equal("closed", after.Status);
         Assert.Equal(462m, (await Stock())!.Value);
-        Assert.Equal((360m, 102m, 85.32m, 19.60m), (await Balance("6011"), await Balance("609"), await Balance("40111"), await Balance("40113")));
+        // Los costos vinculados van por concepto (B2): flete y seguro 72 a 60911 y aranceles 30 a 60913.
+        Assert.Equal((360m, 72m, 30m, 85.32m, 19.60m), (await Balance("6011"), await Balance("60911"), await Balance("60913"), await Balance("40111"), await Balance("40113")));
         Assert.Equal(-(432m + 134.92m), await Balance("4212"));
         var payables = (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=payable"))!;
         Assert.Equal([("PEN", 134.92m), ("USD", 120m)], payables.Select(p => (p.CurrencyCode, p.Balance)).OrderBy(x => x.CurrencyCode));
@@ -61,5 +62,32 @@ public class ImportTests() : PurchasingTestBase("imports")
         Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsJsonAsync($"/api/purchasing/imports/{import.Id}/reverse", reason)).StatusCode);
         Assert.Equal((0m, 0m), (await Balance("4212"), await Balance("40111")));
         Assert.Empty((await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=payable"))!);
+    }
+
+    [RequiresPostgresFact]
+    public async Task Seguro_por_separado_tributos_a_SUNAT_y_fecha_de_pago_del_IGV()
+    {
+        await Prepare();
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PutAsJsonAsync("/api/exchange-rates", new SaveExchangeRateRequest("USD", Today, 3.50m, 3.60m, "SBS"))).StatusCode);
+        var foreigner = await Partner("0", null, "Foreign Supplier Ltd");
+        var sunat = await Partner("6", "20131312955", "SUNAT - aduanas");
+        var created = await Admin.PostAsJsonAsync("/api/purchasing/orders", new SavePurchaseOrderRequest(foreigner, Today, null, null, [new PurchaseLineInput(Goods, Wh, 10, 10m, 0)], "USD"));
+        var order = (await created.Content.ReadFromJsonAsync<PurchaseOrderDto>())!;
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync($"/api/purchasing/orders/{order.Id}/confirm", null)).StatusCode);
+
+        // Flete y seguro 20 USD, de los que 5 son seguro; los tributos se pagan directo a SUNAT y el IGV se pagó el mes anterior.
+        var paidOn = Today.AddMonths(-1);
+        var res = await Admin.PostAsJsonAsync($"/api/purchasing/orders/{order.Id}/imports",
+            new ImportRequest("118", "123457", Today, sunat, "INV-11", Today, 20m, 30m, 83.16m, 0m, null, Insurance: 5m, IgvPaidDate: paidOn, CustomsPaidTo: "sunat"));
+        Assert.True(res.StatusCode == HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var import = Assert.Single((await res.Content.ReadFromJsonAsync<PurchaseOrderDto>())!.Imports!);
+        Assert.Equal((54m, 18m, 30m), (await Balance("60911"), await Balance("60912"), await Balance("60913")));      // flete 15 USD, seguro 5 USD, aranceles
+        Assert.Equal(-(30m + 83.16m), await Balance("40151"));                                                       // los tributos quedan en la cuenta de derechos aduaneros
+        Assert.Contains("crédito fiscal y el registro de compras van en ese mes", import.Warning);
+        Assert.Null(import.Warning is { } w && w.Contains("difiere del 18 %") ? w : null);                          // 83.16 = 18 % de 462
+
+        // El IGV mal digitado solo avisa; una conversión desproporcionada se rechaza.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync($"/api/purchasing/orders/{order.Id}/imports",
+            new ImportRequest("118", "123458", Today, sunat, "INV-12", Today, 20m, 30m, 83.16m, 0m, null, CustomsPaidTo: "otro"))).StatusCode);
     }
 }

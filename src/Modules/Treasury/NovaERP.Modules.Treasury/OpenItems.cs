@@ -25,11 +25,13 @@ internal sealed class OpenItems : IOpenItems
     {
         // Sin documento de destino (emitido antes de existir este registro) no hay saldo que ajustar.
         await using var cmd = new NpgsqlCommand("""
-            insert into treasury.adjustments(source_id, open_item_id, doc_type, number, date, amount)
-            select @s, id, @dt, @n, @d, @a from treasury.open_items where source_id = @t
+            insert into treasury.adjustments(source_id, open_item_id, doc_type, number, date, amount, perception_reduction, detraction_reduction)
+            select @s, id, @dt, @n, @d, @a, @pr, @dr from treasury.open_items where source_id = @t;
+            update treasury.open_items set perception_amount = perception_amount - @pr, detraction_amount = detraction_amount - @dr where source_id = @t and (@pr <> 0 or @dr <> 0);
             """, c, tx);
         cmd.Parameters.AddWithValue("s", a.SourceId); cmd.Parameters.AddWithValue("t", a.TargetSourceId); cmd.Parameters.AddWithValue("dt", a.DocType);
         cmd.Parameters.AddWithValue("n", a.Number); cmd.Parameters.AddWithValue("d", a.Date); cmd.Parameters.AddWithValue("a", a.Amount);
+        cmd.Parameters.AddWithValue("pr", a.PerceptionReduction); cmd.Parameters.AddWithValue("dr", a.DetractionReduction);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -50,6 +52,8 @@ internal sealed class OpenItems : IOpenItems
     {
         await using var cmd = new NpgsqlCommand("""
             update treasury.open_items set cancelled_at = now(), on_hold = false where source_id = @s and cancelled_at is null;
+            update treasury.open_items o set perception_amount = o.perception_amount + a.perception_reduction, detraction_amount = o.detraction_amount + a.detraction_reduction
+                from treasury.adjustments a where a.source_id = @s and a.cancelled_at is null and a.open_item_id = o.id and (a.perception_reduction <> 0 or a.detraction_reduction <> 0);
             update treasury.adjustments set cancelled_at = now() where source_id = @s and cancelled_at is null;
             """, c, tx);
         cmd.Parameters.AddWithValue("s", sourceId);
@@ -72,6 +76,21 @@ internal sealed class OpenItems : IOpenItems
         await using var cmd = new NpgsqlCommand("select balance from treasury.balances where source_id = @s", c, tx);
         cmd.Parameters.AddWithValue("s", sourceId);
         return await cmd.ExecuteScalarAsync(ct) is decimal balance ? balance : null;
+    }
+
+    public async Task<OpenItemRegimes?> RegimesAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, CancellationToken ct = default)
+    {
+        await AppliedAsync(c, tx, sourceId, ct);                                            // bloquea el documento
+        await using var cmd = new NpgsqlCommand("""
+            select b.balance, b.amount + b.adjusted, o.perception_amount, o.detraction_amount,
+                   coalesce((select sum(x.amount) from treasury.applications x join treasury.payments h on h.id = x.payment_id where x.open_item_id = b.id and h.reversed_at is null and h.method = 'detraction'), 0),
+                   coalesce((select sum(x.perception) from treasury.applications x join treasury.payments h on h.id = x.payment_id where x.open_item_id = b.id and h.reversed_at is null), 0),
+                   coalesce((select sum(x.retention) from treasury.applications x join treasury.payments h on h.id = x.payment_id where x.open_item_id = b.id and h.reversed_at is null), 0)
+            from treasury.balances b join treasury.open_items o on o.id = b.id where b.source_id = @s
+            """, c, tx);
+        cmd.Parameters.AddWithValue("s", sourceId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        return await r.ReadAsync(ct) ? new(r.GetDecimal(0), r.GetDecimal(1), r.GetDecimal(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.GetDecimal(6)) : null;
     }
 
     public async Task SetHoldAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, bool hold, CancellationToken ct = default)

@@ -40,7 +40,9 @@ public static class SalesParameters
     public const string IgvRate = "tax.igv_rate";
     public const string Receivable = "sales.account.receivable", RevenueGoods = "sales.account.revenue_goods", RevenueServices = "sales.account.revenue_services",
         Igv = "sales.account.igv", Cogs = "sales.account.cogs", Inventory = "sales.account.inventory";
-    /// <summary>Total desde el cual una boleta exige identificar al adquirente.</summary>
+    /// <summary>Cuentas de las notas de crédito según su motivo (opcionales; sin ellas se usan 709 y 741 si existen en el plan, y si no, las cuentas de ingresos).</summary>
+    public const string Returns = "sales.account.returns", ReturnsServices = "sales.account.returns_services", DiscountsGranted = "sales.account.discounts_granted";
+    /// <summary>Importe total de la boleta que, si lo supera, exige identificar al adquirente (SUNAT: «supere los S/ 700»).</summary>
     public const string BoletaIdThreshold = "sales.boleta.id_threshold";
     /// <summary>Ingresos de las notas de débito por intereses y por penalidades.</summary>
     public const string InterestIncome = "sales.account.interest_income", PenaltyIncome = "sales.account.penalty_income";
@@ -56,7 +58,7 @@ public static class SalesParameters
         [Inventory] = ("201", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [InterestIncome] = ("77", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [PenaltyIncome] = ("75", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
-        [BoletaIdThreshold] = ("700", "Monto desde el que la boleta identifica al adquirente (fuentes secundarias) — verificar"),
+        [BoletaIdThreshold] = ("700", "SUNAT: la boleta que supera S/ 700 identifica al adquirente (orientacion.sunat.gob.pe/03-boleta-de-venta)"),
     };
 }
 
@@ -117,7 +119,7 @@ public sealed record NoteLineInput(int? InvoiceLineNo, decimal? Quantity, decima
 public sealed record NoteRequest(string SeriesCode, string ReasonCode, string Reason, DateOnly? IssueDate, IReadOnlyList<NoteLineInput>? Lines);
 public sealed record NoteLineDto(int LineNo, int? InvoiceLineNo, string ItemCode, string Description, decimal Quantity, decimal UnitValue, string Affectation, decimal NetAmount);
 public sealed record NoteDto(Guid Id, string DocTypeCode, string Number, Guid InvoiceId, string InvoiceNumber, string PartnerName, string ReasonCode, string Reason, DateOnly IssueDate,
-    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber, string? InventoryNumber, IReadOnlyList<NoteLineDto> Lines, ElectronicStatusDto? Electronic = null);
+    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber, string? InventoryNumber, IReadOnlyList<NoteLineDto> Lines, ElectronicStatusDto? Electronic = null, IReadOnlyList<string>? Warnings = null);
 public sealed record NoteSummary(Guid Id, string DocTypeCode, string Number, string ReasonCode, DateOnly IssueDate, decimal Total, bool IsVoided, string? ElectronicStatus = null, string? ReplacedByNumber = null);
 
 public sealed record SetupItem(string Key, string? CurrentValue, string SuggestedValue, string SuggestedSource);

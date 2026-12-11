@@ -127,13 +127,15 @@ export function ImportModal({ order, onDone, onClose }: Props) {
   const [head, setHead] = useState(DAM)
   const [invoiceDate, setInvoiceDate] = useState<string | null>(null)
   const [payee, setPayee] = useState<string | null>(null)
+  const [paidTo, setPaidTo] = useState<string>('agent')
+  const [igvPaid, setIgvPaid] = useState<string | null>(null)
   const suppliers = useRecords<PartnerSummary>('/api/masterdata/partners', [payee])
   const [amounts, setAmounts] = useState<Record<string, number | string>>({})
   const amount = (k: string, label: string) => <NumberInput label={label} value={amounts[k] ?? ''} onChange={(v) => setAmounts({ ...amounts, [k]: v })} min={0} decimalScale={2} thousandSeparator="," hideControls />
   const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => {
     await api.request(`/api/purchasing/orders/${order.id}/imports`, { method: 'POST', body: {
       ...head, date: todayPe(), invoiceDate, customsPartnerId: payee, lines: null,
-      freightInsurance: Number(amounts.freightInsurance) || 0, duties: Number(amounts.duties) || 0, igv: Number(amounts.igv) || 0, perception: Number(amounts.perception) || 0 } })
+      freightInsurance: Number(amounts.freightInsurance) || 0, insurance: Number(amounts.insurance) || 0, igvPaidDate: igvPaid, customsPaidTo: paidTo, duties: Number(amounts.duties) || 0, igv: Number(amounts.igv) || 0, perception: Number(amounts.perception) || 0 } })
     onClose(); await onDone()
   }, 'Importación registrada.') }
   return (
@@ -145,9 +147,13 @@ export function ImportModal({ order, onDone, onClose }: Props) {
           <TextInput label="Factura del exterior" value={head.invoiceNumber} onChange={(e) => setHead({ ...head, invoiceNumber: e.currentTarget.value })} maxLength={20} required />
           <DateInput label="Fecha de la factura" value={invoiceDate} onChange={setInvoiceDate} maxDate={todayPe()} valueFormat="DD/MM/YYYY" required />
           {amount('freightInsurance', `Flete y seguro (${order.currencyCode})`)}
+          {amount('insurance', `De ese total, seguro (${order.currencyCode})`)}
           {amount('duties', 'Aranceles (soles)')}
           {amount('igv', 'IGV de aduana (soles)')}
           {amount('perception', 'Percepción (soles)')}
+          <DateInput label="Fecha de pago del IGV" description="Desde ella nace el crédito fiscal; vacío = fecha de la DAM" value={igvPaid} onChange={setIgvPaid} maxDate={todayPe()} valueFormat="DD/MM/YYYY" clearable />
+          <Select label="Los tributos se pagan a" value={paidTo} onChange={(v) => v && setPaidTo(v)} allowDeselect={false}
+            data={[{ value: 'agent', label: 'Agente de aduana (adelanta y factura)' }, { value: 'sunat', label: 'SUNAT (directo)' }]} />
         </SimpleGrid>
         <RecordSelect label="Tributos a pagar a" required path="/api/masterdata/partners?role=supplier&active=true" records={suppliers} format={partnerLabel} value={payee} onChange={setPayee} />
         <Text size="sm" c="dimmed">Ingresa toda la mercadería pendiente al costo en soles (FOB, flete, seguro y aranceles) al tipo de cambio venta del día.</Text>
