@@ -20,7 +20,6 @@ import Stock from '../pages/Stock'
 import Movements from '../pages/Movements'
 import Approvals from '../pages/Approvals'
 import EInvoicing from '../pages/EInvoicing'
-import Treasury from '../pages/Treasury'
 import Books from '../pages/Books'
 
 export interface NavPage { path: string; label: string; perm: string; element?: ReactNode }
@@ -46,7 +45,10 @@ export const SECTIONS: NavSection[] = [
     { path: '/inventario/almacenes', label: 'Almacenes', perm: InvPerms.Read, element: <Warehouses /> },
   ] },
   { label: 'Finanzas', icon: IconCash, pages: [
-    { path: '/cobranzas', label: 'Cobranzas y pagos', perm: TreasuryPerms.Read, element: <Treasury /> },
+    { path: '/cobranzas', label: 'Cobranzas', perm: TreasuryPerms.Read },
+    { path: '/pagos', label: 'Pagos', perm: TreasuryPerms.Read },
+    { path: '/caja', label: 'Caja y bancos', perm: TreasuryPerms.Read },
+    { path: '/saldos-iniciales', label: 'Saldos iniciales', perm: TreasuryPerms.Setup },
     { path: '/aprobaciones', label: 'Aprobaciones', perm: ApprPerms.Read, element: <Approvals /> },
   ] },
   { label: 'Contabilidad', icon: IconBook2, pages: [

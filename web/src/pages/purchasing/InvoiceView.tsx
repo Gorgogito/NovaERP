@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert, Anchor, Button, Card, Loader, SimpleGrid, Stack, Table, Text } from '@mantine/core'
 import { Link, useParams } from 'react-router'
-import { PurPerms, TreasuryPerms, type PurchaseInvoiceDto } from '../../api/types'
+import { PurPerms, TreasuryPerms, type OpenItemDto, type PurchaseInvoiceDto } from '../../api/types'
 import { useSession } from '../../session'
 import PageHeader from '../../ui/PageHeader'
 import ReasonModal from '../../ui/ReasonModal'
@@ -23,13 +23,17 @@ function View({ invoice, reload }: { invoice: PurchaseInvoiceDto; reload: () => 
   const { busy, run } = useAction()
   const [voiding, setVoiding] = useState(false)
   const m = (n: number) => money(n, invoice.currencyCode)
+  // El saldo vive en tesorería: se busca el documento pendiente que generó esta factura.
+  const payables = useFetch<OpenItemDto[]>(can(TreasuryPerms.Read) && !invoice.isReversed ? '/api/treasury/open-items?kind=payable' : null)
+  const pending = payables.data?.find((i) => i.sourceId === invoice.id)
 
   return (
     <Stack>
       <PageHeader title={`${SUPPLIER_DOC[invoice.docTypeCode] ?? 'Comprobante'} ${invoice.number}`} back={{ to: '/compras/facturas', label: 'Facturas de proveedores' }} badges={<RecordBadge reversed={invoice.isReversed} feminine={invoice.docTypeCode === '01'} />}>
-        {!invoice.isReversed && can(TreasuryPerms.Pay) && <Button component={Link} to="/cobranzas" variant="default">Ir a pagos</Button>}
+        {pending && pending.balance > 0 && !pending.onHold && can(TreasuryPerms.Pay) && <Button component={Link} to={`/pagos/nuevo?origen=${invoice.id}`}>Registrar pago</Button>}
         {!invoice.isReversed && can(PurPerms.Reverse) && <Button variant="subtle" color="red" onClick={() => setVoiding(true)}>Anular factura</Button>}
       </PageHeader>
+      {pending && <Alert color="gray">Saldo por pagar: <b>{money(pending.balance, pending.currencyCode)}</b>{pending.detractionPending > 0 && ` · detracción por depositar ${money(pending.detractionPending)}`}</Alert>}
       {invoice.isAdvance && <Alert color="blue">Anticipo: las facturas siguientes de la orden lo descuentan.</Alert>}
       {(invoice.advanceTotal ?? 0) > 0 && <Alert color="blue">Descuenta anticipos por {m(invoice.advanceTotal!)}; los importes mostrados son el saldo.</Alert>}
 

@@ -59,7 +59,7 @@ export default function Home() {
           value={money(current?.total ?? 0)} hint={months.err ?? (delta === null ? `${current?.documents ?? 0} comprobante${current?.documents === 1 ? "" : "s"}` : `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)} % frente al mes anterior`)} />}
         {can(TreasuryPerms.Read) && <Stat label="Por cobrar" to="/cobranzas" loading={receivable.loading} value={money(rec.all)}
           hint={receivable.err ?? (rec.overdue > 0 ? `${money(rec.overdue)} vencido` : 'Nada vencido')} tone={rec.overdue > 0 ? 'red' : undefined} />}
-        {can(TreasuryPerms.Read) && <Stat label="Por pagar" to="/cobranzas" loading={payable.loading} value={money(pay.all)}
+        {can(TreasuryPerms.Read) && <Stat label="Por pagar" to="/pagos" loading={payable.loading} value={money(pay.all)}
           hint={payable.err ?? (pay.overdue > 0 ? `${money(pay.overdue)} vencido` : 'Nada vencido')} tone={pay.overdue > 0 ? 'red' : undefined} />}
       </SimpleGrid>
 

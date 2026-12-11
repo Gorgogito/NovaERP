@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Alert, Center, Loader } from '@mantine/core'
 import { Navigate, Route, Routes } from 'react-router'
-import { PurPerms, SalesPerms } from './api/types'
+import { PurPerms, SalesPerms, TreasuryPerms } from './api/types'
 import { SessionProvider, useSession } from './session'
 import Shell from './layout/Shell'
 import { SECTIONS } from './layout/nav'
@@ -18,6 +18,11 @@ import PurchaseOrderView from './pages/purchasing/OrderView'
 import PurchaseInvoiceView from './pages/purchasing/InvoiceView'
 import ExpenseForm from './pages/purchasing/ExpenseForm'
 import PurchasingSetup from './pages/purchasing/PurchasingSetup'
+import OpenItems from './pages/treasury/OpenItems'
+import PaymentForm from './pages/treasury/PaymentForm'
+import CashAccounts from './pages/treasury/CashAccounts'
+import CashAccountView from './pages/treasury/CashAccountView'
+import Openings from './pages/treasury/Openings'
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   const { can } = useSession()
@@ -46,6 +51,13 @@ function Routed() {
     { path: '/compras/ordenes/:id', perm: PurPerms.Read, element: <PurchaseOrderView /> },
     { path: '/compras/ordenes/:id/editar', perm: PurPerms.Manage, element: <PurchaseOrderForm /> },
     { path: '/compras/configuracion', perm: PurPerms.Read, element: <PurchasingSetup /> },
+    { path: '/cobranzas', perm: TreasuryPerms.Read, element: <OpenItems kind="receivable" /> },
+    { path: '/cobranzas/nuevo', perm: TreasuryPerms.Collect, element: <PaymentForm kind="receivable" /> },
+    { path: '/pagos', perm: TreasuryPerms.Read, element: <OpenItems kind="payable" /> },
+    { path: '/pagos/nuevo', perm: TreasuryPerms.Pay, element: <PaymentForm kind="payable" /> },
+    { path: '/caja', perm: TreasuryPerms.Read, element: <CashAccounts /> },
+    { path: '/caja/:id', perm: TreasuryPerms.Read, element: <CashAccountView /> },
+    { path: '/saldos-iniciales', perm: TreasuryPerms.Setup, element: <Openings /> },
   ]
   return (
     <Shell>

@@ -14,6 +14,8 @@ export interface Column<T> {
   value: (row: T) => string | number
   render?: (row: T) => ReactNode
   numeric?: boolean
+  /** Para números de documento y fechas, que no deben partirse en dos líneas. */
+  nowrap?: boolean
 }
 
 const features = tableFeatures({
@@ -49,6 +51,7 @@ export default function DataTable<T extends object>({ data, columns, rowKey, onR
     initialState: { pagination: { pageIndex: 0, pageSize } },
   })
   const numeric = new Set(columns.filter((c) => c.numeric).map((c) => c.key))
+  const nowrap = new Set(columns.filter((c) => c.nowrap).map((c) => c.key))
   const total = table.getFilteredRowModel().rows.length
   const pages = table.getPageCount()
   const { pageIndex } = table.state.pagination
@@ -75,7 +78,7 @@ export default function DataTable<T extends object>({ data, columns, rowKey, onR
           <Table.Tbody>
             {loading && data.length === 0 && [0, 1, 2].map((i) => <Table.Tr key={i}><Table.Td colSpan={columns.length}><Skeleton height={14} /></Table.Td></Table.Tr>)}
             {table.getRowModel().rows.map((row) => <Table.Tr key={row.id} className={onRowClick ? 'row-link' : undefined} onClick={onRowClick ? () => onRowClick(row.original) : undefined}>
-              {row.getAllCells().map((cell) => <Table.Td key={cell.id} className={numeric.has(cell.column.id) ? 'num' : undefined}><table.FlexRender cell={cell} /></Table.Td>)}
+              {row.getAllCells().map((cell) => <Table.Td key={cell.id} className={numeric.has(cell.column.id) ? 'num' : undefined} style={nowrap.has(cell.column.id) ? { whiteSpace: 'nowrap' } : undefined}><table.FlexRender cell={cell} /></Table.Td>)}
             </Table.Tr>)}
           </Table.Tbody>
         </Table>

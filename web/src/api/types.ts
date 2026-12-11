@@ -129,8 +129,8 @@ export const DETRACTIONS: Record<string, Record<string, string>> = {
   },
   'Transporte': { '027': 'Transporte de carga por carretera (4 %)' },
 }
-export const SUPPLIER_OR_SALE_DOC: Record<string, string> = { '01': 'Factura', '02': 'Recibo por honorarios', '03': 'Boleta', '12': 'Ticket', '14': 'Recibo de servicios' }
-export interface OpenItemDto { id: string; partnerName: string; docType: string; number: string; dueDate: string; amount: number; adjusted: number; applied: number; balance: number; daysOverdue: number; onHold: boolean; withholdingRate: number; detractionPending: number; currencyCode: string; exchangeRate: number }
+export const SUPPLIER_OR_SALE_DOC: Record<string, string> = { '01': 'Factura', '02': 'Recibo por honorarios', '03': 'Boleta', '12': 'Ticket', '14': 'Recibo de servicios', '00': 'Otro', '07': 'Nota de crédito', '08': 'Nota de débito', '50': 'DAM', '91': 'Factura del exterior' }
+export interface OpenItemDto { id: string; sourceId: string; partnerName: string; docType: string; number: string; dueDate: string; amount: number; adjusted: number; applied: number; balance: number; daysOverdue: number; onHold: boolean; withholdingRate: number; detractionPending: number; currencyCode: string; exchangeRate: number }
 export interface OpeningDto { id: string; date: string; accountId: string | null; openItemId: string | null; amount: number; journalNumber: string; isReversed: boolean }
 export interface AgingRow { partnerId: string; partnerName: string; current: number; days1To30: number; days31To60: number; days61To90: number; over90: number; total: number; currencyCode: string }
 export interface CashAccountDto { id: string; code: string; name: string; kind: string; ledgerCode: string; bankAccount: string | null; isActive: boolean; currencyCode: string }
