@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react'
 import { Alert, Center, Loader } from '@mantine/core'
 import { Navigate, Route, Routes } from 'react-router'
-import { Permissions, AccPerms, BooksPerms, InvPerms, MdPerms, PurPerms, SalesPerms, TreasuryPerms } from './api/types'
+import { ApprPerms, CrmPerms, EInvPerms, Permissions, AccPerms, BooksPerms, InvPerms, MdPerms, PurPerms, SalesPerms, TreasuryPerms } from './api/types'
 import { SessionProvider, useSession } from './session'
 import Shell from './layout/Shell'
-import { SECTIONS } from './layout/nav'
 import Login from './pages/Login'
 import Home from './pages/Home'
 import SalesList from './pages/sales/SalesList'
@@ -48,6 +47,9 @@ import Currencies from './pages/settings/Currencies'
 import Series from './pages/settings/Series'
 import Parameters from './pages/settings/Parameters'
 import Udf from './pages/settings/Udf'
+import Approvals from './pages/approvals/Approvals'
+import Crm from './pages/crm/Crm'
+import EInvoicing from './pages/einvoicing/EInvoicing'
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   const { can } = useSession()
@@ -103,6 +105,9 @@ function Routed() {
     { path: '/configuracion/series', perm: Permissions.SettingsRead, element: <Series /> },
     { path: '/configuracion/parametros', perm: Permissions.SettingsRead, element: <Parameters /> },
     { path: '/configuracion/campos', perm: Permissions.SettingsRead, element: <Udf /> },
+    { path: '/aprobaciones', perm: ApprPerms.Read, element: <Approvals /> },
+    { path: '/crm', perm: CrmPerms.Read, element: <Crm /> },
+    { path: '/facturacion', perm: EInvPerms.Read, element: <EInvoicing /> },
     { path: '/cobranzas', perm: TreasuryPerms.Read, element: <OpenItems kind="receivable" /> },
     { path: '/cobranzas/nuevo', perm: TreasuryPerms.Collect, element: <PaymentForm kind="receivable" /> },
     { path: '/pagos', perm: TreasuryPerms.Read, element: <OpenItems kind="payable" /> },
@@ -116,8 +121,6 @@ function Routed() {
       <Routes>
         <Route path="/" element={<Home />} />
         {routes.map((r) => <Route key={r.path} path={r.path} element={<Guard perm={r.perm}>{r.element}</Guard>} />)}
-        {SECTIONS.flatMap((s) => s.pages).filter((p) => p.element).map((p) =>
-          <Route key={p.path} path={p.path} element={<Guard perm={p.perm}><div className="legacy">{p.element}</div></Guard>} />)}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

@@ -1,21 +1,17 @@
-import type { ReactNode } from 'react'
 import { IconBook2, IconBuildingBank, IconCash, IconHome, IconPackage, IconSettings, IconShoppingCart, IconTags, type Icon } from '@tabler/icons-react'
 import { Permissions, AccPerms, MdPerms, CrmPerms, InvPerms, SalesPerms, ApprPerms, EInvPerms, PurPerms, TreasuryPerms, BooksPerms } from '../api/types'
-import Crm from '../pages/Crm'
-import Approvals from '../pages/Approvals'
-import EInvoicing from '../pages/EInvoicing'
 
-export interface NavPage { path: string; label: string; perm: string; element?: ReactNode }
+export interface NavPage { path: string; label: string; perm: string }
 export interface NavSection { label: string; icon: Icon; path?: string; pages: NavPage[] }
 
-/** Menú por áreas. Las páginas sin `element` tienen sus propias rutas en App (ya migradas). */
+/** Menú por áreas. Cada página tiene su ruta en App. */
 export const SECTIONS: NavSection[] = [
   { label: 'Inicio', icon: IconHome, path: '/', pages: [] },
   { label: 'Ventas', icon: IconTags, pages: [
     { path: '/ventas', label: 'Pedidos y cotizaciones', perm: SalesPerms.Read },
     { path: '/ventas/comprobantes', label: 'Facturas y boletas', perm: SalesPerms.Read },
-    { path: '/facturacion', label: 'Facturación electrónica', perm: EInvPerms.Read, element: <EInvoicing /> },
-    { path: '/crm', label: 'Oportunidades (CRM)', perm: CrmPerms.Read, element: <Crm /> },
+    { path: '/facturacion', label: 'Facturación electrónica', perm: EInvPerms.Read },
+    { path: '/crm', label: 'Oportunidades (CRM)', perm: CrmPerms.Read },
   ] },
   { label: 'Compras', icon: IconShoppingCart, pages: [
     { path: '/compras', label: 'Órdenes de compra', perm: PurPerms.Read },
@@ -32,7 +28,7 @@ export const SECTIONS: NavSection[] = [
     { path: '/pagos', label: 'Pagos', perm: TreasuryPerms.Read },
     { path: '/caja', label: 'Caja y bancos', perm: TreasuryPerms.Read },
     { path: '/saldos-iniciales', label: 'Saldos iniciales', perm: TreasuryPerms.Setup },
-    { path: '/aprobaciones', label: 'Aprobaciones', perm: ApprPerms.Read, element: <Approvals /> },
+    { path: '/aprobaciones', label: 'Aprobaciones', perm: ApprPerms.Read },
   ] },
   { label: 'Contabilidad', icon: IconBook2, pages: [
     { path: '/contabilidad/plan', label: 'Plan de cuentas', perm: AccPerms.AccountsRead },

@@ -1,23 +1,3 @@
-/* Pantallas aún no migradas a Mantine: controles nativos con el mismo aspecto que el resto. */
-.legacy h2 { margin-top: 0; }
-.legacy input:not([type='checkbox']):not([type='radio']),
-.legacy select,
-.legacy textarea,
-.legacy button {
-  font: inherit;
-  font-size: var(--mantine-font-size-sm);
-  padding: 6px 10px;
-  border-radius: var(--mantine-radius-md);
-  border: 1px solid var(--mantine-color-default-border);
-  background: var(--mantine-color-default);
-  color: var(--mantine-color-text);
-}
-.legacy button { cursor: pointer; }
-.legacy button:hover:not(:disabled) { background: var(--mantine-color-default-hover); }
-.legacy button:disabled { opacity: 0.5; cursor: default; }
-.legacy table { border-collapse: collapse; margin: 8px 0; max-width: 100%; }
-.legacy th, .legacy td { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--mantine-color-default-border); }
-
 .row-link { cursor: pointer; }
 .num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar-chart { display: flex; align-items: flex-end; gap: 2px; height: 180px; border-bottom: 1px solid var(--mantine-color-default-border); }
