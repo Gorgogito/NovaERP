@@ -17,11 +17,11 @@ Lista con `DataTable`; documento en su propia ruta; acciones con `useAction` (el
 confirmación con `modals` antes de algo que no se puede deshacer. Añadir sus rutas en `App.tsx` y su entrada en `nav.tsx`.
 
 ## Límites
-- Asientos (últimos 200 por rango de fechas), auditoría (por tandas de 50 con «Cargar anteriores») y el resto de tablas de Contabilidad y Configuración buscan y paginan sobre lo que entrega la API.
+- Asientos (tandas de 100 con «Cargar asientos anteriores»), auditoría (tandas de 50) y el resto de tablas de Contabilidad y Configuración buscan y paginan sobre lo que entrega la API.
 - Las demás tablas (documentos con saldo, antigüedad, saldos iniciales, stock, movimientos de una cuenta de caja) buscan y paginan
   sobre lo que entrega la API.
 - La búsqueda en el servidor no ignora tildes y mira número, tercero, su documento, fecha (dd/mm/aaaa) e importe, no el nombre del tipo ni del estado.
-- El paquete web ronda 950 kB (275 kB comprimido); si crece, cargar las pantallas bajo demanda.
+- Las pantallas se cargan bajo demanda (`React.lazy`); el paquete principal ronda 620 kB, casi todo Mantine y React.
 - En celular, las líneas del documento se desplazan en horizontal.
 - Las fechas escritas a mano dependen de `dayjs.extend(customParseFormat)` en `main.tsx`; sin él se leen como mes/día.
 

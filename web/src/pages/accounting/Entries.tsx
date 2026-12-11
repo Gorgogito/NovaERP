@@ -7,22 +7,33 @@ import { AccPerms, type JournalEntrySummary } from '../../api/types'
 import { useSession } from '../../session'
 import DataTable, { type Column } from '../../ui/DataTable'
 import PageHeader from '../../ui/PageHeader'
-import { useFetch } from '../../ui/hooks'
+import { useAction, useFetch } from '../../ui/hooks'
 import { date, money } from '../../ui/format'
 
 const NONE: never[] = []
-const LIMIT = 200
+const TAKE = 100
 
 export default function Entries() {
   const { can } = useSession()
   const navigate = useNavigate()
   const [from, setFrom] = useState<string | null>(null)
   const [to, setTo] = useState<string | null>(null)
-  const params = new URLSearchParams({ take: String(LIMIT) })
+  const { api } = useSession()
+  const { busy, run } = useAction()
+  const params = new URLSearchParams({ take: String(TAKE) })
   if (from) params.set('from', from)
   if (to) params.set('to', to)
-  const entries = useFetch<JournalEntrySummary[]>(`/api/accounting/entries?${params}`)
-  const rows = entries.data ?? NONE
+  const path = `/api/accounting/entries?${params}`
+  const entries = useFetch<JournalEntrySummary[]>(path)
+  // Tandas anteriores pedidas con «Cargar anteriores»; valen solo para el rango de fechas con que se pidieron.
+  const [older, setOlder] = useState<{ path: string; rows: JournalEntrySummary[]; last: number }>({ path: '', rows: [], last: TAKE })
+  const extra = older.path === path ? older : { path, rows: [], last: TAKE }
+  const rows = [...(entries.data ?? NONE), ...extra.rows]
+  const more = entries.data !== null && (extra.rows.length === 0 ? entries.data.length : extra.last) === TAKE
+  const loadMore = () => void run(async () => {
+    const page = await api.request<JournalEntrySummary[]>(`${path}&before=${encodeURIComponent(rows[rows.length - 1].number)}`)
+    setOlder({ path, rows: [...extra.rows, ...page], last: page.length })
+  })
 
   const columns: Column<JournalEntrySummary>[] = [
     { key: 'number', header: 'Número', value: (e) => e.number, nowrap: true, render: (e) => <>{e.number}{e.isReversed && <Badge ml="xs" color="gray" variant="light">Revertido</Badge>}</> },
@@ -44,7 +55,8 @@ export default function Entries() {
             <DateInput placeholder="Desde" aria-label="Desde" clearable value={from} onChange={setFrom} maxDate={to ?? undefined} valueFormat="DD/MM/YYYY" w={140} />
             <DateInput placeholder="Hasta" aria-label="Hasta" clearable value={to} onChange={setTo} minDate={from ?? undefined} valueFormat="DD/MM/YYYY" w={140} />
           </Group>} />
-        {rows.length >= LIMIT && <Text size="xs" c="dimmed" mt="sm">Se muestran los {LIMIT} asientos más recientes del rango; acote las fechas para ver otros.</Text>}
+        {more && <Group justify="center" mt="sm"><Button variant="default" loading={busy} onClick={loadMore}>Cargar asientos anteriores</Button></Group>}
+        <Text size="xs" c="dimmed" mt="sm">Se muestran de más reciente a más antiguo; la búsqueda y el orden actúan sobre lo ya cargado.</Text>
       </Card>
     </Stack>
   )

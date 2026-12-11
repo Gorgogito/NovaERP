@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { Alert, Center, Loader } from '@mantine/core'
 import { Navigate, Route, Routes } from 'react-router'
 import { ApprPerms, CrmPerms, EInvPerms, Permissions, AccPerms, BooksPerms, InvPerms, MdPerms, PurPerms, SalesPerms, TreasuryPerms } from './api/types'
@@ -6,50 +6,50 @@ import { SessionProvider, useSession } from './session'
 import Shell from './layout/Shell'
 import Login from './pages/Login'
 import Home from './pages/Home'
-import SalesList from './pages/sales/SalesList'
-import OrderForm from './pages/sales/OrderForm'
-import OrderView from './pages/sales/OrderView'
-import InvoiceView from './pages/sales/InvoiceView'
-import SalesSetup from './pages/sales/SalesSetup'
-import PurchasingList from './pages/purchasing/PurchasingList'
-import PurchaseOrderForm from './pages/purchasing/OrderForm'
-import PurchaseOrderView from './pages/purchasing/OrderView'
-import PurchaseInvoiceView from './pages/purchasing/InvoiceView'
-import ExpenseForm from './pages/purchasing/ExpenseForm'
-import PurchasingSetup from './pages/purchasing/PurchasingSetup'
-import OpenItems from './pages/treasury/OpenItems'
-import PaymentForm from './pages/treasury/PaymentForm'
-import CashAccounts from './pages/treasury/CashAccounts'
-import CashAccountView from './pages/treasury/CashAccountView'
-import Openings from './pages/treasury/Openings'
-import Stock from './pages/inventory/Stock'
-import Kardex from './pages/inventory/Kardex'
-import Movements from './pages/inventory/Movements'
-import MovementForm from './pages/inventory/MovementForm'
-import MovementView from './pages/inventory/MovementView'
-import Warehouses from './pages/inventory/Warehouses'
-import Partners from './pages/masterdata/Partners'
-import PartnerForm from './pages/masterdata/PartnerForm'
-import PartnerView from './pages/masterdata/PartnerView'
-import Items from './pages/masterdata/Items'
-import ItemForm from './pages/masterdata/ItemForm'
-import Accounts from './pages/accounting/Accounts'
-import Entries from './pages/accounting/Entries'
-import EntryForm from './pages/accounting/EntryForm'
-import EntryView from './pages/accounting/EntryView'
-import Periods from './pages/accounting/Periods'
-import Reports from './pages/accounting/Reports'
-import Books from './pages/accounting/Books'
-import Users from './pages/settings/Users'
-import Roles from './pages/settings/Roles'
-import Audit from './pages/settings/Audit'
-import Currencies from './pages/settings/Currencies'
-import Series from './pages/settings/Series'
-import Parameters from './pages/settings/Parameters'
-import Udf from './pages/settings/Udf'
-import Approvals from './pages/approvals/Approvals'
-import Crm from './pages/crm/Crm'
-import EInvoicing from './pages/einvoicing/EInvoicing'
+const SalesList = lazy(() => import('./pages/sales/SalesList'))
+const OrderForm = lazy(() => import('./pages/sales/OrderForm'))
+const OrderView = lazy(() => import('./pages/sales/OrderView'))
+const InvoiceView = lazy(() => import('./pages/sales/InvoiceView'))
+const SalesSetup = lazy(() => import('./pages/sales/SalesSetup'))
+const PurchasingList = lazy(() => import('./pages/purchasing/PurchasingList'))
+const PurchaseOrderForm = lazy(() => import('./pages/purchasing/OrderForm'))
+const PurchaseOrderView = lazy(() => import('./pages/purchasing/OrderView'))
+const PurchaseInvoiceView = lazy(() => import('./pages/purchasing/InvoiceView'))
+const ExpenseForm = lazy(() => import('./pages/purchasing/ExpenseForm'))
+const PurchasingSetup = lazy(() => import('./pages/purchasing/PurchasingSetup'))
+const OpenItems = lazy(() => import('./pages/treasury/OpenItems'))
+const PaymentForm = lazy(() => import('./pages/treasury/PaymentForm'))
+const CashAccounts = lazy(() => import('./pages/treasury/CashAccounts'))
+const CashAccountView = lazy(() => import('./pages/treasury/CashAccountView'))
+const Openings = lazy(() => import('./pages/treasury/Openings'))
+const Stock = lazy(() => import('./pages/inventory/Stock'))
+const Kardex = lazy(() => import('./pages/inventory/Kardex'))
+const Movements = lazy(() => import('./pages/inventory/Movements'))
+const MovementForm = lazy(() => import('./pages/inventory/MovementForm'))
+const MovementView = lazy(() => import('./pages/inventory/MovementView'))
+const Warehouses = lazy(() => import('./pages/inventory/Warehouses'))
+const Partners = lazy(() => import('./pages/masterdata/Partners'))
+const PartnerForm = lazy(() => import('./pages/masterdata/PartnerForm'))
+const PartnerView = lazy(() => import('./pages/masterdata/PartnerView'))
+const Items = lazy(() => import('./pages/masterdata/Items'))
+const ItemForm = lazy(() => import('./pages/masterdata/ItemForm'))
+const Accounts = lazy(() => import('./pages/accounting/Accounts'))
+const Entries = lazy(() => import('./pages/accounting/Entries'))
+const EntryForm = lazy(() => import('./pages/accounting/EntryForm'))
+const EntryView = lazy(() => import('./pages/accounting/EntryView'))
+const Periods = lazy(() => import('./pages/accounting/Periods'))
+const Reports = lazy(() => import('./pages/accounting/Reports'))
+const Books = lazy(() => import('./pages/accounting/Books'))
+const Users = lazy(() => import('./pages/settings/Users'))
+const Roles = lazy(() => import('./pages/settings/Roles'))
+const Audit = lazy(() => import('./pages/settings/Audit'))
+const Currencies = lazy(() => import('./pages/settings/Currencies'))
+const Series = lazy(() => import('./pages/settings/Series'))
+const Parameters = lazy(() => import('./pages/settings/Parameters'))
+const Udf = lazy(() => import('./pages/settings/Udf'))
+const Approvals = lazy(() => import('./pages/approvals/Approvals'))
+const Crm = lazy(() => import('./pages/crm/Crm'))
+const EInvoicing = lazy(() => import('./pages/einvoicing/EInvoicing'))
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   const { can } = useSession()
@@ -118,11 +118,13 @@ function Routed() {
   ]
   return (
     <Shell>
+      <Suspense fallback={<Center h="50vh"><Loader /></Center>}>
       <Routes>
         <Route path="/" element={<Home />} />
         {routes.map((r) => <Route key={r.path} path={r.path} element={<Guard perm={r.perm}>{r.element}</Guard>} />)}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </Shell>
   )
 }
