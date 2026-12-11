@@ -12,7 +12,7 @@ import { useAction, useFetch } from '../../ui/hooks'
 import { money } from '../../ui/format'
 import { docName, KINDS, type Kind } from './labels'
 
-interface Regime { retention?: number | string; perception?: number | string; certificate?: string; regime?: string }
+interface Regime { retention?: number | string; perception?: number | string; certificate?: string; regime?: string; noRetention?: boolean }
 const cents = (v: number) => Math.round(v * 100 + 1e-7) / 100
 const NO_AGENT: IgvRegimeStatus = { retentionAgent: false, perceptionAgent: false, retentionRate: 0.03 }
 
@@ -81,7 +81,7 @@ function Form({ kind, items, accounts, agent, initial, back }: { kind: Kind; ite
       exchangeRate: currency === 'PEN' || rate === '' ? null : Number(rate),
       lines: selected.map((openItemId) => {
         const g = regimeRows.some((i) => i.id === openItemId) ? regimes[openItemId] : undefined
-        return { openItemId, amount: Number(amounts[openItemId]), retention: Number(g?.retention) || 0, perception: Number(g?.perception) || 0, certificate: g?.certificate || null,
+        return { openItemId, amount: Number(amounts[openItemId]), retention: Number(g?.retention) || 0, perception: Number(g?.perception) || 0, certificate: g?.certificate || null, noRetention: kind === 'payable' && !!g?.noRetention,
           perceptionRegime: kind === 'receivable' && Number(g?.perception) > 0 ? g?.regime || '01' : null }
       }) } })
     notifications.show({ color: 'teal', autoClose: 8000, message: `${p.flow === 'in' ? 'Cobro' : 'Pago'} ${p.number} registrado por ${money(p.amount, p.currencyCode)}.`
@@ -123,7 +123,8 @@ function Form({ kind, items, accounts, agent, initial, back }: { kind: Kind; ite
 
         {regimeRows.length > 0 && <Card>
           <Title order={4} mb="xs">Retención o percepción del IGV</Title>
-          <Text size="xs" c="dimmed" mb="sm">Opcional.</Text>
+          <Text size="xs" c="dimmed" mb="sm">{kind === 'payable' && agent.retentionAgent
+            ? 'Como agente de retención, retenga en cada pago a una factura de más de S/ 700 o marque «Sin retención» si la operación no está sujeta (por ejemplo, exonerada).' : 'Opcional.'}</Text>
           <Stack>{regimeRows.map((i) => {
             const g = regimes[i.id] ?? {}
             const regime = g.regime || '01'
@@ -139,6 +140,7 @@ function Form({ kind, items, accounts, agent, initial, back }: { kind: Kind; ite
                 <Select label="Régimen" value={regime} allowDeselect={false} onChange={(v) => v && setRegime(i.id, { regime: v, perception: '' })}
                   data={Object.entries(PERCEPTION_REGIMES).map(([value, v]) => ({ value, label: v.name }))} />
                 <Button variant="default" onClick={() => setRegime(i.id, { perception: cents(amount * PERCEPTION_REGIMES[regime].rate), retention: '' })}>Percibir</Button></>}
+              {kind === 'payable' && agent.retentionAgent && <Checkbox label="Sin retención" checked={!!g.noRetention} onChange={(e) => setRegime(i.id, { noRetention: e.currentTarget.checked })} pb={8} />}
               {own ? <Text size="xs" c="dimmed" pb={8}>El comprobante se emite al registrar.</Text>
                 : <TextInput label="N.º de comprobante" value={g.certificate ?? ''} onChange={(e) => setRegime(i.id, { certificate: e.currentTarget.value })} maxLength={20} />}
             </Group>

@@ -28,6 +28,7 @@ internal static partial class Endpoints
         var g = app.MapGroup("/api/treasury");
         MapOpenings(g);
         MapIgvRegimes(g);
+        MapTaxPayments(g);
         MapStatement(g);
         MapRevaluation(g);
 
@@ -270,8 +271,10 @@ internal static partial class Endpoints
         }
 
         var taxed = r.Lines.Where(l => l.Retention > 0 || l.Perception > 0).ToList();
-        var regimeDocuments = taxed.Count > 0 ? await RegimeDocumentsAsync(c, tx, ids, ct) : [];
-        if (taxed.Count > 0 && await CheckIgvRegimesAsync(c, tx, pars, registry, r.Lines, regimeDocuments, kind, date, ct) is { } regimeProblem) return Problem(409, regimeProblem);
+        // Quien paga siendo agente de retención debe decidir sobre la retención en cada pago, aunque no la haya indicado.
+        var mayRetain = kind == OpenItemKinds.Payable && r.Method != "detraction";
+        var regimeDocuments = taxed.Count > 0 || mayRetain ? await RegimeDocumentsAsync(c, tx, ids, ct) : [];
+        if ((taxed.Count > 0 || mayRetain) && await CheckIgvRegimesAsync(c, tx, pars, registry, r.Lines, regimeDocuments, kind, r.Method, date, ct) is { } regimeProblem) return Problem(409, regimeProblem);
 
         if (r.Method == "detraction")
         {
@@ -306,6 +309,14 @@ internal static partial class Endpoints
             accountName = rd.GetString(0); ledger = rd.GetString(1); accountCurrency = rd.GetString(2);
         }
         if (accountCurrency != currency) return Problem(409, $"La cuenta «{accountName}» es en {accountCurrency}; los documentos, en {currency}.");
+        // Los fondos de detracciones son restringidos: su cuenta contable no puede compartirse con otra caja o banco (revisión contable A4).
+        if (r.Method == "detraction")
+        {
+            await using var q = new NpgsqlCommand("select name from treasury.accounts where is_active and id <> @id and ledger_code = @l limit 1", c, tx);
+            q.Parameters.AddWithValue("id", r.AccountId); q.Parameters.AddWithValue("l", ledger);
+            if (await q.ExecuteScalarAsync(ct) is string other)
+                return Problem(409, $"La cuenta «{accountName}» usa la cuenta contable {ledger}, igual que «{other}»: los fondos de detracciones van en una cuenta contable propia (p. ej. 1042).");
+        }
 
         var signed = r.Lines.Sum(l => l.Amount);
         var gross = Math.Abs(signed);
@@ -436,7 +447,7 @@ internal static partial class Endpoints
 
         await using var tx = await c.BeginTransactionAsync(ct);
         Guid entry; string number; bool reversed, reconciled;
-        await using (var q = new NpgsqlCommand("select journal_entry_id, number, reversed_at is not null, reconciled_on is not null from treasury.payments where id = @id for update", c, tx))
+        await using (var q = new NpgsqlCommand("select journal_entry_id, number, reversed_at is not null, exists (select 1 from treasury.payments o where o.journal_entry_id = payments.journal_entry_id and o.reconciled_on is not null) from treasury.payments where id = @id for update", c, tx))
         {
             q.Parameters.AddWithValue("id", id);
             await using var rd = await q.ExecuteReaderAsync(ct);
@@ -459,8 +470,9 @@ internal static partial class Endpoints
         if (edoc is { Status: EDocStatuses.Pending or EDocStatuses.SendError } && await einv.DiscardUnsentAsync(c, tx, id, reason, ct) is { } why) return Problem(409, why);
         var je = await journal.ReverseAsync(c, tx, entry, PeruTime.Today, $"Reversa de {number}: {reason}", CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
-        await using (var up = new NpgsqlCommand("update treasury.payments set reversed_at = now(), reversal_reason = @r where id = @id", c, tx))
-        { up.Parameters.AddWithValue("id", id); up.Parameters.AddWithValue("r", reason); await up.ExecuteNonQueryAsync(ct); }
+        // Un traspaso entre cuentas son dos filas con el mismo asiento: se revierten juntas.
+        await using (var up = new NpgsqlCommand("update treasury.payments set reversed_at = now(), reversal_reason = @r where id = @id or (journal_entry_id = @je and reversed_at is null)", c, tx))
+        { up.Parameters.AddWithValue("id", id); up.Parameters.AddWithValue("je", entry); up.Parameters.AddWithValue("r", reason); await up.ExecuteNonQueryAsync(ct); }
         await audit.WriteAsync(c, tx, ctx, "treasury.reverse", "treasury_payment", id.ToString(), new { number, reason }, ct);
         await tx.CommitAsync(ct);
         return Results.Ok(await WithElectronic(c, einv, id, ct));

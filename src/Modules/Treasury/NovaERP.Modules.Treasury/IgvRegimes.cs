@@ -51,7 +51,7 @@ internal static partial class Endpoints
     /// exonerada: eso lo decide quien registra el pago. Las exclusiones por contribuyente salen de los padrones cargados.
     /// </summary>
     private static async Task<string?> CheckIgvRegimesAsync(NpgsqlConnection c, NpgsqlTransaction tx, IParameters pars, ITaxRegistry registry,
-        IReadOnlyList<PaymentLineInput> lines, Dictionary<Guid, RegimeDocument> documents, string kind, DateOnly date, CancellationToken ct)
+        IReadOnlyList<PaymentLineInput> lines, Dictionary<Guid, RegimeDocument> documents, string kind, string method, DateOnly date, CancellationToken ct)
     {
         var (rate, threshold) = await RetentionTermsAsync(c, pars, date, ct);
         var payable = kind == OpenItemKinds.Payable;
@@ -104,6 +104,17 @@ internal static partial class Endpoints
                 if (Math.Abs(l.Perception - due) > 0.05m) return $"{d.Number}: la percepción del importe indicado es {Money(due)}.";
             }
         }
+        // Agente de retención: en cada pago a una factura de más de S/ 700 de un proveedor con RUC debe retener, salvo que quien paga
+        // indique que la operación no está sujeta (el sistema no sabe si es exonerada; ver ADR 0018, revisión contable A2).
+        if (payable && retentionAgent && method != "detraction" && !belowMinimum
+            && !(listed.Contains(TaxRegistryKinds.GoodTaxpayer) || listed.Contains(TaxRegistryKinds.RetentionAgent) || listed.Contains(TaxRegistryKinds.PerceptionAgent)))
+            foreach (var l in lines.Where(l => l.Amount > 0 && l.Retention == 0 && l.Perception == 0 && !l.NoRetention))
+            {
+                var d = documents[l.OpenItemId];
+                if (d.DocType != "01" || d.PartyDocType != "6" || d.Detraction || d.Withholding) continue;
+                return $"{d.Number}: la empresa es agente de retención y debe retener {Money(decimal.Round(l.Amount * rate, 2, MidpointRounding.AwayFromZero))} ({rate:P0}) en este pago; "
+                     + "indique la retención o marque «Sin retención» si la operación no está sujeta (p. ej. exonerada).";
+            }
         if (!payable && lines.Where(l => l.Perception > 0).Select(l => l.PerceptionRegime ?? "01").Distinct().Count() > 1)
             return "Un comprobante de percepción usa un solo régimen: registre por separado los cobros de otro régimen.";
         return null;
@@ -144,12 +155,12 @@ internal static partial class Endpoints
                     await pars.IsAsync(c, TaxAgentParameters.PerceptionAgent, PeruTime.Today, ct), rate, threshold));
             })).RequireAuthorization(TreasuryPermissions.Read);
 
-        g.MapPost("/import-perceptions", (ImportPerceptionRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books) =>
-            db.RunAsync(ctx, c => ImportPerceptionAsync(r, ctx, c, numbering, journal, audit, pars, books))).RequireAuthorization(TreasuryPermissions.Pay);
+        g.MapPost("/import-perceptions", (ImportPerceptionRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books, IImportRegistry imports) =>
+            db.RunAsync(ctx, c => ImportPerceptionAsync(r, ctx, c, numbering, journal, audit, pars, books, imports))).RequireAuthorization(TreasuryPermissions.Pay);
     }
 
     private static async Task<IResult> ImportPerceptionAsync(ImportPerceptionRequest r, HttpContext ctx, NpgsqlConnection c, INumberSeries numbering, IJournalPosting journal,
-        IAuditWriter audit, IParameters pars, IAccountingBooks books)
+        IAuditWriter audit, IParameters pars, IAccountingBooks books, IImportRegistry imports)
     {
         var ct = ctx.RequestAborted;
         var dam = r.DamNumber?.Trim() ?? "";
@@ -157,6 +168,9 @@ internal static partial class Endpoints
         if (r.Amount <= 0 || decimal.Round(r.Amount, 2) != r.Amount) return Problem(400, "El importe debe ser mayor que cero y tener hasta 2 decimales.");
         var date = r.Date ?? PeruTime.Today;
         if (date > PeruTime.Today || date.Year < 2000) return Problem(400, "La fecha no puede ser futura.");
+        // Una DAM registrada en Compras ya lleva su percepción en la deuda de aduana: se paga desde Pagos, no aquí (evita contarla dos veces).
+        if (await imports.HasPerceptionAsync(c, dam, ct))
+            return Problem(409, $"La DAM {dam} ya está registrada en Compras con su percepción: pague la deuda de aduana desde Pagos en lugar de registrarla de nuevo.");
 
         await using var tx = await c.BeginTransactionAsync(ct);
         string ledger;

@@ -46,6 +46,12 @@ public class DetractionTests() : InvoicingTestBase("detraction")
         var account = await Admin.CashAccount();
         Task<HttpResponseMessage> Deposit(decimal amount, string? reference) =>
             Admin.PostAsJsonAsync("/api/treasury/payments", new PaymentRequest(D, account.Id, "detraction", reference, [new PaymentLineInput(item.Id, amount)]));
+        // Los fondos de detracciones no comparten cuenta contable con otra caja o banco activos (revisión contable A4).
+        var shared = await Admin.CashAccount("OPER");
+        var mixed = await Deposit(142m, "123456");
+        Assert.Equal(HttpStatusCode.Conflict, mixed.StatusCode);
+        Assert.Contains("cuenta contable propia", await mixed.Content.ReadAsStringAsync());
+        await Admin.PutAsJsonAsync($"/api/treasury/accounts/{shared.Id}", new SaveCashAccountRequest("OPER", "Cuenta OPER", "bank", "104", "Banco", "191-000", false));   // se desactiva
         Assert.Equal(HttpStatusCode.BadRequest, (await Deposit(142m, null)).StatusCode);               // sin constancia
         Assert.Equal(HttpStatusCode.Conflict, (await Deposit(200m, "123456")).StatusCode);
         var ok = await Deposit(142m, "123456");

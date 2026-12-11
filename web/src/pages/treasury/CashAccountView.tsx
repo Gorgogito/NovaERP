@@ -9,6 +9,7 @@ import DataTable, { type Column } from '../../ui/DataTable'
 import PageHeader from '../../ui/PageHeader'
 import ReasonModal from '../../ui/ReasonModal'
 import { useAction, useFetch } from '../../ui/hooks'
+import { TaxPaymentModal, TransferModal } from './AccountActions'
 import { date, money } from '../../ui/format'
 
 const NONE: never[] = []
@@ -33,6 +34,8 @@ export default function CashAccountView() {
 }
 
 function Movements({ account }: { account: CashAccountDto }) {
+  const { can } = useSession()
+  const [action, setAction] = useState<'tax' | 'transfer' | null>(null)
   const movements = useFetch<AccountMovements>(`/api/treasury/accounts/${account.id}/movements`)
   const m = (n: number) => money(n, account.currencyCode)
   const columns: Column<PaymentSummary>[] = [
@@ -46,6 +49,12 @@ function Movements({ account }: { account: CashAccountDto }) {
   return (
     <Stack>
       {movements.err && <Alert color="red">{movements.err}</Alert>}
+      {can(TreasuryPerms.Pay) && account.currencyCode === 'PEN' && <Group>
+        <Button variant="default" onClick={() => setAction('tax')}>Pagar un tributo</Button>
+        <Button variant="default" onClick={() => setAction('transfer')}>Traspasar a otra cuenta</Button>
+      </Group>}
+      {action === 'tax' && <TaxPaymentModal account={account} onClose={() => setAction(null)} onDone={movements.reload} />}
+      {action === 'transfer' && <TransferModal account={account} onClose={() => setAction(null)} onDone={movements.reload} />}
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
         <Card><Text size="sm" c="dimmed">Saldo inicial</Text><Text size="xl" fw={700}>{movements.data ? m(movements.data.opening) : '—'}</Text></Card>
         <Card><Text size="sm" c="dimmed">Saldo final</Text><Text size="xl" fw={700}>{movements.data ? m(movements.data.closing) : '—'}</Text></Card>

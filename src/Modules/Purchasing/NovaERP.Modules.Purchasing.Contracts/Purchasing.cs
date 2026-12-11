@@ -73,7 +73,7 @@ public sealed record PurchaseOrderSummary(Guid Id, string Number, string Status,
 /// <param name="Lines">null = toda la mercadería pendiente.</param>
 public sealed record ImportRequest(string CustomsCode, string DamNumber, DateOnly? Date, Guid CustomsPartnerId, string InvoiceNumber, DateOnly InvoiceDate,
     decimal FreightInsurance, decimal Duties, decimal Igv, decimal Perception, IReadOnlyList<QuantityInput>? Lines);
-public sealed record ImportSummary(Guid Id, string Number, DateOnly Date, decimal LandedCost, decimal TaxesPayable, bool IsReversed);
+public sealed record ImportSummary(Guid Id, string Number, DateOnly Date, decimal LandedCost, decimal TaxesPayable, bool IsReversed, string? Warning = null);
 
 public sealed record QuantityInput(int LineNo, decimal Quantity);
 /// <param name="Lines">null = todo lo pendiente.</param>

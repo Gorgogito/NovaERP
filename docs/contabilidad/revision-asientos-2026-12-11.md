@@ -10,6 +10,8 @@ No se pudo contrastar la numeración de cuentas con el texto oficial del PCGE 20
 
 ## Riesgos reales
 
+**Estado (2026-12-11):** A1, A2, A3 y A4 implementados (ver ADR 0018 y 0024). A4 no crea 1042 en la plantilla; A5 y los criterios B siguen por decidir.
+
 | N.º | Asunto | Propuesta |
 |---|---|---|
 | A1 | **Percepción de importación duplicable.** La importación ya carga `Dr 40113` y deja la percepción por pagar dentro de la 4212 de aduana; el endpoint `/import-perceptions` de Tesorería vuelve a hacer `Dr 40113 / Cr 104` con la DAM como texto libre, sin vínculo ni control. | Rechazar `/import-perceptions` para una DAM que ya tenga percepción registrada (o retirarlo para DAM del sistema): un solo camino, la 4212 de aduana cancelada por Tesorería. |

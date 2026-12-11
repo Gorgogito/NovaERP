@@ -32,6 +32,7 @@ public class ImportTests() : PurchasingTestBase("imports")
         var after = (await res.Content.ReadFromJsonAsync<PurchaseOrderDto>())!;
         var import = Assert.Single(after.Imports!);
         Assert.Equal((462m, 134.92m), (import.LandedCost, import.TaxesPayable));          // 360 + 72 + 30
+        Assert.Contains("difiere del 18 %", import.Warning);                            // IGV digitado 85.32 contra 83.16 del 18 % de 462
         Assert.Equal("closed", after.Status);
         Assert.Equal(462m, (await Stock())!.Value);
         Assert.Equal((360m, 102m, 85.32m, 19.60m), (await Balance("6011"), await Balance("609"), await Balance("40111"), await Balance("40113")));
@@ -45,6 +46,13 @@ public class ImportTests() : PurchasingTestBase("imports")
         var again = await Admin.PostAsJsonAsync($"/api/purchasing/orders/{second.Id}/imports", new ImportRequest("118", "123456", Today, agent, "INV-10", Today, 0m, 0m, 0m, 0m, null));
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         Assert.Contains("ya está registrada", await again.Content.ReadAsStringAsync());
+
+        // La percepción de esa DAM ya está en la deuda de aduana: pagarla otra vez como percepción de importación la contaría doble.
+        var cash = await Admin.CashAccount();
+        var dup = await Admin.PostAsJsonAsync("/api/treasury/import-perceptions", new ImportPerceptionRequest(null, cash.Id, $"118-{Today.Year}-123456", 19.60m));
+        Assert.Equal(HttpStatusCode.Conflict, dup.StatusCode);
+        Assert.Contains("ya está registrada en Compras", await dup.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Created, (await Admin.PostAsJsonAsync("/api/treasury/import-perceptions", new ImportPerceptionRequest(null, cash.Id, $"118-{Today.Year}-999999", 19.60m))).StatusCode);   // una DAM ajena sí
 
         // Sus piezas no se anulan sueltas; la importación entera sí.
         var reason = new ReversePurchaseRequest("DAM errada");

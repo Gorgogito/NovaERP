@@ -131,7 +131,7 @@ function View({ order, reload }: { order: PurchaseOrderDto; reload: () => Promis
         <Table.ScrollContainer minWidth={520}><Table>
           <Table.Thead><Table.Tr><Table.Th>DAM</Table.Th><Table.Th>Fecha</Table.Th><Table.Th className="num">Costo en almacén (S/)</Table.Th><Table.Th className="num">Tributos (S/)</Table.Th><Table.Th /></Table.Tr></Table.Thead>
           <Table.Tbody>{order.imports!.map((i) => <Table.Tr key={i.id}>
-            <Table.Td>{i.number}</Table.Td><Table.Td>{date(i.date)}</Table.Td><Table.Td className="num">{money(i.landedCost)}</Table.Td><Table.Td className="num">{money(i.taxesPayable)}</Table.Td>
+            <Table.Td>{i.number}{i.warning && !i.isReversed && <Text size="xs" c="orange.8">{i.warning}</Text>}</Table.Td><Table.Td>{date(i.date)}</Table.Td><Table.Td className="num">{money(i.landedCost)}</Table.Td><Table.Td className="num">{money(i.taxesPayable)}</Table.Td>
             <Table.Td ta="right">{i.isReversed ? <RecordBadge reversed feminine /> : reverse({ what: 'imports', id: i.id, label: i.number })}</Table.Td>
           </Table.Tr>)}</Table.Tbody>
         </Table></Table.ScrollContainer>

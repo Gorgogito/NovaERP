@@ -114,11 +114,18 @@ internal static class Store
             while (await r.ReadAsync(ct)) receipts.Add(new(r.GetGuid(0), r.GetString(1), D(r, 2), S(r, 3), r.GetDecimal(4), r.GetBoolean(5), r.GetString(6), r.GetString(7)));
         }
         var imports = new List<ImportSummary>();
-        await using (var cmd = new NpgsqlCommand("select id, customs_code, dam_number, date, landed_cost, duties + igv + perception, reversed_at is not null from purchasing.imports where order_id = @id order by created_at", c))
+        await using (var cmd = new NpgsqlCommand("select id, customs_code, dam_number, date, landed_cost, duties + igv + perception, reversed_at is not null, igv, customs_value from purchasing.imports where order_id = @id order by created_at", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
-            while (await r.ReadAsync(ct)) imports.Add(new(r.GetGuid(0), $"{r.GetString(1)}-{D(r, 3).Year}-{r.GetInt64(2)}", D(r, 3), r.GetDecimal(4), r.GetDecimal(5), r.GetBoolean(6)));
+            while (await r.ReadAsync(ct)) {
+                // El IGV de la DAM se digita: si se aparta de 18 % del valor en aduana más derechos se avisa, sin bloquear (revisión contable A3).
+                var expected = decimal.Round(r.GetDecimal(8) * 0.18m, 2, MidpointRounding.AwayFromZero);
+                var warning = Math.Abs(r.GetDecimal(7) - expected) > 1m
+                    ? $"El IGV digitado ({r.GetDecimal(7):0.00}) difiere del 18 % del valor en aduana con derechos ({expected:0.00}): revise la DAM."
+                    : null;
+                imports.Add(new(r.GetGuid(0), $"{r.GetString(1)}-{D(r, 3).Year}-{r.GetInt64(2)}", D(r, 3), r.GetDecimal(4), r.GetDecimal(5), r.GetBoolean(6), warning));
+            }
         }
         return new(h.Id, h.Number, h.Status, h.PartnerId, h.PartnerName, h.PartnerDocType, h.PartnerDocNumber, h.IssueDate, h.ExpectedDate, h.Notes,
             h.Taxable, h.Exempt, h.Unaffected, h.Igv, h.Total, h.ApprovalRequestId,

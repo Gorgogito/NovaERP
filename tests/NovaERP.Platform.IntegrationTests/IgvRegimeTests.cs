@@ -194,4 +194,51 @@ public class IgvRegimeTests() : InvoicingTestBase("igvregimes")
         Assert.Equal(("104", 0m, 350m), Line(entry, "104"));
         Assert.Equal(HttpStatusCode.OK, (await Admin.Reverse(paid.Id)).StatusCode);
     }
+
+    [RequiresPostgresFact]
+    public async Task Agente_de_retencion_debe_retener_o_declarar_que_no_esta_sujeto()
+    {
+        await Prepare();
+        var item = await PayableInvoice();                                  // 1180 con IGV
+        var account = await Admin.CashAccount();
+        Assert.Equal(HttpStatusCode.Created, (await Admin.Pay(account.Id, new PaymentLineInput(item.Id, 100m))).StatusCode);   // aún no es agente
+        await Param("tax.retention_agent");
+        var plain = await Admin.Pay(account.Id, new PaymentLineInput(item.Id, 500m));
+        Assert.Equal(HttpStatusCode.Conflict, plain.StatusCode);
+        Assert.Contains("debe retener 15.00", await plain.Content.ReadAsStringAsync());
+        var exempt = await Admin.Paid(account.Id, new PaymentLineInput(item.Id, 500m, NoRetention: true));   // operación no sujeta, lo declara quien paga
+        Assert.Equal(500m, exempt.Amount);
+        Assert.Equal(485m, (await Admin.Paid(account.Id, new PaymentLineInput(item.Id, 500m, 15m))).Amount);   // reteniendo, el pago sale
+    }
+
+    [RequiresPostgresFact]
+    public async Task Pago_de_tributos_y_traspaso_mueven_la_cuenta_contable_y_se_revierten_juntos()
+    {
+        await Prepare();
+        var bank = await Admin.CashAccount();
+        var cash = await Admin.CashAccount("CAJA", "101");
+        // Pago de IGV con cargo al banco: Dr 40111 / Cr 104
+        var tax = await Admin.PostAsJsonAsync("/api/treasury/tax-payments", new TaxPaymentRequest(null, bank.Id, "40111", 100m, "PDT 621"));
+        Assert.True(tax.StatusCode == HttpStatusCode.Created, await tax.Content.ReadAsStringAsync());
+        var taxPaid = (await tax.Content.ReadFromJsonAsync<PaymentDto>())!;
+        var taxEntry = await Entry(taxPaid.JournalNumber);
+        Assert.Equal(("40111", 100m, 0m), Line(taxEntry, "40111"));
+        Assert.Equal(("104", 0m, 100m), Line(taxEntry, "104"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync("/api/treasury/tax-payments", new TaxPaymentRequest(null, bank.Id, "6011", 10m, null))).StatusCode);
+
+        // Traspaso del banco a la caja: dos movimientos y un solo asiento
+        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync("/api/treasury/transfers", new TransferRequest(null, bank.Id, bank.Id, 10m, null))).StatusCode);
+        var tr = await Admin.PostAsJsonAsync("/api/treasury/transfers", new TransferRequest(null, bank.Id, cash.Id, 40m, "Liberación"));
+        Assert.True(tr.StatusCode == HttpStatusCode.Created, await tr.Content.ReadAsStringAsync());
+        var moved = (await tr.Content.ReadFromJsonAsync<PaymentDto>())!;
+        var trEntry = await Entry(moved.JournalNumber);
+        Assert.Equal(("101", 40m, 0m), Line(trEntry, "101"));
+        Assert.Equal(("104", 0m, 40m), Line(trEntry, "104"));
+        var cashMovements = (await Admin.GetFromJsonAsync<AccountMovementsDto>($"/api/treasury/accounts/{cash.Id}/movements"))!;
+        Assert.Equal(40m, cashMovements.Closing);
+
+        Assert.Equal(HttpStatusCode.OK, (await Admin.Reverse(moved.Id)).StatusCode);
+        Assert.Equal(0m, (await Admin.GetFromJsonAsync<AccountMovementsDto>($"/api/treasury/accounts/{cash.Id}/movements"))!.Closing);
+        Assert.Equal(-100m, (await Admin.GetFromJsonAsync<AccountMovementsDto>($"/api/treasury/accounts/{bank.Id}/movements"))!.Closing);
+    }
 }

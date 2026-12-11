@@ -40,3 +40,9 @@ consultado el 2026-12-10. No se encontró norma que cambie la tasa del 3 % en 20
 - Un comprobante de retención o percepción rechazado no se reenvía: se revierte el movimiento y se registra de nuevo.
 - El sistema no sabe si una operación está exonerada del régimen.
 - No hay registro de retenciones como libro ni archivo para el PDT.
+
+## Revisión contable de 2026-12-11 (A2, A4)
+
+- **Retención obligatoria para el agente.** Con `tax.retention_agent` activo, un pago a una factura de más de S/ 700 de un proveedor con RUC (no excluido por padrón, sin detracción ni retención de renta) se rechaza si no lleva retención. Quien paga puede declarar «Sin retención» (`NoRetention`) cuando la operación no está sujeta; el sistema no sabe si es exonerada.
+- **Fondos de detracciones.** Un depósito de detracción exige que la cuenta de caja o banco no comparta cuenta contable con otra cuenta activa. Se añaden `POST /api/treasury/tax-payments` (Dr 40… / Cr cuenta de tesorería) y `POST /api/treasury/transfers` (Dr destino / Cr origen, dos movimientos con un asiento que se revierten juntos) para pagar tributos con esos fondos y liberarlos a la cuenta operativa.
+- La plantilla PCGE no incorpora 1041/1042: al hacer de la 104 una cuenta madre dejaría de admitir asientos. La empresa que quiera separar los fondos crea su subcuenta (p. ej. 1042, por confirmar con el contador) en el plan de cuentas.

@@ -106,7 +106,7 @@ export interface PurchaseOrderDto {
   lines: { lineNo: number; itemId: string; itemCode: string; description: string; warehouseId: string | null; kind: string; quantity: number; unitPrice: number; discountPct: number; netAmount: number; receivedQuantity: number; billedQuantity: number }[]
   receipts: { id: string; number: string; date: string; reference: string | null; amount: number; isReversed: boolean; journalNumber: string | null }[]
   invoices: PurchaseInvoiceSummary[]
-  imports?: { id: string; number: string; date: string; landedCost: number; taxesPayable: number; isReversed: boolean }[] | null
+  imports?: { id: string; number: string; date: string; landedCost: number; taxesPayable: number; isReversed: boolean; warning?: string | null }[] | null
 }
 
 export const TreasuryPerms = { Read: 'treasury.read', Collect: 'treasury.collect', Pay: 'treasury.pay', Reverse: 'treasury.reverse', Reconcile: 'treasury.reconcile', Setup: 'treasury.setup' }

@@ -20,3 +20,8 @@ La recepción y la factura que crea solo se anulan anulando la importación.
 - Sin anticipos del proveedor del exterior ni arancel por partida: el arancel se reparte por valor.
 - IGV, percepción y aranceles se digitan como figuran en la DAM; no se calculan.
 - Criterio **[JP]** pendiente de confirmar por el contador.
+
+## Revisión contable de 2026-12-11 (A1, A3)
+
+- **Percepción sin duplicar.** `POST /api/treasury/import-perceptions` responde 409 si la DAM ya está registrada en Compras con percepción (puerto `IImportRegistry`): la percepción ya va en la deuda de aduana y se paga desde Pagos.
+- **IGV de la DAM.** Sigue digitándose, pero la importación informa una advertencia (sin bloquear) cuando difiere en más de S/ 1 del 18 % del valor en aduana con derechos.
