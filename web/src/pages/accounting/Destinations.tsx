@@ -12,13 +12,14 @@ export default function Destinations() {
   const { api, can } = useSession()
   const { busy, run } = useAction()
   const rules = useFetch<DestinationRule[]>('/api/accounting/destinations')
-  const accounts = useFetch<AccountDto[]>('/api/accounting/accounts?onlyActive=true')
+  const manage = can(AccPerms.AccountsManage)
+  // Las cuentas solo hacen falta para editar; quien solo consulta no necesita leer el plan.
+  const accounts = useFetch<AccountDto[]>(manage ? '/api/accounting/accounts?onlyActive=true' : null)
   const targets = (accounts.data ?? []).filter((a) => a.isPosting && a.code.startsWith('9')).map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))
   const [prefix, setPrefix] = useState('')
   const [first, setFirst] = useState('')
   const [percent, setPercent] = useState<number | string>(100)
   const [second, setSecond] = useState('')
-  const manage = can(AccPerms.AccountsManage)
 
   const save = (rule: DestinationRule, success: string) => run(async () => { await api.request('/api/accounting/destinations', { method: 'PUT', body: rule }); await rules.reload() }, success)
   const submit = (e: FormEvent) => { e.preventDefault(); void (async () => {

@@ -49,6 +49,12 @@ internal static partial class Endpoints
         if (h.Status != PurchaseStatuses.Confirmed) return Problem(409, "Solo se importa una orden confirmada (y aprobada, si lo requería).");
         if (h.Currency == ForeignCurrencies.Local || h.PartnerDocType == "6") return Problem(409, "La importación es de una orden en moneda extranjera a un proveedor del exterior (sin RUC).");
         if (date < h.IssueDate) return Problem(400, "La DAM no puede ser anterior a la orden.");
+        // El índice único impide repetir aduana, año y número de DAM; se avisa antes de llegar a él.
+        await using (var dup = new NpgsqlCommand("select 1 from purchasing.imports where customs_code = @cc and extract(year from date) = @y and dam_number = @dn and reversed_at is null", c, tx))
+        {
+            dup.Parameters.AddWithValue("cc", customs); dup.Parameters.AddWithValue("y", (decimal)date.Year); dup.Parameters.AddWithValue("dn", long.Parse(dam));
+            if (await dup.ExecuteScalarAsync(ct) is not null) return Problem(409, $"La DAM {customs}-{date.Year}-{dam} ya está registrada.");
+        }
         var agent = await partners.GetAsync(c, r.CustomsPartnerId, ct);
         if (agent is null || !agent.IsActive || !agent.IsSupplier) return Problem(400, "Indique a quién se pagan los tributos (agente de aduana o SUNAT), registrado como proveedor.");
         var (rate, noRate) = await RateAsync(c, rates, h.Currency, date, ct);

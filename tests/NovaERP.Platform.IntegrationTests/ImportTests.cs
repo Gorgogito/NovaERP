@@ -39,6 +39,13 @@ public class ImportTests() : PurchasingTestBase("imports")
         var payables = (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=payable"))!;
         Assert.Equal([("PEN", 134.92m), ("USD", 120m)], payables.Select(p => (p.CurrencyCode, p.Balance)).OrderBy(x => x.CurrencyCode));
 
+        // La misma DAM (aduana, año y número) no se registra dos veces: responde 409 con mensaje, no un error del servidor.
+        var second = (await (await Admin.PostAsJsonAsync("/api/purchasing/orders", new SavePurchaseOrderRequest(foreigner, Today, null, null, [new PurchaseLineInput(Goods, Wh, 1, 10m, 0)], "USD"))).Content.ReadFromJsonAsync<PurchaseOrderDto>())!;
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync($"/api/purchasing/orders/{second.Id}/confirm", null)).StatusCode);
+        var again = await Admin.PostAsJsonAsync($"/api/purchasing/orders/{second.Id}/imports", new ImportRequest("118", "123456", Today, agent, "INV-10", Today, 0m, 0m, 0m, 0m, null));
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Contains("ya está registrada", await again.Content.ReadAsStringAsync());
+
         // Sus piezas no se anulan sueltas; la importación entera sí.
         var reason = new ReversePurchaseRequest("DAM errada");
         Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync($"/api/purchasing/receipts/{after.Receipts[0].Id}/reverse", reason)).StatusCode);
