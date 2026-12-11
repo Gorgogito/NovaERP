@@ -53,6 +53,8 @@ public class SalesCurrencyTests() : InvoicingTestBase("fxsales")
         // Cobro de la mitad a 3.70: 59 × 3.70 = 218.30 contra 59 × 3.60 = 212.40
         var paid = await Admin.PostAsJsonAsync("/api/treasury/payments", new PaymentRequest(D, bank.Id, "transfer", null, [new PaymentLineInput(receivable.Id, 59m)], ExchangeRate: 3.70m));
         Assert.True(paid.StatusCode == HttpStatusCode.Created, await paid.Content.ReadAsStringAsync());
+        var payment = (await paid.Content.ReadFromJsonAsync<PaymentDto>())!;
+        Assert.Equal(("USD", 59m, 3.70m), (payment.CurrencyCode, payment.Amount, payment.ExchangeRate));   // la pantalla muestra la moneda del pago
         Assert.Equal(-5.90m, await Balance("776"));
         Assert.Equal(218.30m, await Balance("104"));
 

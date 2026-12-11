@@ -18,7 +18,6 @@ confirmación con `modals` antes de algo que no se puede deshacer. Añadir sus r
 
 ## Límites
 - Asientos (últimos 200 por rango de fechas), auditoría (por tandas de 50 con «Cargar anteriores») y el resto de tablas de Contabilidad y Configuración buscan y paginan sobre lo que entrega la API.
-- Las plantillas de aprobación no se pueden desactivar desde la pantalla (tampoco antes): solo por la API.
 - Las demás tablas (documentos con saldo, antigüedad, saldos iniciales, stock, movimientos de una cuenta de caja) buscan y paginan
   sobre lo que entrega la API.
 - La búsqueda en el servidor no ignora tildes y mira número, tercero, su documento, fecha (dd/mm/aaaa) e importe, no el nombre del tipo ni del estado.

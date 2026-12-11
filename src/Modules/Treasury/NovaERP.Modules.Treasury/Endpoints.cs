@@ -187,7 +187,7 @@ internal static partial class Endpoints
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) lines.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.IsDBNull(6) ? null : r.GetString(6)));
         }
-        return new(p.Id, p.Number, p.Kind, p.Flow, p.Date, p.PartnerId, p.PartnerName, p.AccountId, p.AccountName, p.Method, p.Reference, p.Amount, p.JournalNumber, p.ReconciledOn, p.IsReversed, lines, p.ElectronicNumber);
+        return new(p.Id, p.Number, p.Kind, p.Flow, p.Date, p.PartnerId, p.PartnerName, p.AccountId, p.AccountName, p.Method, p.Reference, p.Amount, p.JournalNumber, p.ReconciledOn, p.IsReversed, lines, p.ElectronicNumber, CurrencyCode: p.CurrencyCode, ExchangeRate: p.ExchangeRate);
     }
 
     private static async Task<IReadOnlyList<PaymentSummary>> WithElectronic(NpgsqlConnection c, IElectronicInvoicing einv, IReadOnlyList<PaymentSummary> rows, CancellationToken ct)

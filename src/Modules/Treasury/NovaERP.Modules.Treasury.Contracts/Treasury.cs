@@ -49,7 +49,7 @@ public sealed record PaymentSummary(Guid Id, string Number, string Kind, string 
 public sealed record PaymentLineDto(Guid OpenItemId, string DocType, string Number, decimal Amount, decimal Retention = 0, decimal Perception = 0, string? Certificate = null);
 public sealed record PaymentDto(Guid Id, string Number, string Kind, string Flow, DateOnly Date, Guid PartnerId, string PartnerName, Guid AccountId, string AccountName,
     string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed, IReadOnlyList<PaymentLineDto> Lines,
-    string? ElectronicNumber = null, string? ElectronicStatus = null, bool ReversalPending = false);
+    string? ElectronicNumber = null, string? ElectronicStatus = null, bool ReversalPending = false, string CurrencyCode = "PEN", decimal ExchangeRate = 1);
 public sealed record AccountMovementsDto(decimal Opening, IReadOnlyList<PaymentSummary> Rows, decimal Closing);
 
 /// <summary>Documento pendiente al empezar a usar el sistema. No genera venta, compra, IGV ni stock.</summary>

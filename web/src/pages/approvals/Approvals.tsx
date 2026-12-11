@@ -24,6 +24,11 @@ export default function Approvals() {
   const [open, setOpen] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const reload = async () => { await Promise.all([inbox.reload(), reqs.reload()]) }
+  const { api } = useSession()
+  const { busy, run } = useAction()
+  const toggle = (t: TemplateDto) => void run(async () => {
+    await api.request(`/api/approvals/templates/${t.id}`, { method: 'PUT', body: { documentType: t.documentType, name: t.name, isActive: !t.isActive, amountMin: t.amountMin, amountMax: t.amountMax, discountMin: t.discountMin, stages: t.stages } }); await tpls.reload()
+  }, t.isActive ? 'Plantilla desactivada.' : 'Plantilla activada.')
 
   const requestColumns = (action: string): Column<RequestSummary>[] => [
     { key: 'doc', header: 'Documento', value: (r) => r.documentNumber, nowrap: true },
@@ -37,6 +42,7 @@ export default function Approvals() {
     { key: 'doc', header: 'Documento', value: (t) => docName(t.documentType) },
     { key: 'cond', header: 'Condición', value: (t) => [t.amountMin != null && `monto ≥ ${money(t.amountMin)}`, t.amountMax != null && `monto < ${money(t.amountMax)}`, t.discountMin != null && `descuento ≥ ${t.discountMin}%`].filter(Boolean).join(' y ') },
     { key: 'stages', header: 'Etapas', value: (t) => t.stages.map((s) => `${s.stageNo}: ${s.required} de ${s.approvers.join('/')}`).join(' → ') },
+    { key: 'actions', header: '', value: () => '', render: (t) => can(ApprPerms.Manage) && <Button size="compact-sm" variant="default" loading={busy} onClick={() => toggle(t)}>{t.isActive ? 'Desactivar' : 'Activar'}</Button> },
   ]
 
   return (
