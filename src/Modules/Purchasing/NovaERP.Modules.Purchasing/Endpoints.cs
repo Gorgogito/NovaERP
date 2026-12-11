@@ -112,7 +112,7 @@ internal static partial class Endpoints
                 await using var tx = await c.BeginTransactionAsync(ct);
                 var added = new List<string>();
                 foreach (var (key, (value, source)) in PurchasingParameters.Defaults)
-                    if (await pars.GetAsync(c, key, PeruTime.Today, ct) is null && await pars.AddAsync(c, tx, key, new DateOnly(2000, 1, 1), key == PurchasingParameters.Igv ? igvAccount : value, source, CurrentUser.Id(ctx), ct)) added.Add(key);
+                    if (await pars.GetAsync(c, key, PeruTime.Today, ct) is null && await pars.AddAsync(c, tx, key, new DateOnly(2000, 1, 1), key == PurchasingParameters.Igv ? igvAccount : await books.DetailAsync(c, value, ct), source, CurrentUser.Id(ctx), ct)) added.Add(key);
                 await audit.WriteAsync(c, tx, ctx, "purchasing.setup", "purchasing_setup", "defaults", new { added }, ct);
                 await tx.CommitAsync(ct);
                 return Results.Ok(await SetupStatusAsync(c, pars, books, ct));
@@ -124,7 +124,7 @@ internal static partial class Endpoints
         var igvAccount = await books.ResolveAsync(c, IgvAccounts.Own, ct);
         var items = new List<PurchaseSetupItem>();
         foreach (var (key, (value, source)) in PurchasingParameters.Defaults)
-            items.Add(new(key, (await pars.GetAsync(c, key, PeruTime.Today, ct))?.Value, key == PurchasingParameters.Igv ? igvAccount : value, source));
+            items.Add(new(key, (await pars.GetAsync(c, key, PeruTime.Today, ct))?.Value, key == PurchasingParameters.Igv ? igvAccount : await books.DetailAsync(c, value, ct), source));
         return new(items.All(i => i.CurrentValue is not null), items);
     }
 

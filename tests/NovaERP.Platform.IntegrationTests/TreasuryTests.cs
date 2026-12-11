@@ -53,7 +53,7 @@ public class CollectionTests() : InvoicingTestBase("cobr")
         Assert.Equal(("CB-00000001", "in", 100m), (first.Number, first.Flow, first.Amount));
         Assert.Equal(136m, Assert.Single(await Admin.Open()).Balance);
         var entry = (await Admin.GetFromJsonAsync<JournalEntryDto>($"/api/accounting/entries/{(await Entries()).Single(e => e.Number == first.JournalNumber).Id}"))!;
-        Assert.Equal(new[] { ("104", 100m, 0m), ("121", 0m, 100m) }, entry.Lines.Select(l => (l.AccountCode, l.Debit, l.Credit)));
+        Assert.Equal(new[] { ("104", 100m, 0m), ("1212", 0m, 100m) }, entry.Lines.Select(l => (l.AccountCode, l.Debit, l.Credit)));
 
         Assert.Equal(HttpStatusCode.Conflict, (await Admin.Pay(bank.Id, new PaymentLineInput(item.Id, 137m))).StatusCode);   // excede el saldo
         var second = await Admin.Paid(bank.Id, new PaymentLineInput(item.Id, 136m));
@@ -140,7 +140,7 @@ public class SupplierPaymentTests() : PurchasingTestBase("pagos")
         var a = await Invoice("1", 100m);                                         // 118
         var b = await Invoice("2", 200m);                                         // 236
         var bank = await Admin.CashAccount();
-        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync("/api/treasury/accounts", new SaveCashAccountRequest("X", "Mala", "bank", "701", null, null, true))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsJsonAsync("/api/treasury/accounts", new SaveCashAccountRequest("X", "Mala", "bank", "70121", null, null, true))).StatusCode);
 
         var items = await Admin.Open("payable");
         Assert.Equal(354m, items.Sum(i => i.Balance));
@@ -211,7 +211,7 @@ public class OpeningTests() : InvoicingTestBase("opening")
     {
         await Prepare();
         var account = await Admin.CashAccount();
-        var doc = new OpeningDocumentRequest(D, "receivable", Customer, "01", "F001-900", D.AddDays(-40), D.AddDays(-10), 250m, "121", null);
+        var doc = new OpeningDocumentRequest(D, "receivable", Customer, "01", "F001-900", D.AddDays(-40), D.AddDays(-10), 250m, "1212", null);
         var res = await Admin.PostAsJsonAsync("/api/treasury/openings/documents", doc);
         Assert.True(res.StatusCode == HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         var opening = (await res.Content.ReadFromJsonAsync<OpeningDto>())!;
@@ -222,7 +222,7 @@ public class OpeningTests() : InvoicingTestBase("opening")
 
         var item = (await Admin.Open()).Single();
         Assert.Equal((250m, "F001-900"), (item.Balance, item.Number));
-        Assert.Equal((250m, 1000m, -1250m), (await Balance("121"), await Balance("104"), await Balance("591")));
+        Assert.Equal((250m, 1000m, -1250m), (await Balance("1212"), await Balance("104"), await Balance("591")));
         Assert.Empty(await Docs());                                                                   // sin comprobante electrónico
 
         var paid = await Admin.Paid(account.Id, new PaymentLineInput(item.Id, 100m));
@@ -234,6 +234,6 @@ public class OpeningTests() : InvoicingTestBase("opening")
         Assert.Equal(HttpStatusCode.OK, (await Admin.Reverse(paid.Id)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Undo()).StatusCode);
         Assert.Empty(await Admin.Open());
-        Assert.Equal(0m, await Balance("121"));
+        Assert.Equal(0m, await Balance("1212"));
     }
 }

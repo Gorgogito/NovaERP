@@ -163,7 +163,7 @@ public class IgvRegimeTests() : InvoicingTestBase("igvregimes")
         Assert.Contains("<cbc:AllowanceChargeReasonCode>51</cbc:AllowanceChargeReasonCode>", xml);
         Assert.Contains("<cbc:ID>Percepcion</cbc:ID><cbc:Amount currencyID=\"PEN\">1203.60</cbc:Amount>", xml.Replace("\r", "").Replace("\n", "").Replace("> <", "><").Replace(">      <", "><"));
         var entry = await Entry(invoice.JournalNumber!);
-        Assert.Equal(("121", 1203.60m, 0m), Line(entry, "121"));
+        Assert.Equal(("1212", 1203.60m, 0m), Line(entry, "1212"));
         Assert.Equal(("40113", 0m, 23.60m), Line(entry, "40113"));
         var item = (await Admin.Open()).Single(i => i.Number == invoice.Number);
         Assert.Equal(1203.60m, item.Balance);

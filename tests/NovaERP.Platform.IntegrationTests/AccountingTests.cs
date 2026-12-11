@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Npgsql;
 using NovaERP.Modules.Accounting.Contracts;
+using NovaERP.Modules.Sales.Contracts;
 using NovaERP.Modules.Accounting.Journal;
 using NovaERP.Modules.Platform.Contracts;
 
@@ -15,7 +16,7 @@ public class JournalValidatorTests
     private static JournalLineDraft Cr(string a, decimal v) => new(a, 0, v);
 
     [Fact] public void Asiento_cuadrado_es_valido() => Assert.Empty(JournalValidator.Validate(D(Dr("101", 100.50m), Cr("501", 100.50m))));
-    [Fact] public void Varias_lineas_que_suman_igual_son_validas() => Assert.Empty(JournalValidator.Validate(D(Dr("101", 118), Cr("701", 100), Cr("40111", 18))));
+    [Fact] public void Varias_lineas_que_suman_igual_son_validas() => Assert.Empty(JournalValidator.Validate(D(Dr("101", 118), Cr("70121", 100), Cr("40111", 18))));
     [Fact] public void Descuadrado_se_rechaza() => Assert.Contains(JournalValidator.Validate(D(Dr("101", 100), Cr("501", 99.99m))), e => e.Contains("no cuadra"));
     [Fact] public void Menos_de_dos_lineas_se_rechaza() => Assert.NotEmpty(JournalValidator.Validate(D(Dr("101", 0.01m))));
     [Fact] public void Linea_con_debe_y_haber_o_ninguno_se_rechaza()
@@ -51,6 +52,18 @@ public class AccountingApiTests() : TenantApiTestBase("acc")
     }
 
     private async Task LoadChart() => Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync("/api/accounting/accounts/load-template", null)).StatusCode);
+
+    [RequiresPostgresFact]
+    public async Task Las_subcuentas_solo_se_crean_en_empresas_nuevas()
+    {
+        // Empresa con el plan anterior: la 121 ya recibe asientos y se queda así.
+        Assert.Equal(HttpStatusCode.Created, (await Admin.PostAsJsonAsync("/api/accounting/accounts", new CreateAccountRequest("12", "Cuentas por cobrar", "debit", false))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Admin.PostAsJsonAsync("/api/accounting/accounts", new CreateAccountRequest("121", "Facturas por cobrar", "debit", true))).StatusCode);
+        await LoadChart();
+        var setup = (await (await Admin.PostAsync("/api/sales/setup/apply-defaults", null)).Content.ReadFromJsonAsync<SetupStatus>())!;
+        string? Value(string key) => setup.Items.Single(i => i.Key == key).CurrentValue;
+        Assert.Equal(("121", "70121", "20111", "772"), (Value("sales.account.receivable"), Value("sales.account.revenue_goods"), Value("sales.account.inventory"), Value("sales.account.interest_income")));
+    }
 
     [RequiresPostgresFact]
     public async Task Plantilla_se_carga_una_vez_y_marca_cuentas_de_detalle()
@@ -90,7 +103,7 @@ public class AccountingApiTests() : TenantApiTestBase("acc")
         Assert.Equal("AS-00000001", e1.Number);
         Assert.Equal((1000m, 1000m), (e1.TotalDebit, e1.TotalCredit));
         Assert.Equal("Caja", e1.Lines[0].AccountName);
-        Assert.Equal("AS-00000002", (await Post("2026-12-02", Dr("601", 50), Cr("101", 50))).Number);
+        Assert.Equal("AS-00000002", (await Post("2026-12-02", Dr("6011", 50), Cr("101", 50))).Number);
 
         async Task<HttpStatusCode> Try(params JournalLineDraft[] l) => (await Admin.PostAsJsonAsync("/api/accounting/entries", Entry("2026-12-03", l))).StatusCode;
         Assert.Equal(HttpStatusCode.BadRequest, await Try(Dr("101", 10), Cr("501", 9)));      // descuadrado
@@ -146,12 +159,12 @@ public class AccountingApiTests() : TenantApiTestBase("acc")
     public async Task Contra_asiento_invierte_y_solo_se_puede_hacer_una_vez()
     {
         await LoadChart();
-        var e = await Post("2026-12-01", Dr("101", 100), Cr("701", 100));
+        var e = await Post("2026-12-01", Dr("101", 100), Cr("70121", 100));
         var rev = await Admin.PostAsJsonAsync($"/api/accounting/entries/{e.Id}/reverse", new ReverseEntryRequest(new DateOnly(2026, 12, 2), "Error de digitación"));
         Assert.Equal(HttpStatusCode.Created, rev.StatusCode);
         var r = (await rev.Content.ReadFromJsonAsync<JournalEntryDto>())!;
         Assert.Equal(e.Id, r.ReversesId);
-        Assert.Equal((100m, 0m), (r.Lines.Single(l => l.AccountCode == "701").Debit, r.Lines.Single(l => l.AccountCode == "701").Credit));
+        Assert.Equal((100m, 0m), (r.Lines.Single(l => l.AccountCode == "70121").Debit, r.Lines.Single(l => l.AccountCode == "70121").Credit));
         Assert.Contains("Error de digitación", r.Description);
         Assert.True((await Admin.GetFromJsonAsync<JournalEntryDto>($"/api/accounting/entries/{e.Id}"))!.IsReversed);
 
@@ -169,8 +182,8 @@ public class AccountingApiTests() : TenantApiTestBase("acc")
     {
         await LoadChart();
         await Post("2026-12-01", Dr("101", 1000), Cr("501", 1000));
-        await Post("2026-12-05", Dr("601", 200), Cr("101", 200));
-        await Post("2026-12-06", Dr("101", 50), Cr("701", 50));
+        await Post("2026-12-05", Dr("6011", 200), Cr("101", 200));
+        await Post("2026-12-06", Dr("101", 50), Cr("70121", 50));
 
         var l = (await Admin.GetFromJsonAsync<LedgerDto>("/api/accounting/reports/ledger?account=101&from=2026-12-01&to=2026-12-31"))!;
         Assert.Equal(0m, l.OpeningBalance);
@@ -198,9 +211,9 @@ public class AccountingApiTests() : TenantApiTestBase("acc")
     {
         await LoadChart();
         await Post("2026-12-01", Dr("101", 1000), Cr("501", 1000));     // aporte de capital
-        await Post("2026-12-02", Dr("121", 590), Cr("701", 500), Cr("40111", 90));   // venta con IGV
+        await Post("2026-12-02", Dr("1212", 590), Cr("70121", 500), Cr("40111", 90));   // venta con IGV
         await Post("2026-12-03", Dr("631", 120), Cr("101", 120));       // gasto
-        await Post("2026-12-04", Dr("101", 40), Cr("121", 40));         // cobranza parcial
+        await Post("2026-12-04", Dr("101", 40), Cr("1212", 40));         // cobranza parcial
 
         var inc = (await Admin.GetFromJsonAsync<IncomeStatementDto>("/api/accounting/reports/income-statement?from=2026-12-01&to=2026-12-31"))!;
         Assert.Equal((500m, 120m, 380m), (inc.Income.Total, inc.Expenses.Total, inc.NetResult));

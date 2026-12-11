@@ -139,6 +139,8 @@ Pendiente:
 
 ### A2.2 Prioridad 2
 
+El punto 6 está implementado **solo para empresas nuevas** (la plantilla crea 1212, 20111, 6011, 6111, 69121, 70121, 676, 772 y 776); las existentes conservan sus cuentas. La numeración de 69121 y 70121 sigue pendiente de confirmar por el contador.
+
 | # | Dónde | Observación | Cambio |
 |---|---|---|---|
 | 6 | Ventas, notas, compras | Cuentas a nivel de subcuenta: 121, 201, 691, 701, 4011. | Divisionaria: 1212, 20111, 40111; costo de ventas local 6912 (69121) y ventas locales 7012 (70121) **[V]** (el texto del PCGE 2019 repite un código en el bloque de venta local: confirmar contra el catálogo). Mantener un plan consistente; es el que se declara en 5.3. |

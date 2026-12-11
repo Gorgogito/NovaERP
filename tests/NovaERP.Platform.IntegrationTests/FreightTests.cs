@@ -30,7 +30,7 @@ public class FreightTests() : PurchasingTestBase("freight")
         Assert.NotNull(expense.InventoryNumber);
         Assert.Equal((5m, 600m), ((await Stock())!.Quantity, (await Stock())!.Value));       // 500 + la mitad del flete
         Assert.Equal(200m, await Balance("609"));
-        Assert.Equal(100m, await Balance("691"));                                           // la parte ya vendida
+        Assert.Equal(100m, await Balance("69121"));                                           // la parte ya vendida
 
         // el flete está en el stock: la recepción no se revierte antes que él
         var reverse = new ReversePurchaseRequest("Error");
@@ -38,6 +38,6 @@ public class FreightTests() : PurchasingTestBase("freight")
         Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsJsonAsync($"/api/purchasing/expenses/{expense.Id}/reverse", reverse)).StatusCode);
         Assert.Equal(500m, (await Stock())!.Value);
         Assert.Equal(0m, await Balance("609"));
-        Assert.Equal(0m, await Balance("691"));
+        Assert.Equal(0m, await Balance("69121"));
     }
 }

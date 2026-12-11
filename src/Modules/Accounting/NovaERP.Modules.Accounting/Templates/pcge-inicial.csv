@@ -5,6 +5,7 @@
 105;Otros equivalentes de efectivo;debit
 12;Cuentas por cobrar comerciales - Terceros;debit
 121;Facturas, boletas y otros comprobantes por cobrar;debit
+1212;Emitidas en cartera;debit
 122;Anticipos de clientes;credit
 14;Cuentas por cobrar al personal, accionistas, directores y gerentes;debit
 141;Personal;debit
@@ -12,6 +13,8 @@
 19;Estimación de cuentas de cobranza dudosa;credit
 20;Mercaderías;debit
 201;Mercaderías manufacturadas;debit
+2011;Mercaderías manufacturadas;debit
+20111;Costo;debit
 21;Productos terminados;debit
 23;Productos en proceso;debit
 24;Materias primas;debit
@@ -58,10 +61,12 @@
 592;Pérdidas acumuladas;debit
 60;Compras;debit
 601;Mercaderías;debit
+6011;Mercaderías manufacturadas;debit
 602;Materias primas;debit
 609;Costos vinculados con las compras;debit
 61;Variación de existencias;debit
 611;Mercaderías;debit
+6111;Mercaderías manufacturadas;debit
 62;Gastos de personal, directores y gerentes;debit
 621;Remuneraciones;debit
 627;Seguridad, previsión social y otras contribuciones;debit
@@ -75,16 +80,23 @@
 64;Gastos por tributos;debit
 65;Otros gastos de gestión;debit
 67;Gastos financieros;debit
+676;Diferencia de cambio;debit
 68;Valuación y deterioro de activos y provisiones;debit
 69;Costo de ventas;debit
 691;Mercaderías;debit
+6912;Mercaderías - Venta local;debit
+69121;Terceros;debit
 70;Ventas;credit
 701;Mercaderías;credit
+7012;Mercaderías - Venta local;credit
+70121;Terceros;credit
 703;Prestación de servicios;credit
 704;Subproductos, desechos y desperdicios;credit
 71;Variación de la producción almacenada;credit
 75;Otros ingresos de gestión;credit
 77;Ingresos financieros;credit
+772;Rendimientos ganados;credit
+776;Diferencia en cambio;credit
 79;Cargas imputables a cuentas de costos y gastos;credit
 94;Gastos de administración;debit
 95;Gastos de ventas;debit

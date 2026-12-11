@@ -50,7 +50,7 @@ public class SalesCurrencyTests() : InvoicingTestBase("fxsales")
         // Cobro de la mitad a 3.70: 59 × 3.70 = 218.30 contra 59 × 3.60 = 212.40
         var paid = await Admin.PostAsJsonAsync("/api/treasury/payments", new PaymentRequest(D, bank.Id, "transfer", null, [new PaymentLineInput(receivable.Id, 59m)], ExchangeRate: 3.70m));
         Assert.True(paid.StatusCode == HttpStatusCode.Created, await paid.Content.ReadAsStringAsync());
-        Assert.Equal(-5.90m, await Balance("77"));
+        Assert.Equal(-5.90m, await Balance("776"));
         Assert.Equal(218.30m, await Balance("104"));
 
         // Cierre: activos a compra (3.50): saldo 59 USD en libros 212.40 → 206.50; banco 59 USD en libros 218.30 → 206.50
@@ -63,8 +63,8 @@ public class SalesCurrencyTests() : InvoicingTestBase("fxsales")
         // El resto al mismo tipo de origen: sin nueva diferencia, y el saldo en soles queda en cero.
         var rest = await Admin.PostAsJsonAsync("/api/treasury/payments", new PaymentRequest(D, bank.Id, "transfer", null, [new PaymentLineInput(receivable.Id, 59m)], ExchangeRate: 3.60m));
         Assert.True(rest.StatusCode == HttpStatusCode.Created, await rest.Content.ReadAsStringAsync());
-        Assert.Equal(-5.90m, await Balance("77"));              // el cierre quedó extornado
-        Assert.Equal(0m, await Balance("67"));
+        Assert.Equal(-5.90m, await Balance("776"));              // el cierre quedó extornado
+        Assert.Equal(0m, await Balance("676"));
     }
 
     [RequiresPostgresFact]
@@ -106,6 +106,6 @@ public class PurchaseCurrencyTests() : PurchasingTestBase("fxbuy")
         Assert.Equal(("USD", 118m, 3.70m), (invoice.CurrencyCode, invoice.Total, invoice.ExchangeRate));
         Assert.Equal(0m, await Balance("4211"));
         Assert.Equal(-436.60m, await Balance("4212"));
-        Assert.Equal(10m, await Balance("67"));
+        Assert.Equal(10m, await Balance("676"));
     }
 }

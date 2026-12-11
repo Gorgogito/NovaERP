@@ -126,6 +126,16 @@ public static class IgvAccounts
         return await books.IsPostingAsync(c, parent, ct) == true ? parent : gain ? "776" : "676";
     }
 
+    /// <summary>Cuenta de detalle que sugiere la plantilla bajo cada cuenta general.</summary>
+    private static readonly Dictionary<string, string> Detail = new()
+    {
+        ["121"] = "1212", ["201"] = "20111", ["601"] = "6011", ["611"] = "6111", ["691"] = "69121", ["701"] = "70121", ["77"] = "772",
+    };
+
+    /// <summary>La cuenta indicada si admite asientos (empresas con el plan anterior); si no, su subcuenta de la plantilla.</summary>
+    public static async Task<string> DetailAsync(this IAccountingBooks books, Npgsql.NpgsqlConnection c, string account, CancellationToken ct = default) =>
+        Detail.TryGetValue(account, out var child) && await books.IsPostingAsync(c, account, ct) != true ? child : account;
+
     public const string Parent = "4011", Own = "40111", Perception = "40113", Retention = "40114";
 
     public static async Task<string> ResolveAsync(this IAccountingBooks books, Npgsql.NpgsqlConnection c, string subaccount, CancellationToken ct = default) =>

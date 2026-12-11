@@ -33,7 +33,7 @@ public class ImportTests() : PurchasingTestBase("imports")
         Assert.Equal((462m, 134.92m), (import.LandedCost, import.TaxesPayable));          // 360 + 72 + 30
         Assert.Equal("closed", after.Status);
         Assert.Equal(462m, (await Stock())!.Value);
-        Assert.Equal((360m, 102m, 85.32m, 19.60m), (await Balance("601"), await Balance("609"), await Balance("40111"), await Balance("40113")));
+        Assert.Equal((360m, 102m, 85.32m, 19.60m), (await Balance("6011"), await Balance("609"), await Balance("40111"), await Balance("40113")));
         Assert.Equal(-(432m + 134.92m), await Balance("4212"));
         var payables = (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=payable"))!;
         Assert.Equal([("PEN", 134.92m), ("USD", 120m)], payables.Select(p => (p.CurrencyCode, p.Balance)).OrderBy(x => x.CurrencyCode));

@@ -98,7 +98,7 @@ public class PurchasingTests() : PurchasingTestBase("purch")
         var received = await Read<PurchaseOrderDto>(await Receive(order.Id));
         Assert.Equal("confirmed", received.Status);                                   // falta la factura
         Assert.Equal((10m, 600m), ((await Stock())!.Quantity, (await Stock())!.Value));
-        Assert.Equal((600m, -600m, 600m, -600m), (await Balance("601"), await Balance("4211"), await Balance("201"), await Balance("611")));
+        Assert.Equal((600m, -600m, 600m, -600m), (await Balance("6011"), await Balance("4211"), await Balance("20111"), await Balance("6111")));
 
         var invoice = await Read<PurchaseInvoiceDto>(await Bill(order.Id));
         Assert.Equal(("F001-123", 767m, 117m, Today.AddDays(15)), (invoice.Number, invoice.Total, invoice.Igv, invoice.DueDate));
@@ -163,7 +163,7 @@ public class PurchasingTests() : PurchasingTestBase("purch")
         Assert.Equal(("confirmed", 0m), ((await Get(order.Id)).Status, await OpenAmount(invoice.Id)));
         await Read<PurchaseOrderDto>(await ReverseReceipt());
         Assert.Equal(0m, (await Stock())?.Quantity ?? 0m);                             // sin existencias no hay fila
-        foreach (var account in new[] { "601", "611", "201", "40111", "4211", "4212" }) Assert.Equal(0m, await Balance(account));
+        foreach (var account in new[] { "6011", "6111", "20111", "40111", "4211", "4212" }) Assert.Equal(0m, await Balance(account));
         // anulado el registro, el mismo comprobante puede volver a ingresarse
         await Read<PurchaseOrderDto>(await Receive(order.Id));
         Assert.Equal(HttpStatusCode.Created, (await Bill(order.Id)).StatusCode);

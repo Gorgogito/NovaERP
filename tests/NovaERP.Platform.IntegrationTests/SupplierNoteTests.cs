@@ -34,8 +34,8 @@ public class SupplierNoteTests() : PurchasingTestBase("supnote")
         Assert.Equal((80m, 14.40m, 94.40m, "07"), (note.Taxable, note.Igv, note.Total, note.DocTypeCode));
         Assert.Equal((6m, 120m), ((await Stock())!.Quantity, (await Stock())!.Value));
         Assert.Equal(236m - 94.40m, await Owed(inv.Id));
-        Assert.Equal((120m, 36m - 14.40m, -(236m - 94.40m)), (await Balance("601"), await Balance("40111"), await Balance("4212")));
-        Assert.Equal(await Balance("201"), -(await Balance("611")));
+        Assert.Equal((120m, 36m - 14.40m, -(236m - 94.40m)), (await Balance("6011"), await Balance("40111"), await Balance("4212")));
+        Assert.Equal(await Balance("20111"), -(await Balance("6111")));
         Assert.Equal(HttpStatusCode.BadRequest, (await Note(inv.Id, "return", "2", quantity: 7m)).StatusCode);   // quedan 6
         Assert.Equal(HttpStatusCode.Conflict, (await Note(inv.Id, "discount", "1", amount: 10m)).StatusCode);     // mismo número
         Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync($"/api/purchasing/invoices/{inv.Id}/reverse", new ReversePurchaseRequest("Anular"))).StatusCode);
@@ -56,13 +56,13 @@ public class SupplierNoteTests() : PurchasingTestBase("supnote")
 
         var discount = await Read<SupplierNoteDto>(await Note(inv.Id, "discount", "10", amount: 20m));
         Assert.Equal((5m, 90m), ((await Stock())!.Quantity, (await Stock())!.Value));
-        Assert.Equal((180m, -10m), (await Balance("601"), await Balance("691")));
+        Assert.Equal((180m, -10m), (await Balance("6011"), await Balance("69121")));
         Assert.Equal(236m - discount.Total, await Owed(inv.Id));
 
         var increase = await Read<SupplierNoteDto>(await Note(inv.Id, "price_increase", "11", amount: 40m));
         Assert.Equal("08", increase.DocTypeCode);
         Assert.Equal(110m, (await Stock())!.Value);
-        Assert.Equal((220m, 10m), (await Balance("601"), await Balance("691")));
+        Assert.Equal((220m, 10m), (await Balance("6011"), await Balance("69121")));
         Assert.Equal(236m - discount.Total + increase.Total, await Owed(inv.Id));
     }
 }
