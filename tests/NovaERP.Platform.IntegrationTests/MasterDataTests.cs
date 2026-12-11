@@ -117,6 +117,22 @@ public class MasterDataApiTests() : TenantApiTestBase("mdata")
     }
 
     [RequiresPostgresFact]
+    public async Task Editar_conserva_los_valores_de_campos_desactivados()
+    {
+        await Admin.PostAsJsonAsync("/api/udf", new CreateUdfRequest("md.partner", "zona", "Zona", "text", false, null, false, 0));
+        var old = (await (await Admin.PostAsJsonAsync("/api/udf", new CreateUdfRequest("md.partner", "antiguo", "Antiguo", "text", false, null, false, 1))).Content.ReadFromJsonAsync<UdfDefinitionDto>())!;
+        Dictionary<string, JsonElement> U(string json) => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
+        var p = (await (await Admin.PostAsJsonAsync("/api/masterdata/partners", Partner(udf: U("""{"zona":"norte","antiguo":"A-7"}""")))).Content.ReadFromJsonAsync<PartnerDto>())!;
+        await Admin.PutAsJsonAsync($"/api/udf/{old.Id}", new UpdateUdfRequest("Antiguo", false, null, false, false, 1));
+        Assert.Equal(["zona"], (await Admin.GetFromJsonAsync<UdfDefinitionDto[]>("/api/udf/active/md.partner"))!.Select(d => d.Key));
+
+        var res = await Admin.PutAsJsonAsync($"/api/masterdata/partners/{p.Id}", Partner());   // se vacía el campo activo
+        var saved = (await res.Content.ReadFromJsonAsync<PartnerDto>())!;
+        Assert.False(saved.Udf.TryGetProperty("zona", out _));
+        Assert.Equal("A-7", saved.Udf.GetProperty("antiguo").GetString());
+    }
+
+    [RequiresPostgresFact]
     public async Task Campos_de_usuario_se_validan_y_se_guardan_en_el_socio()
     {
         await Admin.PostAsJsonAsync("/api/udf", new CreateUdfRequest("md.partner", "segmento", "Segmento", "list", true, ["A", "B"], true, 0));

@@ -5,7 +5,8 @@ namespace NovaERP.Modules.Platform.Contracts;
 
 /// <summary>Resultado de validar los valores de campos de usuario de una entidad.</summary>
 /// <param name="Values">Valores normalizados, listos para guardar en la columna jsonb "udf" (claves en minúscula).</param>
-public sealed record UdfValidationResult(IReadOnlyDictionary<string, object?> Values, IReadOnlyList<string> Errors)
+/// <param name="ActiveKeys">Claves activas de la entidad: al actualizar solo se reemplazan estas; los valores de campos desactivados se conservan.</param>
+public sealed record UdfValidationResult(IReadOnlyDictionary<string, object?> Values, IReadOnlyList<string> Errors, IReadOnlyList<string> ActiveKeys)
 {
     public bool IsValid => Errors.Count == 0;
 }

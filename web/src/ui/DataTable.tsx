@@ -35,10 +35,12 @@ interface Props<T> {
   /** Filtros propios de la pantalla, junto al buscador. */
   toolbar?: ReactNode
   pageSize?: number
+  /** Si se indica, la búsqueda la hace el servidor: la pantalla recibe el texto y entrega los datos ya filtrados. */
+  onSearch?: (text: string) => void
 }
 
 /** Tabla con búsqueda, orden por columna y paginación sobre los datos ya cargados. */
-export default function DataTable<T extends object>({ data, columns, rowKey, onRowClick, loading, empty = 'No hay datos todavía.', toolbar, pageSize = 15 }: Props<T>) {
+export default function DataTable<T extends object>({ data, columns, rowKey, onRowClick, loading, empty = 'No hay datos todavía.', toolbar, pageSize = 15, onSearch }: Props<T>) {
   const [search, setSearch] = useState('')
   const defs = useMemo(() => columns.map((c): ColumnDef<typeof features, T> => ({
     id: c.key, accessorFn: c.value, header: c.header,
@@ -60,7 +62,7 @@ export default function DataTable<T extends object>({ data, columns, rowKey, onR
     <Stack gap="sm">
       <Group justify="space-between">
         <TextInput placeholder="Buscar…" aria-label="Buscar en la tabla" leftSection={<IconSearch size={16} />} value={search}
-          onChange={(e) => { setSearch(e.currentTarget.value); table.setGlobalFilter(e.currentTarget.value) }} w={{ base: '100%', xs: 280 }} />
+          onChange={(e) => { setSearch(e.currentTarget.value); if (onSearch) onSearch(e.currentTarget.value); else table.setGlobalFilter(e.currentTarget.value) }} w={{ base: '100%', xs: 280 }} />
         {toolbar}
       </Group>
       <Table.ScrollContainer minWidth={600}>

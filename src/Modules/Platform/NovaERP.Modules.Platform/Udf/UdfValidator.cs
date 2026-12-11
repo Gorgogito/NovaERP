@@ -38,7 +38,7 @@ internal sealed class UdfValidator : IUdfValidator
             var (ok, value, why) = Convert(d, el);
             if (ok) values[d.Key] = value; else errors.Add($"'{d.Label}': {why}");
         }
-        return new UdfValidationResult(values, errors);
+        return new UdfValidationResult(values, errors, [.. byKey.Keys]);
     }
 
     private static bool IsEmpty(JsonElement e) =>

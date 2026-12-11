@@ -12,8 +12,6 @@ import Accounts from '../pages/Accounts'
 import Entries from '../pages/Entries'
 import Periods from '../pages/Periods'
 import Reports from '../pages/Reports'
-import Partners from '../pages/Partners'
-import Items from '../pages/Items'
 import Crm from '../pages/Crm'
 import Approvals from '../pages/Approvals'
 import EInvoicing from '../pages/EInvoicing'
@@ -56,8 +54,8 @@ export const SECTIONS: NavSection[] = [
     { path: '/contabilidad/libros', label: 'Libros electrónicos', perm: BooksPerms.Read, element: <Books /> },
   ] },
   { label: 'Maestros', icon: IconBuildingBank, pages: [
-    { path: '/maestros/socios', label: 'Clientes y proveedores', perm: MdPerms.PartnersRead, element: <Partners /> },
-    { path: '/maestros/articulos', label: 'Artículos', perm: MdPerms.ItemsRead, element: <Items /> },
+    { path: '/maestros/socios', label: 'Clientes y proveedores', perm: MdPerms.PartnersRead },
+    { path: '/maestros/articulos', label: 'Artículos', perm: MdPerms.ItemsRead },
   ] },
   { label: 'Configuración', icon: IconSettings, pages: [
     { path: '/configuracion/usuarios', label: 'Usuarios', perm: Permissions.UsersRead, element: <Users /> },

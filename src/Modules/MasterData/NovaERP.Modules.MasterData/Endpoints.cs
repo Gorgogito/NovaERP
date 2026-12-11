@@ -15,10 +15,10 @@ internal static partial class Endpoints
     private static IResult Problem(int status, string m) => Results.Problem(m, statusCode: status);
     [GeneratedRegex("^[A-Z0-9]{1,5}$")] private static partial Regex UomCode();
 
-    private static async Task<(IReadOnlyDictionary<string, object?>? Values, string? Error)> Udf(IUdfValidator v, NpgsqlConnection c, string entity, IReadOnlyDictionary<string, JsonElement>? input, CancellationToken ct)
+    private static async Task<(IReadOnlyDictionary<string, object?>? Values, IReadOnlyList<string> Keys, string? Error)> Udf(IUdfValidator v, NpgsqlConnection c, string entity, IReadOnlyDictionary<string, JsonElement>? input, CancellationToken ct)
     {
         var res = await v.ValidateAsync(c, entity, input, ct);
-        return res.IsValid ? (res.Values, null) : (null, string.Join(" ", res.Errors));
+        return res.IsValid ? (res.Values, res.ActiveKeys, null) : (null, res.ActiveKeys, string.Join(" ", res.Errors));
     }
 
     public static void Map(IEndpointRouteBuilder app)
@@ -55,7 +55,7 @@ internal static partial class Endpoints
             {
                 var ct = ctx.RequestAborted;
                 if (Rules.Partner(r) is { } why) return Problem(400, why);
-                var (values, err) = await Udf(udf, c, "md.partner", r.Udf, ct);
+                var (values, _, err) = await Udf(udf, c, "md.partner", r.Udf, ct);
                 if (err is not null) return Problem(400, err);
                 await using var tx = await c.BeginTransactionAsync(ct);
                 await numbering.EnsureAsync(c, tx, "masterdata.partner", "SN", ct);
@@ -73,10 +73,10 @@ internal static partial class Endpoints
             {
                 var ct = ctx.RequestAborted;
                 if (Rules.Partner(r) is { } why) return Problem(400, why);
-                var (values, err) = await Udf(udf, c, "md.partner", r.Udf, ct);
+                var (values, keys, err) = await Udf(udf, c, "md.partner", r.Udf, ct);
                 if (err is not null) return Problem(400, err);
                 await using var tx = await c.BeginTransactionAsync(ct);
-                try { if (!await Store.UpdatePartnerAsync(c, tx, id, r, values!, ct)) return Results.NotFound(); }
+                try { if (!await Store.UpdatePartnerAsync(c, tx, id, r, values!, keys, ct)) return Results.NotFound(); }
                 catch (PostgresException e) when (e.SqlState == Unique) { return Problem(409, "Ya existe un socio con ese documento."); }
                 await audit.WriteAsync(c, tx, ctx, "partner.update", "partner", id.ToString(), new { r.DocType, r.DocNumber, r.LegalName, r.IsActive, r.CreditLimit, r.PaymentTermsDays }, ct);
                 await tx.CommitAsync(ct);
@@ -118,7 +118,7 @@ internal static partial class Endpoints
             {
                 var ct = ctx.RequestAborted;
                 if (Rules.Item(r) is { } why) return Problem(400, why);
-                var (values, err) = await Udf(udf, c, "md.item", r.Udf, ct);
+                var (values, _, err) = await Udf(udf, c, "md.item", r.Udf, ct);
                 if (err is not null) return Problem(400, err);
                 var id = Guid.NewGuid();
                 await using var tx = await c.BeginTransactionAsync(ct);
@@ -138,10 +138,10 @@ internal static partial class Endpoints
                 var current = await Store.GetItemAsync(c, id, ct);
                 if (current is null) return Results.NotFound();
                 if (current.Code != r.Code) return Problem(400, "El código de un artículo no se puede cambiar.");
-                var (values, err) = await Udf(udf, c, "md.item", r.Udf, ct);
+                var (values, keys, err) = await Udf(udf, c, "md.item", r.Udf, ct);
                 if (err is not null) return Problem(400, err);
                 await using var tx = await c.BeginTransactionAsync(ct);
-                try { await Store.UpdateItemAsync(c, tx, id, r, values!, ct); }
+                try { await Store.UpdateItemAsync(c, tx, id, r, values!, keys, ct); }
                 catch (PostgresException e) when (e.SqlState == ForeignKey) { return Problem(400, "Unidad de medida inexistente."); }
                 await audit.WriteAsync(c, tx, ctx, "item.update", "item", id.ToString(), new { r.Name, r.Kind, r.UomCode, r.ListPrice, r.IsActive }, ct);
                 await tx.CommitAsync(ct);

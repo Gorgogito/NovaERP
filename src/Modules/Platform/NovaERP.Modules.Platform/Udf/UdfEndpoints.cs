@@ -22,6 +22,11 @@ internal static partial class UdfEndpoints
             IdentityEndpoints.Db(ctx, tc, async c => Results.Ok(await UdfStore.ListAsync(c, entity, onlyActive ?? false, ctx.RequestAborted))))
             .RequireAuthorization(PlatformPermissions.SettingsRead);
 
+        // Las definiciones activas las necesita cualquiera que llene un formulario, aunque no tenga acceso a Configuración.
+        app.MapGet("/api/udf/active/{entity}", (string entity, HttpContext ctx, TenantConnections tc) =>
+            IdentityEndpoints.Db(ctx, tc, async c => Results.Ok(await UdfStore.ActiveAsync(c, entity, ctx.RequestAborted))))
+            .RequireAuthorization();
+
         app.MapPost("/api/udf", (CreateUdfRequest r, HttpContext ctx, TenantConnections tc) =>
             IdentityEndpoints.Db(ctx, tc, async c =>
             {

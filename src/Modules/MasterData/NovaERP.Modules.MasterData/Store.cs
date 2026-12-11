@@ -91,13 +91,13 @@ internal static class Store
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public static async Task<bool> UpdatePartnerAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid id, SavePartnerRequest r, IReadOnlyDictionary<string, object?> udf, CancellationToken ct)
+    public static async Task<bool> UpdatePartnerAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid id, SavePartnerRequest r, IReadOnlyDictionary<string, object?> udf, IReadOnlyList<string> activeKeys, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
             update masterdata.partners set is_customer=@cu, is_supplier=@su, doc_type=@dt, doc_number=@dn, legal_name=@ln, trade_name=@tn, email=@em, phone=@ph,
-                address=@ad, payment_terms_days=@pt, credit_limit=@cl, currency_code=@cc, is_active=@ac, udf=@udf where id=@id
+                address=@ad, payment_terms_days=@pt, credit_limit=@cl, currency_code=@cc, is_active=@ac, udf=(udf - @keys) || @udf where id=@id
             """, c, tx);
-        cmd.Parameters.AddWithValue("id", id); PartnerParams(cmd, r, udf);
+        cmd.Parameters.AddWithValue("id", id); PartnerParams(cmd, r, udf); cmd.Parameters.AddWithValue("keys", activeKeys.ToArray());
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
     }
 
@@ -164,10 +164,10 @@ internal static class Store
     }
 
     /// <summary>El código del artículo no cambia (otros documentos lo referencian).</summary>
-    public static async Task<bool> UpdateItemAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid id, SaveItemRequest r, IReadOnlyDictionary<string, object?> udf, CancellationToken ct)
+    public static async Task<bool> UpdateItemAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid id, SaveItemRequest r, IReadOnlyDictionary<string, object?> udf, IReadOnlyList<string> activeKeys, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("update masterdata.items set name=@n, kind=@k, uom_code=@u, is_sold=@s, is_purchased=@p, tax_affectation=@t, list_price=@lp, currency_code=@cc, is_active=@a, udf=@udf, existence_type=coalesce(@et, existence_type) where id=@id", c, tx);
-        cmd.Parameters.AddWithValue("id", id); ItemParams(cmd, r, udf);
+        await using var cmd = new NpgsqlCommand("update masterdata.items set name=@n, kind=@k, uom_code=@u, is_sold=@s, is_purchased=@p, tax_affectation=@t, list_price=@lp, currency_code=@cc, is_active=@a, udf=(udf - @keys) || @udf, existence_type=coalesce(@et, existence_type) where id=@id", c, tx);
+        cmd.Parameters.AddWithValue("id", id); ItemParams(cmd, r, udf); cmd.Parameters.AddWithValue("keys", activeKeys.ToArray());
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
     }
 }
