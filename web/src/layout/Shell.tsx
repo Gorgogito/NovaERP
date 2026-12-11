@@ -4,7 +4,7 @@ import { useDisclosure } from '@mantine/hooks'
 import { Spotlight, spotlight } from '@mantine/spotlight'
 import { IconLogout, IconMoon, IconSearch, IconSun } from '@tabler/icons-react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { SalesPerms } from '../api/types'
+import { PurPerms, SalesPerms } from '../api/types'
 import { useSession } from '../session'
 import { SECTIONS } from './nav'
 
@@ -22,6 +22,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const actions = [
     { id: 'home', label: 'Inicio', onClick: () => navigate('/') },
     ...(can(SalesPerms.Manage) ? [{ id: 'new-order', label: 'Nuevo pedido de venta', description: 'Ventas', onClick: () => navigate('/ventas/pedidos/nuevo') }] : []),
+    ...(can(PurPerms.Manage) ? [{ id: 'new-purchase', label: 'Nueva orden de compra', description: 'Compras', onClick: () => navigate('/compras/ordenes/nueva') }] : []),
     ...sections.flatMap((s) => s.pages.map((p) => ({ id: p.path, label: p.label, description: s.label, onClick: () => navigate(p.path) }))),
   ]
 

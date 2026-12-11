@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Alert, Center, Loader } from '@mantine/core'
 import { Navigate, Route, Routes } from 'react-router'
-import { SalesPerms } from './api/types'
+import { PurPerms, SalesPerms } from './api/types'
 import { SessionProvider, useSession } from './session'
 import Shell from './layout/Shell'
 import { SECTIONS } from './layout/nav'
@@ -12,6 +12,12 @@ import OrderForm from './pages/sales/OrderForm'
 import OrderView from './pages/sales/OrderView'
 import InvoiceView from './pages/sales/InvoiceView'
 import SalesSetup from './pages/sales/SalesSetup'
+import PurchasingList from './pages/purchasing/PurchasingList'
+import PurchaseOrderForm from './pages/purchasing/OrderForm'
+import PurchaseOrderView from './pages/purchasing/OrderView'
+import PurchaseInvoiceView from './pages/purchasing/InvoiceView'
+import ExpenseForm from './pages/purchasing/ExpenseForm'
+import PurchasingSetup from './pages/purchasing/PurchasingSetup'
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   const { can } = useSession()
@@ -22,20 +28,30 @@ function Routed() {
   const { me, ready } = useSession()
   if (!ready) return <Center h="100vh"><Loader /></Center>
   if (!me) return <Login />
-  const sales: [string, string, ReactNode][] = [
-    ['/ventas', SalesPerms.Read, <SalesList tab="orders" />],
-    ['/ventas/comprobantes', SalesPerms.Read, <SalesList tab="invoices" />],
-    ['/ventas/comprobantes/:id', SalesPerms.Read, <InvoiceView />],
-    ['/ventas/pedidos/nuevo', SalesPerms.Manage, <OrderForm />],
-    ['/ventas/pedidos/:id', SalesPerms.Read, <OrderView />],
-    ['/ventas/pedidos/:id/editar', SalesPerms.Manage, <OrderForm />],
-    ['/ventas/configuracion', SalesPerms.Read, <SalesSetup />],
+  // Pantallas ya migradas: ruta, permiso y contenido.
+  const routes = [
+    { path: '/ventas', perm: SalesPerms.Read, element: <SalesList tab="orders" /> },
+    { path: '/ventas/comprobantes', perm: SalesPerms.Read, element: <SalesList tab="invoices" /> },
+    { path: '/ventas/comprobantes/:id', perm: SalesPerms.Read, element: <InvoiceView /> },
+    { path: '/ventas/pedidos/nuevo', perm: SalesPerms.Manage, element: <OrderForm /> },
+    { path: '/ventas/pedidos/:id', perm: SalesPerms.Read, element: <OrderView /> },
+    { path: '/ventas/pedidos/:id/editar', perm: SalesPerms.Manage, element: <OrderForm /> },
+    { path: '/ventas/configuracion', perm: SalesPerms.Read, element: <SalesSetup /> },
+    { path: '/compras', perm: PurPerms.Read, element: <PurchasingList tab="orders" /> },
+    { path: '/compras/facturas', perm: PurPerms.Read, element: <PurchasingList tab="invoices" /> },
+    { path: '/compras/facturas/:id', perm: PurPerms.Read, element: <PurchaseInvoiceView /> },
+    { path: '/compras/gastos', perm: PurPerms.Read, element: <PurchasingList tab="expenses" /> },
+    { path: '/compras/gastos/nuevo', perm: PurPerms.Bill, element: <ExpenseForm /> },
+    { path: '/compras/ordenes/nueva', perm: PurPerms.Manage, element: <PurchaseOrderForm /> },
+    { path: '/compras/ordenes/:id', perm: PurPerms.Read, element: <PurchaseOrderView /> },
+    { path: '/compras/ordenes/:id/editar', perm: PurPerms.Manage, element: <PurchaseOrderForm /> },
+    { path: '/compras/configuracion', perm: PurPerms.Read, element: <PurchasingSetup /> },
   ]
   return (
     <Shell>
       <Routes>
         <Route path="/" element={<Home />} />
-        {sales.map(([path, perm, element]) => <Route key={path} path={path} element={<Guard perm={perm}>{element}</Guard>} />)}
+        {routes.map((r) => <Route key={r.path} path={r.path} element={<Guard perm={r.perm}>{r.element}</Guard>} />)}
         {SECTIONS.flatMap((s) => s.pages).filter((p) => p.element).map((p) =>
           <Route key={p.path} path={p.path} element={<Guard perm={p.perm}><div className="legacy">{p.element}</div></Guard>} />)}
         <Route path="*" element={<Navigate to="/" replace />} />

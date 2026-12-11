@@ -8,7 +8,7 @@ import { useSession } from '../../session'
 import PageHeader from '../../ui/PageHeader'
 import { useAction, useFetch } from '../../ui/hooks'
 import { date, money } from '../../ui/format'
-import { DetractionFields, detractionExtra } from './detraction'
+import { DetractionFields, detractionExtra } from '../../ui/detraction'
 import { AFFECTATION, ORDER_TYPE, OrderBadge } from './labels'
 
 export default function OrderView() {

@@ -20,7 +20,6 @@ import Stock from '../pages/Stock'
 import Movements from '../pages/Movements'
 import Approvals from '../pages/Approvals'
 import EInvoicing from '../pages/EInvoicing'
-import Purchasing from '../pages/Purchasing'
 import Treasury from '../pages/Treasury'
 import Books from '../pages/Books'
 
@@ -36,7 +35,11 @@ export const SECTIONS: NavSection[] = [
     { path: '/facturacion', label: 'Facturación electrónica', perm: EInvPerms.Read, element: <EInvoicing /> },
     { path: '/crm', label: 'Oportunidades (CRM)', perm: CrmPerms.Read, element: <Crm /> },
   ] },
-  { label: 'Compras', icon: IconShoppingCart, pages: [{ path: '/compras', label: 'Órdenes y gastos', perm: PurPerms.Read, element: <Purchasing /> }] },
+  { label: 'Compras', icon: IconShoppingCart, pages: [
+    { path: '/compras', label: 'Órdenes de compra', perm: PurPerms.Read },
+    { path: '/compras/facturas', label: 'Facturas de proveedores', perm: PurPerms.Read },
+    { path: '/compras/gastos', label: 'Gastos', perm: PurPerms.Read },
+  ] },
   { label: 'Inventario', icon: IconPackage, pages: [
     { path: '/inventario/existencias', label: 'Existencias', perm: InvPerms.Read, element: <Stock /> },
     { path: '/inventario/movimientos', label: 'Movimientos', perm: InvPerms.Read, element: <Movements /> },

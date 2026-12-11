@@ -90,13 +90,19 @@ export const PURCHASE_STATUS: Record<string, string> = { draft: 'Borrador', pend
 export interface PurchaseOrderSummary { id: string; number: string; status: string; partnerName: string; issueDate: string; total: number; currencyCode?: string }
 export interface PurchaseInvoiceSummary { id: string; docTypeCode: string; number: string; partnerName: string; issueDate: string; dueDate: string; total: number; isReversed: boolean; isAdvance?: boolean; applied?: boolean; currencyCode?: string }
 export interface SupplierNoteDto { id: string; number: string; reason: string; issueDate: string; total: number; isReversed: boolean }
-export interface PurchaseInvoiceDto { id: string; number: string; lines: { lineNo: number; itemCode: string; description: string; quantity: number; netAmount: number }[] }
-export interface ExpenseDto { id: string; docTypeCode: string; number: string; partnerName: string; accountCode: string; total: number; withholding: number; isReversed: boolean }
+export interface PurchaseInvoiceDto {
+  id: string; orderId: string; orderNumber: string; docTypeCode: string; number: string; partnerName: string; partnerDocNumber: string | null
+  issueDate: string; dueDate: string; postingDate: string; taxable: number; exempt: number; unaffected: number; igv: number; total: number; journalNumber: string
+  isReversed: boolean; isAdvance?: boolean; advanceTotal?: number; currencyCode?: string; exchangeRate?: number
+  lines: { lineNo: number; itemCode: string; description: string; quantity: number; netAmount: number }[]
+}
+export interface ExpenseDto { id: string; docTypeCode: string; number: string; partnerName: string; issueDate: string; accountCode: string; total: number; withholding: number; isReversed: boolean }
+export interface AllocatableReceipt { id: string; number: string; date: string; supplierName: string; amount: number }
 export const BooksPerms = { Read: 'books.read', Generate: 'books.generate' } as const
 export interface BookPreview { fileName: string; rows: number; warnings: string[]; blockers: string[] }
 export interface BookFile { id: string; book: string; year: number; month: number; fileName: string; rows: number; receipt: string | null; submittedAt: string | null }
 export interface PurchaseOrderDto {
-  id: string; number: string; status: string; currencyCode?: string; partnerId: string; partnerName: string; issueDate: string; expectedDate: string | null; notes: string | null; taxable: number; igv: number; total: number
+  id: string; number: string; status: string; currencyCode?: string; partnerId: string; partnerName: string; issueDate: string; expectedDate: string | null; notes: string | null; taxable: number; exempt: number; unaffected: number; igv: number; total: number
   lines: { lineNo: number; itemId: string; itemCode: string; description: string; warehouseId: string | null; kind: string; quantity: number; unitPrice: number; discountPct: number; netAmount: number; receivedQuantity: number; billedQuantity: number }[]
   receipts: { id: string; number: string; date: string; reference: string | null; amount: number; isReversed: boolean; journalNumber: string | null }[]
   invoices: PurchaseInvoiceSummary[]

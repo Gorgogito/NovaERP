@@ -1,7 +1,7 @@
 # ADR 0025: Interfaz con Mantine y TanStack Table
 
 ## Estado
-Aceptado (diciembre de 2026). En piloto: menú, inicio, acceso y Ventas.
+Aceptado (diciembre de 2026). Migrados: menú, inicio, acceso, Ventas y Compras.
 
 ## Decisión
 - **Mantine** para componentes, formularios, fechas, avisos, ventanas y buscador (Ctrl K); **TanStack Table** para las tablas;
@@ -18,3 +18,4 @@ confirmación con `modals` antes de algo que no se puede deshacer. Al terminar, 
 - Las tablas buscan y paginan sobre los últimos 200 registros que entrega la API; falta paginación en el servidor.
 - El paquete web ronda 950 kB (275 kB comprimido); si crece, cargar las pantallas bajo demanda.
 - En celular, las líneas del documento se desplazan en horizontal.
+- Las fechas escritas a mano dependen de `dayjs.extend(customParseFormat)` en `main.tsx`; sin él se leen como mes/día.
