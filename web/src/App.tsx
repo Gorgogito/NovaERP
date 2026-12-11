@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Alert, Center, Loader } from '@mantine/core'
 import { Navigate, Route, Routes } from 'react-router'
-import { InvPerms, MdPerms, PurPerms, SalesPerms, TreasuryPerms } from './api/types'
+import { AccPerms, BooksPerms, InvPerms, MdPerms, PurPerms, SalesPerms, TreasuryPerms } from './api/types'
 import { SessionProvider, useSession } from './session'
 import Shell from './layout/Shell'
 import { SECTIONS } from './layout/nav'
@@ -34,6 +34,13 @@ import PartnerForm from './pages/masterdata/PartnerForm'
 import PartnerView from './pages/masterdata/PartnerView'
 import Items from './pages/masterdata/Items'
 import ItemForm from './pages/masterdata/ItemForm'
+import Accounts from './pages/accounting/Accounts'
+import Entries from './pages/accounting/Entries'
+import EntryForm from './pages/accounting/EntryForm'
+import EntryView from './pages/accounting/EntryView'
+import Periods from './pages/accounting/Periods'
+import Reports from './pages/accounting/Reports'
+import Books from './pages/accounting/Books'
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   const { can } = useSession()
@@ -75,6 +82,13 @@ function Routed() {
     { path: '/maestros/articulos', perm: MdPerms.ItemsRead, element: <Items /> },
     { path: '/maestros/articulos/nuevo', perm: MdPerms.ItemsManage, element: <ItemForm /> },
     { path: '/maestros/articulos/:id', perm: MdPerms.ItemsManage, element: <ItemForm /> },
+    { path: '/contabilidad/plan', perm: AccPerms.AccountsRead, element: <Accounts /> },
+    { path: '/contabilidad/asientos', perm: AccPerms.EntriesRead, element: <Entries /> },
+    { path: '/contabilidad/asientos/nuevo', perm: AccPerms.EntriesPost, element: <EntryForm /> },
+    { path: '/contabilidad/asientos/:id', perm: AccPerms.EntriesRead, element: <EntryView /> },
+    { path: '/contabilidad/periodos', perm: AccPerms.EntriesRead, element: <Periods /> },
+    { path: '/contabilidad/reportes', perm: AccPerms.ReportsRead, element: <Reports /> },
+    { path: '/contabilidad/libros', perm: BooksPerms.Read, element: <Books /> },
     { path: '/cobranzas', perm: TreasuryPerms.Read, element: <OpenItems kind="receivable" /> },
     { path: '/cobranzas/nuevo', perm: TreasuryPerms.Collect, element: <PaymentForm kind="receivable" /> },
     { path: '/pagos', perm: TreasuryPerms.Read, element: <OpenItems kind="payable" /> },

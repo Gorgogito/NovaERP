@@ -8,14 +8,9 @@ import Currencies from '../pages/Currencies'
 import Series from '../pages/Series'
 import Parameters from '../pages/Parameters'
 import Udf from '../pages/Udf'
-import Accounts from '../pages/Accounts'
-import Entries from '../pages/Entries'
-import Periods from '../pages/Periods'
-import Reports from '../pages/Reports'
 import Crm from '../pages/Crm'
 import Approvals from '../pages/Approvals'
 import EInvoicing from '../pages/EInvoicing'
-import Books from '../pages/Books'
 
 export interface NavPage { path: string; label: string; perm: string; element?: ReactNode }
 export interface NavSection { label: string; icon: Icon; path?: string; pages: NavPage[] }
@@ -47,11 +42,11 @@ export const SECTIONS: NavSection[] = [
     { path: '/aprobaciones', label: 'Aprobaciones', perm: ApprPerms.Read, element: <Approvals /> },
   ] },
   { label: 'Contabilidad', icon: IconBook2, pages: [
-    { path: '/contabilidad/plan', label: 'Plan de cuentas', perm: AccPerms.AccountsRead, element: <Accounts /> },
-    { path: '/contabilidad/asientos', label: 'Asientos', perm: AccPerms.EntriesRead, element: <Entries /> },
-    { path: '/contabilidad/periodos', label: 'Periodos', perm: AccPerms.EntriesRead, element: <Periods /> },
-    { path: '/contabilidad/reportes', label: 'Reportes', perm: AccPerms.ReportsRead, element: <Reports /> },
-    { path: '/contabilidad/libros', label: 'Libros electrónicos', perm: BooksPerms.Read, element: <Books /> },
+    { path: '/contabilidad/plan', label: 'Plan de cuentas', perm: AccPerms.AccountsRead },
+    { path: '/contabilidad/asientos', label: 'Asientos', perm: AccPerms.EntriesRead },
+    { path: '/contabilidad/periodos', label: 'Periodos', perm: AccPerms.EntriesRead },
+    { path: '/contabilidad/reportes', label: 'Reportes', perm: AccPerms.ReportsRead },
+    { path: '/contabilidad/libros', label: 'Libros electrónicos', perm: BooksPerms.Read },
   ] },
   { label: 'Maestros', icon: IconBuildingBank, pages: [
     { path: '/maestros/socios', label: 'Clientes y proveedores', perm: MdPerms.PartnersRead },
