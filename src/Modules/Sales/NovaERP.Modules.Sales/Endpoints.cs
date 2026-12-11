@@ -112,6 +112,9 @@ internal static partial class Endpoints
         g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems, ITaxRegistry registry, IAccountingBooks books, IExchangeRates rates) =>
             db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, partners, openItems, registry, books, rates))).RequireAuthorization(SalesPermissions.Invoice);
 
+        g.MapGet("/summary", (HttpContext ctx, ITenantDatabase db, int? months) =>
+            db.RunAsync(ctx, async c => Results.Ok(await Store.SummaryAsync(c, Today, Math.Clamp(months ?? 6, 1, 24), ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
+
         g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
         g.MapGet("/invoices/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>

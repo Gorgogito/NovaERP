@@ -165,6 +165,28 @@ internal static class Store
         return note with { Lines = lines };
     }
 
+    /// <summary>Los últimos meses hasta el de la fecha indicada, incluidos los que no tuvieron ventas.</summary>
+    public static async Task<IReadOnlyList<SalesMonth>> SummaryAsync(NpgsqlConnection c, DateOnly today, int months, CancellationToken ct)
+    {
+        var first = new DateOnly(today.Year, today.Month, 1).AddMonths(1 - months);
+        await using var cmd = new NpgsqlCommand("""
+            select to_char(d.issue_date, 'YYYY-MM'), sum(d.amount), count(*) filter (where d.is_invoice)
+            from (
+                select id, issue_date, round(total * exchange_rate, 2) as amount, true as is_invoice from sales.invoices
+                union all
+                select id, issue_date, round(total * exchange_rate, 2) * case when doc_type_code = '07' then -1 else 1 end, false from sales.notes
+            ) d
+            where d.issue_date >= @first and not exists (select 1 from sales.voidings v where v.source_id = d.id)
+            group by 1
+            """, c);
+        cmd.Parameters.AddWithValue("first", first);
+        var found = new Dictionary<string, (decimal Total, int Documents)>();
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct)) found[r.GetString(0)] = (r.GetDecimal(1), (int)r.GetInt64(2));
+        return Enumerable.Range(0, months).Select(i => first.AddMonths(i).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture))
+            .Select(m => found.TryGetValue(m, out var v) ? new SalesMonth(m, v.Total, v.Documents) : new SalesMonth(m, 0, 0)).ToList();
+    }
+
     public static async Task<IReadOnlyList<InvoiceSummary>> InvoicesAsync(NpgsqlConnection c, int take, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("select id, number, partner_name, issue_date, total, doc_type_code, currency_code from sales.invoices order by created_at desc limit @n", c);

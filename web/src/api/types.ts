@@ -138,3 +138,4 @@ export interface StatementView {
   unmatched: { id: string; number: string; date: string; partnerName: string; reference: string | null; amount: number }[]
 }
 export interface AccountMovements { opening: number; closing: number; rows: PaymentSummary[] }
+export interface SalesMonth { month: string; total: number; documents: number }

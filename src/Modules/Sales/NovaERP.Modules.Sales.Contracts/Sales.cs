@@ -72,6 +72,9 @@ public sealed record OrderDto(Guid Id, string Number, string DocType, string Sta
 public sealed record AdvanceSummary(Guid Id, string DocTypeCode, string Number, DateOnly IssueDate, string Affectation, decimal Base, decimal Total, bool Applied, bool Reverted);
 /// <summary>Amount incluye el IGV cuando la afectación es gravada.</summary>
 public sealed record AdvanceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate, decimal Amount, string? Affectation = null, string? Description = null);
+/// <summary>Ventas netas del mes en soles, con IGV: comprobantes más notas de débito menos notas de crédito, sin anulados ni revertidos.</summary>
+public sealed record SalesMonth(string Month, decimal Total, int Documents);
+
 public sealed record OrderSummary(Guid Id, string Number, string DocType, string Status, string PartnerName, DateOnly IssueDate, decimal Total, string CurrencyCode = "PEN");
 
 public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate, string? DetractionCode = null,

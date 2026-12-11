@@ -1,3 +1,6 @@
+import { Fieldset, Select, SimpleGrid, TextInput } from '@mantine/core'
+import { DETRACTIONS } from '../../api/types'
+
 // [clave, etiqueta, tipo de campo]
 const FIELDS: Record<string, [string, string, string][]> = {
   '004': [['vesselPlate', 'Matrícula de la embarcación', 'text'], ['vesselName', 'Nombre de la embarcación', 'text'], ['species', 'Especie vendida', 'text'],
@@ -15,12 +18,17 @@ export function detractionExtra(code: string, values: Record<string, string>) {
   return code === '004' ? { fishing: data } : { cargo: data }
 }
 
-export default function DetractionDetails({ code, values, onChange }: { code: string; values: Record<string, string>; onChange: (values: Record<string, string>) => void }) {
-  if (!FIELDS[code]) return null
+const OPTIONS = Object.entries(DETRACTIONS).map(([group, codes]) => ({ group, items: Object.entries(codes).map(([value, label]) => ({ value, label: `${value} · ${label}` })) }))
+
+export function DetractionFields({ code, onCode, values, onValues }: { code: string; onCode: (c: string) => void; values: Record<string, string>; onValues: (v: Record<string, string>) => void }) {
   return (
-    <fieldset style={{ display: 'flex', gap: 8, flexWrap: 'wrap', width: '100%' }}>
-      <legend>{code === '004' ? 'Recursos hidrobiológicos' : 'Transporte de carga'}</legend>
-      {FIELDS[code].map(([k, label, type]) => <label key={k}>{label} <input type={type} step="any" value={values[k] ?? ''} onChange={(e) => onChange({ ...values, [k]: e.target.value })} /></label>)}
-    </fieldset>
+    <>
+      <Select label="Detracción" placeholder="Sin detracción" clearable searchable value={code || null} onChange={(v) => onCode(v ?? '')} data={OPTIONS} />
+      {FIELDS[code] && <Fieldset legend={code === '004' ? 'Recursos hidrobiológicos' : 'Transporte de carga'}>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          {FIELDS[code].map(([k, label, type]) => <TextInput key={k} label={label} type={type} step="any" value={values[k] ?? ''} onChange={(e) => onValues({ ...values, [k]: e.currentTarget.value })} />)}
+        </SimpleGrid>
+      </Fieldset>}
+    </>
   )
 }

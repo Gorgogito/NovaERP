@@ -1,0 +1,20 @@
+# ADR 0025: Interfaz con Mantine y TanStack Table
+
+## Estado
+Aceptado (diciembre de 2026). En piloto: menú, inicio, acceso y Ventas.
+
+## Decisión
+- **Mantine** para componentes, formularios, fechas, avisos, ventanas y buscador (Ctrl K); **TanStack Table** para las tablas;
+  **React Router** para que cada pantalla y documento tenga su dirección; iconos de Tabler. Todo con licencia MIT.
+- Menú lateral por áreas (`web/src/layout/nav.tsx`), tema claro u oscuro y diseño adaptable a celular.
+- Las piezas comunes viven en `web/src/ui/`: `DataTable` (buscar, ordenar, paginar), `PageHeader`, `useFetch` y `useAction`.
+- Las pantallas aún no migradas se muestran dentro del menú nuevo con la clase `legacy` (estilos mínimos en `styles.css`).
+
+## Cómo migrar una pantalla
+Lista con `DataTable`; documento en su propia ruta; acciones con `useAction` (el resultado se avisa); errores de campo junto al campo;
+confirmación con `modals` antes de algo que no se puede deshacer. Al terminar, quitar su `element` de `nav.tsx` y añadir las rutas en `App.tsx`.
+
+## Límites
+- Las tablas buscan y paginan sobre los últimos 200 registros que entrega la API; falta paginación en el servidor.
+- El paquete web ronda 950 kB (275 kB comprimido); si crece, cargar las pantallas bajo demanda.
+- En celular, las líneas del documento se desplazan en horizontal.

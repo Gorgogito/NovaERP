@@ -40,6 +40,9 @@ public class SalesCurrencyTests() : InvoicingTestBase("fxsales")
         Assert.True(invoice.Electronic!.Status == "accepted", invoice.Electronic.ResponseDescription);
         var xml = await Admin.GetStringAsync($"/api/einvoicing/documents/{invoice.Electronic.DocumentId}/xml");
         Assert.Contains("DOLARES AMERICANOS", xml);
+        var months = (await Admin.GetFromJsonAsync<SalesMonth[]>("/api/sales/summary?months=24"))!;
+        Assert.Equal((424.80m, 1), months.Where(m => m.Month == "2026-12").Select(m => (m.Total, m.Documents)).Single());   // en soles
+        Assert.Equal(24, months.Length);
 
         var receivable = (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=receivable"))!.Single();
         Assert.Equal(("USD", 118m), (receivable.CurrencyCode, receivable.Balance));
