@@ -49,11 +49,11 @@ internal static class Store
 
     public static async Task<IReadOnlyList<OrderSummary>> ListAsync(NpgsqlConnection c, string? docType, string? status, int take, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("select id, number, doc_type, status, partner_name, issue_date, total from sales.orders where (@t::text is null or doc_type = @t::text) and (@s::text is null or status = @s::text) order by created_at desc limit @n", c);
+        await using var cmd = new NpgsqlCommand("select id, number, doc_type, status, partner_name, issue_date, total, currency_code from sales.orders where (@t::text is null or doc_type = @t::text) and (@s::text is null or status = @s::text) order by created_at desc limit @n", c);
         cmd.Parameters.AddWithValue("t", (object?)docType ?? DBNull.Value); cmd.Parameters.AddWithValue("s", (object?)status ?? DBNull.Value); cmd.Parameters.AddWithValue("n", Math.Clamp(take, 1, 200));
         var l = new List<OrderSummary>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), DateOnly.FromDateTime(r.GetDateTime(5)), r.GetDecimal(6)));
+        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), DateOnly.FromDateTime(r.GetDateTime(5)), r.GetDecimal(6), r.GetString(7)));
         return l;
     }
 

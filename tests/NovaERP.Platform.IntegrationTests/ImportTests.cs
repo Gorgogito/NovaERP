@@ -22,6 +22,7 @@ public class ImportTests() : PurchasingTestBase("imports")
         var created = await Admin.PostAsJsonAsync("/api/purchasing/orders", new SavePurchaseOrderRequest(foreigner, Today, null, null, [new PurchaseLineInput(Goods, Wh, 10, 10m, 0)], "USD"));
         Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var order = (await created.Content.ReadFromJsonAsync<PurchaseOrderDto>())!;
+        Assert.Equal((0m, 100m), (order.Igv, order.Total));                           // sin IGV peruano en la orden al exterior
         Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync($"/api/purchasing/orders/{order.Id}/confirm", null)).StatusCode);
 
         // FOB 100 USD, flete y seguro 20 USD, arancel 30, IGV 85.32, percepción 19.60

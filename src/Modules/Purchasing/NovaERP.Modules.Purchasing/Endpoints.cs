@@ -181,7 +181,10 @@ internal static partial class Endpoints
             if (net <= 0) return Problem(400, $"Línea {n}: el importe debe ser mayor que cero.");
             rows.Add((n, it, l, net));
         }
-        decimal Sum(string aff) => rows.Where(x => x.Item.TaxAffectation == aff).Sum(x => x.Net);
+        // Un proveedor del exterior no factura IGV: el de la mercadería se paga en aduana con la DAM.
+        var abroad = currency != ForeignCurrencies.Local && p.DocType != "6";
+        string Affectation(ItemInfo it) => abroad ? "unaffected" : it.TaxAffectation;
+        decimal Sum(string aff) => rows.Where(x => Affectation(x.Item) == aff).Sum(x => x.Net);
         decimal taxable = Sum("taxed"), exempt = Sum("exempt"), unaffected = rows.Sum(x => x.Net) - taxable - exempt;
         var igv = PurchaseAmounts.R2(taxable * rate);
 
@@ -225,7 +228,7 @@ internal static partial class Endpoints
             ins.Parameters.AddWithValue("o", orderId); ins.Parameters.AddWithValue("n", n); ins.Parameters.AddWithValue("i", it.Id); ins.Parameters.AddWithValue("c", it.Code);
             ins.Parameters.AddWithValue("d", it.Name); ins.Parameters.AddWithValue("u", it.UomCode); ins.Parameters.AddWithValue("w", it.Kind == "inventory" ? l.WarehouseId! : DBNull.Value);
             ins.Parameters.AddWithValue("k", it.Kind); ins.Parameters.AddWithValue("q", l.Quantity); ins.Parameters.AddWithValue("p", l.UnitPrice); ins.Parameters.AddWithValue("ds", l.DiscountPct);
-            ins.Parameters.AddWithValue("a", it.TaxAffectation); ins.Parameters.AddWithValue("net", net);
+            ins.Parameters.AddWithValue("a", Affectation(it)); ins.Parameters.AddWithValue("net", net);
             await ins.ExecuteNonQueryAsync(ct);
         }
         await audit.WriteAsync(c, tx, ctx, id is null ? "purchasing.create" : "purchasing.update", "purchase_order", orderId.ToString(), new { number, total = taxable + exempt + unaffected + igv }, ct);

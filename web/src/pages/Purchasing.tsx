@@ -141,7 +141,7 @@ export default function Purchasing() {
           <tbody>{detail.receipts.map((r) => <tr key={r.id}><td>{r.number}</td><td>{r.date}</td><td>{r.reference ?? '—'}</td><td>{fmt(r.amount)}</td><td>{r.journalNumber}</td>
             <td>{r.isReversed ? 'Revertida' : can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'receipts', id: r.id, label: r.number }) }}>Revertir</button>}</td></tr>)}</tbody></table>}
         {detail.invoices.length > 0 && <table><thead><tr><th>Factura</th><th>Emisión</th><th>Vence</th><th>Total</th><th /></tr></thead>
-          <tbody>{detail.invoices.map((i) => <tr key={i.id}><td>{i.number}{i.isAdvance && <small> · anticipo {i.applied ? 'descontado' : 'por descontar'}</small>}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td>
+          <tbody>{detail.invoices.map((i) => <tr key={i.id}><td>{i.number}{i.isAdvance && <small> · anticipo {i.applied ? 'descontado' : 'por descontar'}</small>}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{cur(detail.currencyCode)}{fmt(i.total)}</td>
             <td>{i.isReversed ? 'Anulada' : <>{!i.isAdvance && <button onClick={() => setNotesOf(i.id)}>Notas</button>}{can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'invoices', id: i.id, label: i.number }) }}>Anular</button>}</>}</td></tr>)}</tbody></table>}
 
         {(detail.imports?.length ?? 0) > 0 && <table><thead><tr><th>DAM</th><th>Fecha</th><th>Costo en almacén</th><th>Tributos</th><th /></tr></thead>

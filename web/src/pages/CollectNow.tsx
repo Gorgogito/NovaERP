@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
+import { cur } from '../currency'
 import { PAYMENT_METHODS, type CashAccountDto, type OpenItemDto, type PaymentSummary } from '../api/types'
 
 /** Cobro directo desde el comprobante (venta al contado), sin pasar por «Cobranzas y pagos». */
@@ -33,8 +34,8 @@ export default function CollectNow({ docTypeCode, number }: { docTypeCode: strin
       <Err msg={err ?? items.err ?? accounts.err} />
       {msg && <p role="status">{msg}</p>}
       {item && item.balance > 0 && !item.onHold && <form onSubmit={(e) => void submit(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <span>Saldo por cobrar: <strong>{fmt(item.balance)}</strong></span>
-        <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required aria-label="Cuenta de cobro"><option value="">Caja o banco…</option>{accounts.data.filter((a) => a.isActive).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>
+        <span>Saldo por cobrar: <strong>{cur(item.currencyCode)}{fmt(item.balance)}</strong></span>
+        <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required aria-label="Cuenta de cobro"><option value="">Caja o banco…</option>{accounts.data.filter((a) => a.isActive && a.currencyCode === item.currencyCode).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>
         <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Medio de cobro">{Object.entries(PAYMENT_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <input inputMode="decimal" placeholder={String(item.balance)} value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Importe cobrado" />
         <input placeholder="N.º de operación" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
