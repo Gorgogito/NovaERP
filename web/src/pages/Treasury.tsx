@@ -4,6 +4,7 @@ import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
 import Openings from './Openings'
+import BankStatement from './BankStatement'
 import { TreasuryPerms, PAYMENT_METHODS, SUPPLIER_OR_SALE_DOC, PERCEPTION_REGIMES, EDOC_STATUS, type IgvRegimeStatus, type AccountMovements, type AgingRow, type CashAccountDto, type OpenItemDto, type PaymentSummary } from '../api/types'
 
 type Kind = 'receivable' | 'payable'
@@ -29,6 +30,7 @@ export default function Treasury() {
   const [date, setDate] = useState(() => todayPe())
   const [account, setAccount] = useState<typeof emptyAccount | null>(null)
   const [openings, setOpenings] = useState(false)
+  const [statement, setStatement] = useState<CashAccountDto | null>(null)
   const [movements, setMovements] = useState<{ name: string; data: AccountMovements } | null>(null)
   const [reversing, setReversing] = useState<PaymentSummary | null>(null)
   const [reason, setReason] = useState('')
@@ -180,7 +182,8 @@ export default function Treasury() {
 
       <h3>Caja y bancos</h3>
       <table><thead><tr><th>Código</th><th>Nombre</th><th>Cuenta contable</th><th>Número</th><th /></tr></thead>
-        <tbody>{accounts.data.map((a) => <tr key={a.id}><td>{a.code}</td><td>{a.name}</td><td>{a.ledgerCode}</td><td>{a.bankAccount ?? '—'}</td><td><button onClick={() => void showMovements(a)}>Movimientos</button></td></tr>)}</tbody></table>
+        <tbody>{accounts.data.map((a) => <tr key={a.id}><td>{a.code}</td><td>{a.name}</td><td>{a.ledgerCode}</td><td>{a.bankAccount ?? '—'}</td><td style={{ display: 'flex', gap: 4 }}><button onClick={() => void showMovements(a)}>Movimientos</button><button onClick={() => setStatement(a)}>Extracto</button></td></tr>)}</tbody></table>
+      {statement && <BankStatement key={statement.id} account={statement} onChange={payments.load} onClose={() => setStatement(null)} />}
       {can(TreasuryPerms.Setup) && !account && <button onClick={() => setAccount(emptyAccount)}>Nueva cuenta</button>}
       {account && <form onSubmit={saveAccount} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
         <input placeholder="Código" value={account.code} onChange={(e) => setAccount({ ...account, code: e.target.value })} maxLength={12} required style={{ width: 90 }} />

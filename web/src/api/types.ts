@@ -130,4 +130,8 @@ export interface PaymentSummary { id: string; number: string; flow: 'in' | 'out'
 export interface IgvRegimeStatus { retentionAgent: boolean; perceptionAgent: boolean; retentionRate: number }
 export interface TaxRegistryStatus { counts: { kind: string; count: number }[]; matches: { kind: string; ruc: string; name: string | null; since: string | null }[] }
 export const TAX_REGISTRIES: Record<string, string> = { retention_agent: 'Agentes de retención', perception_agent: 'Agentes de percepción', good_taxpayer: 'Buenos contribuyentes', perception_exempt: 'Exceptuados de percepción' }
+export interface StatementView {
+  lines: { id: string; date: string; description: string; reference: string | null; amount: number; paymentId: string | null; paymentNumber: string | null; dismissedReason: string | null }[]
+  unmatched: { id: string; number: string; date: string; partnerName: string; reference: string | null; amount: number }[]
+}
 export interface AccountMovements { opening: number; closing: number; rows: PaymentSummary[] }

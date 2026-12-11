@@ -28,6 +28,14 @@ public sealed record PaymentLineInput(Guid OpenItemId, decimal Amount, decimal R
 /// <param name="AcceptNonDeductible">Confirma un pago en efectivo sobre el umbral de bancarización (pierde deducción y crédito fiscal).</param>
 public sealed record PaymentRequest(DateOnly? Date, Guid AccountId, string Method, string? Reference, IReadOnlyList<PaymentLineInput> Lines, bool AcceptNonDeductible = false);
 public sealed record ReversePaymentRequest(string Reason);
+public sealed record ImportStatementRequest(string Content);
+public sealed record StatementImportResult(int Imported, int Duplicates, int Matched);
+/// <param name="Amount">Positivo: entra; negativo: sale.</param>
+public sealed record StatementLineDto(Guid Id, DateOnly Date, string Description, string? Reference, decimal Amount, Guid? PaymentId, string? PaymentNumber, string? DismissedReason);
+public sealed record UnmatchedPayment(Guid Id, string Number, DateOnly Date, string PartnerName, string? Reference, decimal Amount);
+public sealed record StatementView(IReadOnlyList<StatementLineDto> Lines, IReadOnlyList<UnmatchedPayment> Unmatched);
+public sealed record MatchLineRequest(Guid PaymentId);
+public sealed record DismissLineRequest(string Reason);
 /// <summary>Percepción del IGV pagada en la aduana al importar (se acredita contra el IGV). No cancela ningún documento de proveedor.</summary>
 public sealed record ImportPerceptionRequest(DateOnly? Date, Guid AccountId, string DamNumber, decimal Amount);
 public sealed record IgvRegimeStatus(bool RetentionAgent, bool PerceptionAgent, decimal RetentionRate, decimal RetentionThreshold);

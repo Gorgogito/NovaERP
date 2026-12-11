@@ -27,6 +27,7 @@ internal static partial class Endpoints
         var g = app.MapGroup("/api/treasury");
         MapOpenings(g);
         MapIgvRegimes(g);
+        MapStatement(g);
 
         // ---------- cuentas de caja y bancos ----------
         g.MapGet("/accounts", (HttpContext ctx, ITenantDatabase db) =>
@@ -62,6 +63,12 @@ internal static partial class Endpoints
                 if (p.IsReversed) return Problem(409, "Un movimiento revertido no se concilia.");
                 if (r.Date is { } d && (d < p.Date || d > PeruTime.Today)) return Problem(400, "La fecha del extracto debe estar entre la del movimiento y hoy.");
                 await using var tx = await c.BeginTransactionAsync(ct);
+                // Lo casado con el extracto se desvincula desde allí: si no, la línea quedaría apuntando a un movimiento sin conciliar.
+                await using (var q = new NpgsqlCommand("select exists(select 1 from treasury.statement_lines where payment_id = @id)", c, tx))
+                {
+                    q.Parameters.AddWithValue("id", id);
+                    if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "El movimiento está casado con el extracto bancario: desvincúlelo desde allí.");
+                }
                 await using (var up = new NpgsqlCommand("update treasury.payments set reconciled_on = @d where id = @id and reversed_at is null", c, tx))
                 { up.Parameters.AddWithValue("id", id); up.Parameters.AddWithValue("d", (object?)r.Date ?? DBNull.Value); await up.ExecuteNonQueryAsync(ct); }
                 await audit.WriteAsync(c, tx, ctx, "treasury.reconcile", "treasury_payment", id.ToString(), new { p.Number, r.Date }, ct);
