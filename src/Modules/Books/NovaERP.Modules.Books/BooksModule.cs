@@ -11,7 +11,7 @@ public static class BooksPermissions
     public static readonly IReadOnlyList<string> All = [Read, Generate];
 }
 
-/// <summary>Libros electrónicos: PLE 5.1, 5.3 y 6.1, y archivos de reemplazo del SIRE (ventas y compras).</summary>
+/// <summary>Libros electrónicos: PLE 5.1, 5.3, 6.1, 12.1 y 13.1, y archivos de reemplazo del SIRE (ventas y compras).</summary>
 public sealed class BooksModule : IModule
 {
     public string Name => "Books";

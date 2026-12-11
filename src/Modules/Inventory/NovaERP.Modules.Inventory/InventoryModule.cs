@@ -17,6 +17,7 @@ public sealed class InventoryModule : IModule
         services.AddSingleton(new ModulePermissions(Name, InventoryPermissions.All));
         services.AddSingleton<ICostingStrategy, WeightedAverageCosting>();     // único método implementado; ver ADR 0012
         services.AddSingleton<InventoryService>();
+        services.AddSingleton<IStockBook, StockBook>();
         services.AddSingleton<IInventoryPosting>(sp => sp.GetRequiredService<InventoryService>());
         var policies = services.AddAuthorizationBuilder();
         foreach (var p in InventoryPermissions.All)

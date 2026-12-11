@@ -119,9 +119,9 @@ internal static class Store
     }
 
     // ---------- artículos ----------
-    private const string ICols = "id, code, name, kind, uom_code, is_sold, is_purchased, tax_affectation, list_price, currency_code, is_active, udf::text";
+    private const string ICols = "id, code, name, kind, uom_code, is_sold, is_purchased, tax_affectation, list_price, currency_code, is_active, udf::text, existence_type";
     private static ItemDto ReadItem(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6),
-        r.GetString(7), r.GetDecimal(8), r.GetString(9), r.GetBoolean(10), ParseJson(r.GetString(11)));
+        r.GetString(7), r.GetDecimal(8), r.GetString(9), r.GetBoolean(10), ParseJson(r.GetString(11)), r.GetString(12));
 
     public static async Task<ItemDto?> GetItemAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
     {
@@ -153,11 +153,12 @@ internal static class Store
         cmd.Parameters.AddWithValue("s", r.IsSold); cmd.Parameters.AddWithValue("p", r.IsPurchased); cmd.Parameters.AddWithValue("t", r.TaxAffectation);
         cmd.Parameters.AddWithValue("lp", r.ListPrice); cmd.Parameters.AddWithValue("cc", r.CurrencyCode ?? "PEN"); cmd.Parameters.AddWithValue("a", r.IsActive);
         cmd.Parameters.Add(Json("udf", udf));
+        cmd.Parameters.Add(new NpgsqlParameter("et", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)r.ExistenceType ?? DBNull.Value });
     }
 
     public static async Task InsertItemAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid id, SaveItemRequest r, IReadOnlyDictionary<string, object?> udf, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("insert into masterdata.items(id, code, name, kind, uom_code, is_sold, is_purchased, tax_affectation, list_price, currency_code, is_active, udf) values (@id, @code, @n, @k, @u, @s, @p, @t, @lp, @cc, @a, @udf)", c, tx);
+        await using var cmd = new NpgsqlCommand("insert into masterdata.items(id, code, name, kind, uom_code, is_sold, is_purchased, tax_affectation, list_price, currency_code, is_active, udf, existence_type) values (@id, @code, @n, @k, @u, @s, @p, @t, @lp, @cc, @a, @udf, coalesce(@et, '01'))", c, tx);
         cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("code", r.Code); ItemParams(cmd, r, udf);
         await cmd.ExecuteNonQueryAsync(ct);
     }
@@ -165,7 +166,7 @@ internal static class Store
     /// <summary>El código del artículo no cambia (otros documentos lo referencian).</summary>
     public static async Task<bool> UpdateItemAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid id, SaveItemRequest r, IReadOnlyDictionary<string, object?> udf, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("update masterdata.items set name=@n, kind=@k, uom_code=@u, is_sold=@s, is_purchased=@p, tax_affectation=@t, list_price=@lp, currency_code=@cc, is_active=@a, udf=@udf where id=@id", c, tx);
+        await using var cmd = new NpgsqlCommand("update masterdata.items set name=@n, kind=@k, uom_code=@u, is_sold=@s, is_purchased=@p, tax_affectation=@t, list_price=@lp, currency_code=@cc, is_active=@a, udf=@udf, existence_type=coalesce(@et, existence_type) where id=@id", c, tx);
         cmd.Parameters.AddWithValue("id", id); ItemParams(cmd, r, udf);
         return await cmd.ExecuteNonQueryAsync(ct) == 1;
     }

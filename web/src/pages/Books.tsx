@@ -4,7 +4,7 @@ import { useSession } from '../session'
 import { todayPe } from '../dates'
 import { BooksPerms, type BookFile, type BookPreview } from '../api/types'
 
-const BOOKS: Record<string, string> = { '5.1': 'PLE 5.1 Libro Diario', '6.1': 'PLE 6.1 Libro Mayor', '5.3': 'PLE 5.3 Plan contable', rvie: 'SIRE: registro de ventas (RVIE)', rce: 'SIRE: registro de compras (RCE)' }
+const BOOKS: Record<string, string> = { '5.1': 'PLE 5.1 Libro Diario', '6.1': 'PLE 6.1 Libro Mayor', '5.3': 'PLE 5.3 Plan contable', '12.1': 'PLE 12.1 Inventario en unidades', '13.1': 'PLE 13.1 Inventario valorizado', rvie: 'SIRE: registro de ventas (RVIE)', rce: 'SIRE: registro de compras (RCE)' }
 
 /** Libros electrónicos: revisar, generar, descargar y anotar la constancia de presentación. */
 export default function Books() {

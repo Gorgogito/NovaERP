@@ -14,6 +14,7 @@ internal static partial class Endpoints
 {
     private static IResult Problem(int status, string m) => Results.Problem(m, statusCode: status);
     [GeneratedRegex("^[A-Z0-9]{1,10}$")] private static partial Regex WhCode();
+    [GeneratedRegex("^[0-9]{4}$")] private static partial Regex Establishment();
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -26,22 +27,25 @@ internal static partial class Endpoints
         {
             var ct = ctx.RequestAborted;
             if (!WhCode().IsMatch(r.Code ?? "") || string.IsNullOrWhiteSpace(r.Name) || r.Name.Length > 100) return Problem(400, "Almacén inválido (código A-Z/0-9 hasta 10; nombre obligatorio).");
+            var establishment = r.Establishment?.Trim() ?? "0000";
+            if (!Establishment().IsMatch(establishment)) return Problem(400, "El establecimiento anexo son 4 dígitos (0000 domicilio fiscal, 9999 de un tercero).");
             var id = Guid.NewGuid();
             await using var tx = await c.BeginTransactionAsync(ct);
-            await using (var cmd = new NpgsqlCommand("insert into inventory.warehouses(id, code, name) values (@id, @c, @n)", c, tx))
+            await using (var cmd = new NpgsqlCommand("insert into inventory.warehouses(id, code, name, establishment) values (@id, @c, @n, @e)", c, tx))
             {
-                cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("c", r.Code!); cmd.Parameters.AddWithValue("n", r.Name.Trim());
+                cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("c", r.Code!); cmd.Parameters.AddWithValue("n", r.Name.Trim()); cmd.Parameters.AddWithValue("e", establishment);
                 try { await cmd.ExecuteNonQueryAsync(ct); } catch (PostgresException e) when (e.SqlState == "23505") { return Problem(409, "Ya existe un almacén con ese código."); }
             }
             await audit.WriteAsync(c, tx, ctx, "warehouse.create", "warehouse", id.ToString(), new { r.Code, r.Name }, ct);
             await tx.CommitAsync(ct);
-            return Results.Created($"/api/inventory/warehouses/{id}", new WarehouseDto(id, r.Code!, r.Name.Trim(), true));
+            return Results.Created($"/api/inventory/warehouses/{id}", new WarehouseDto(id, r.Code!, r.Name.Trim(), true, establishment));
         })).RequireAuthorization(InventoryPermissions.Manage);
 
         g.MapPut("/warehouses/{id:guid}", (Guid id, SaveWarehouseRequest r, HttpContext ctx, ITenantDatabase db, IAuditWriter audit) => db.RunAsync(ctx, async c =>
         {
             var ct = ctx.RequestAborted;
             if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Length > 100) return Problem(400, "Nombre inválido.");
+            if (r.Establishment is not null && !Establishment().IsMatch(r.Establishment)) return Problem(400, "El establecimiento anexo son 4 dígitos.");
             await using var tx = await c.BeginTransactionAsync(ct);
             if (!r.IsActive)
             {
@@ -49,9 +53,10 @@ internal static partial class Endpoints
                 chk.Parameters.AddWithValue("w", id);
                 if ((bool)(await chk.ExecuteScalarAsync(ct))!) return Problem(409, "El almacén tiene stock; transfiéralo antes de desactivarlo.");
             }
-            await using (var cmd = new NpgsqlCommand("update inventory.warehouses set name = @n, is_active = @a where id = @id", c, tx))
+            await using (var cmd = new NpgsqlCommand("update inventory.warehouses set name = @n, is_active = @a, establishment = coalesce(@e, establishment) where id = @id", c, tx))
             {
                 cmd.Parameters.AddWithValue("n", r.Name.Trim()); cmd.Parameters.AddWithValue("a", r.IsActive); cmd.Parameters.AddWithValue("id", id);
+                cmd.Parameters.Add(new NpgsqlParameter("e", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)r.Establishment ?? DBNull.Value });
                 if (await cmd.ExecuteNonQueryAsync(ct) == 0) return Results.NotFound();
             }
             await audit.WriteAsync(c, tx, ctx, "warehouse.update", "warehouse", id.ToString(), new { r.Name, r.IsActive }, ct);

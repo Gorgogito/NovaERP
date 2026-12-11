@@ -6,6 +6,8 @@ using Npgsql;
 using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Accounting.Contracts;
 using NovaERP.Modules.EInvoicing.Contracts;
+using NovaERP.Modules.Inventory.Contracts;
+using NovaERP.Modules.MasterData.Contracts;
 using NovaERP.Modules.Platform.Contracts;
 using NovaERP.Modules.Purchasing.Contracts;
 using NovaERP.Modules.Sales.Contracts;
@@ -17,22 +19,23 @@ public sealed record BookPreview(string FileName, int Rows, IReadOnlyList<string
 public sealed record BookFile(Guid Id, string Book, int Year, int Month, string FileName, string Sha256, int Rows, DateTimeOffset CreatedAt, string? Receipt, DateTimeOffset? SubmittedAt);
 public sealed record SubmitBookRequest(string Receipt);
 
-internal sealed record Sources(IAccountingBooks Accounting, ISalesRegister Sales, IPurchaseRegister Purchases, IElectronicInvoicing Electronic, IParameters Parameters);
+internal sealed record Sources(IAccountingBooks Accounting, ISalesRegister Sales, IPurchaseRegister Purchases, IElectronicInvoicing Electronic, IParameters Parameters,
+    IStockBook Stock, IEnumerable<IStockDocumentSource> StockDocuments, IItemLookup Items);
 internal sealed record Built(BookPreview Preview, byte[] Content);
 
 internal static class Endpoints
 {
-    private static readonly Dictionary<string, string> Codes = new() { ["5.1"] = "050100", ["5.3"] = "050300", ["6.1"] = "060100", ["rvie"] = "140400", ["rce"] = "080400" };
+    private static readonly Dictionary<string, string> Codes = new() { ["5.1"] = "050100", ["5.3"] = "050300", ["6.1"] = "060100", ["12.1"] = "120100", ["13.1"] = "130100", ["rvie"] = "140400", ["rce"] = "080400" };
 
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         var g = endpoints.MapGroup("/api/books");
-        g.MapPost("/preview", (BookRequest r, HttpContext ctx, ITenantDatabase db, IAccountingBooks a, ISalesRegister s, IPurchaseRegister p, IElectronicInvoicing e, IParameters pars) =>
-            db.RunAsync(ctx, async c => await BuildAsync(c, r, new(a, s, p, e, pars), ctx.RequestAborted) is var (built, error) && built is null
+        g.MapPost("/preview", (BookRequest r, HttpContext ctx, ITenantDatabase db, IAccountingBooks a, ISalesRegister s, IPurchaseRegister p, IElectronicInvoicing e, IParameters pars, IStockBook stock, IEnumerable<IStockDocumentSource> docs, IItemLookup items) =>
+            db.RunAsync(ctx, async c => await BuildAsync(c, r, new(a, s, p, e, pars, stock, docs, items), ctx.RequestAborted) is var (built, error) && built is null
                 ? Problem(error!.Value.Status, error.Value.Message) : Results.Ok(built!.Preview))).RequireAuthorization(BooksPermissions.Read);
 
-        g.MapPost("/files", (BookRequest r, HttpContext ctx, ITenantDatabase db, IAccountingBooks a, ISalesRegister s, IPurchaseRegister p, IElectronicInvoicing e, IParameters pars, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => Generate(r, ctx, c, new(a, s, p, e, pars), audit))).RequireAuthorization(BooksPermissions.Generate);
+        g.MapPost("/files", (BookRequest r, HttpContext ctx, ITenantDatabase db, IAccountingBooks a, ISalesRegister s, IPurchaseRegister p, IElectronicInvoicing e, IParameters pars, IStockBook stock, IEnumerable<IStockDocumentSource> docs, IItemLookup items, IAuditWriter audit) =>
+            db.RunAsync(ctx, c => Generate(r, ctx, c, new(a, s, p, e, pars, stock, docs, items), audit))).RequireAuthorization(BooksPermissions.Generate);
 
         g.MapGet("/files", (HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => Results.Ok(await FilesAsync(c, null, ctx.RequestAborted)))).RequireAuthorization(BooksPermissions.Read);
@@ -53,7 +56,7 @@ internal static class Endpoints
 
     private static async Task<(Built? Built, (int Status, string Message)? Error)> BuildAsync(NpgsqlConnection c, BookRequest r, Sources src, CancellationToken ct)
     {
-        if (r.Book is null || !Codes.TryGetValue(r.Book, out var code)) return (null, (400, "Libro: 5.1, 5.3, 6.1, rvie o rce."));
+        if (r.Book is null || !Codes.TryGetValue(r.Book, out var code)) return (null, (400, "Libro: 5.1, 5.3, 6.1, 12.1, 13.1, rvie o rce."));
         var today = PeruTime.Today;
         if (r.Year < 2000 || r.Month is < 1 or > 12 || new DateOnly(r.Year, r.Month, 1) > today) return (null, (400, "Periodo inválido."));
         if (await src.Electronic.IssuerIdentityAsync(c, ct) is not { } issuer) return (null, (409, "Faltan el RUC y la razón social del emisor (Facturación electrónica)."));
@@ -81,15 +84,24 @@ internal static class Endpoints
         }
         else if (new DateOnly(r.Year, r.Month, 1).AddMonths(1) > today) warnings.Add("El mes aún no termina.");
 
+        // Filas de un libro de movimientos para un mes cualquiera (también para buscar anotaciones omitidas).
+        async Task<List<string[]>> Movements(int year, int month, List<string> notes, List<string> stops) => r.Book switch
+        {
+            "5.1" => (await src.Accounting.LinesAsync(c, year, month, ct)).Select(l => Formats.Journal(l, year, month)).ToList(),
+            "6.1" => (await src.Accounting.LinesAsync(c, year, month, ct)).OrderBy(l => l.AccountCode, StringComparer.Ordinal).ThenBy(l => l.EntryDate)
+                .Select(l => Formats.Journal(l, year, month)).ToList(),
+            _ => await InventoryBooks.RowsAsync(c, src, year, month, r.Book == "13.1",
+                (await src.Parameters.GetAsync(c, "books.stock_catalog", new DateOnly(year, month, 1), ct))?.Value ?? "9", notes, stops, ct),
+        };
+
         List<string[]> rows;
         switch (r.Book)
         {
-            case "5.1":
-                rows = (await src.Accounting.LinesAsync(c, r.Year, r.Month, ct)).Select(l => Formats.Journal(l, r.Year, r.Month)).ToList();
-                break;
-            case "6.1":
-                rows = (await src.Accounting.LinesAsync(c, r.Year, r.Month, ct)).OrderBy(l => l.AccountCode, StringComparer.Ordinal).ThenBy(l => l.EntryDate)
-                    .Select(l => Formats.Journal(l, r.Year, r.Month)).ToList();
+            case "5.1" or "6.1" or "12.1" or "13.1":
+                rows = await Movements(r.Year, r.Month, warnings, blockers);
+                var late = await OmittedAsync(c, r, Movements, ct);
+                if (late.Count > 0) warnings.Add($"Se añaden {late.Count} línea(s) de periodos ya presentados que no figuraban en ellos (estado 8).");
+                rows.AddRange(late);
                 break;
             case "5.3":
                 var chart = (await src.Parameters.GetAsync(c, "books.chart_code", new DateOnly(r.Year, r.Month, 1), ct))?.Value ?? "01";
@@ -106,6 +118,37 @@ internal static class Endpoints
         }
         var file = r.Book is "rvie" or "rce" ? Formats.SireName(issuer.Ruc, r.Year, r.Month, code, rows.Count > 0) : Formats.PleName(issuer.Ruc, r.Year, r.Month, code, rows.Count > 0);
         return (new(new(file, rows.Count, warnings, blockers), Formats.Encode(rows)), null);
+    }
+
+    /// <summary>
+    /// Anotaciones de periodos ya presentados que no estaban en el archivo enviado: se informan ahora con estado 8. El estado 9
+    /// (corregir una anotación) no hace falta: los asientos y el kardex son de solo añadir y se corrigen con otro movimiento.
+    /// </summary>
+    private static async Task<List<string[]>> OmittedAsync(NpgsqlConnection c, BookRequest r,
+        Func<int, int, List<string>, List<string>, Task<List<string[]>>> movements, CancellationToken ct)
+    {
+        var sent = new HashSet<(string, string)>();
+        var periods = new List<(int Year, int Month)>();
+        await using (var q = new NpgsqlCommand("select year, month, content from books.files where book = @b and submitted_at is not null order by year, month", c))
+        {
+            q.Parameters.AddWithValue("b", r.Book);
+            await using var rd = await q.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct))
+            {
+                if ((rd.GetInt32(0), rd.GetInt32(1)).CompareTo((r.Year, r.Month)) < 0) periods.Add((rd.GetInt32(0), rd.GetInt32(1)));
+                foreach (var line in Formats.Decode(rd.GetFieldValue<byte[]>(2))) if (line.Length > 3) sent.Add((line[1], line[2]));
+            }
+        }
+        var late = new List<string[]>();
+        foreach (var (year, month) in periods)
+            foreach (var row in await movements(year, month, [], []))
+            {
+                if (row[1].StartsWith("SALDO", StringComparison.Ordinal) || sent.Contains((row[1], row[2]))) continue;
+                row[0] = $"{r.Year:0000}{r.Month:00}00";
+                row[^1] = "8";
+                late.Add(row);
+            }
+        return late;
     }
 
     private static async Task<IResult> Generate(BookRequest r, HttpContext ctx, NpgsqlConnection c, Sources src, IAuditWriter audit)

@@ -16,6 +16,7 @@ public sealed class PurchasingModule : IModule
         services.AddSingleton(new TenantMigrationSet("purchasing", typeof(PurchasingModule).Assembly, "NovaERP.Modules.Purchasing.Migrations.Tenant"));
         services.AddSingleton(new ModulePermissions(Name, PurchasingPermissions.All));
         services.AddSingleton<IPurchaseRegister, PurchaseRegister>();
+        services.AddSingleton<NovaERP.Modules.Inventory.Contracts.IStockDocumentSource, PurchasingStockDocuments>();
         var policies = services.AddAuthorizationBuilder();
         foreach (var p in PurchasingPermissions.All)
             policies.AddPolicy(p, policy => policy.RequireAuthenticatedUser().RequireClaim("perm", p));

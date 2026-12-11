@@ -84,9 +84,9 @@ public static class TaxAffectations
     public static readonly IReadOnlyList<string> All = [Taxed, Exempt, Unaffected];
 }
 public sealed record SaveItemRequest(string Code, string Name, string Kind, string UomCode, bool IsSold, bool IsPurchased, string TaxAffectation,
-    decimal ListPrice, string? CurrencyCode, bool IsActive, IReadOnlyDictionary<string, JsonElement>? Udf);
+    decimal ListPrice, string? CurrencyCode, bool IsActive, IReadOnlyDictionary<string, JsonElement>? Udf, string? ExistenceType = null);
 public sealed record ItemDto(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsSold, bool IsPurchased, string TaxAffectation,
-    decimal ListPrice, string CurrencyCode, bool IsActive, JsonElement Udf);
+    decimal ListPrice, string CurrencyCode, bool IsActive, JsonElement Udf, string ExistenceType = "01");
 
 public sealed record PartnerInfo(Guid Id, string Name, string DocType, string? DocNumber, bool IsCustomer, bool IsSupplier, bool IsActive, int PaymentTermsDays);
 
@@ -99,7 +99,7 @@ public interface IPartnerLookup
     Task<PartnerInfo?> GetAsync(DbConnection connection, Guid partnerId, CancellationToken ct = default);
 }
 
-public sealed record ItemInfo(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsActive, bool IsSold, string TaxAffectation, decimal ListPrice, bool IsPurchased);
+public sealed record ItemInfo(Guid Id, string Code, string Name, string Kind, string UomCode, bool IsActive, bool IsSold, string TaxAffectation, decimal ListPrice, bool IsPurchased, string ExistenceType = "01");
 
 /// <summary>Consulta de artículos para otros módulos (inventario, ventas, compras…).</summary>
 public interface IItemLookup

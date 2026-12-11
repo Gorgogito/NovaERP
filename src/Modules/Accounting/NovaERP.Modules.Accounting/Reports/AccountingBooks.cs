@@ -49,4 +49,16 @@ internal sealed class AccountingBooks : IAccountingBooks
         cmd.Parameters.AddWithValue("y", year); cmd.Parameters.AddWithValue("m", month);
         return (bool)(await cmd.ExecuteScalarAsync(ct))!;
     }
+
+    public async Task<IReadOnlyDictionary<string, string>> ReversalNumbersAsync(NpgsqlConnection c, IReadOnlyCollection<string> numbers, CancellationToken ct = default)
+    {
+        await using var q = new NpgsqlCommand("""
+            select e.number, r.number from accounting.journal_entries e join accounting.journal_entries r on r.reverses_id = e.id where e.number = any(@n)
+            """, c);
+        q.Parameters.AddWithValue("n", numbers.ToArray());
+        var map = new Dictionary<string, string>();
+        await using var rd = await q.ExecuteReaderAsync(ct);
+        while (await rd.ReadAsync(ct)) map[rd.GetString(0)] = rd.GetString(1);
+        return map;
+    }
 }

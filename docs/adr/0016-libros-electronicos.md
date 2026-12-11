@@ -12,6 +12,5 @@ Fecha: 2026-12-10. Estado: aceptado. Criterios y fuentes en [libros-electronicos
 
 ## Fuera de alcance
 
-- PLE 12.1 y 13.1 (inventario permanente): solo obligan sobre 500 y 1,500 UIT y requieren tipo de existencia, unidad SUNAT y código de establecimiento, que hoy no se capturan.
-- Correcciones (estados 8 y 9 del PLE y ajustes del SIRE), archivo de no domiciliados, moneda extranjera, ICBPER, ISC, destino del crédito fiscal distinto de gravado, compresión zip y envío a SUNAT.
+- Ajustes del SIRE (RVIE y RCE ya presentados), archivo de no domiciliados, moneda extranjera, ICBPER, ISC, destino del crédito fiscal distinto de gravado, compresión zip y envío a SUNAT.
 - En el RCE no van boletas ni tickets (se advierte cuántos quedan fuera) ni recibos por honorarios.

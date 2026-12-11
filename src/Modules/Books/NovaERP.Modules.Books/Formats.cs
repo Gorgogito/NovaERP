@@ -24,6 +24,9 @@ internal static class Formats
         return Windows1252.GetBytes(sb.ToString());
     }
 
+    public static IEnumerable<string[]> Decode(byte[] content) =>
+        Windows1252.GetString(content).Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('|')[..^1]);
+
     /// <summary>Texto sin los caracteres que el formato prohíbe.</summary>
     public static string Text(string? value, int max)
     {

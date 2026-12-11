@@ -6,7 +6,8 @@ import { MdPerms, type ItemDto, type UomDto } from '../api/types'
 
 const KINDS: [string, string][] = [['inventory', 'Inventariable'], ['service', 'Servicio'], ['non_inventory', 'No inventariable']]
 const TAX: [string, string][] = [['taxed', 'Gravado con IGV'], ['exempt', 'Exonerado'], ['unaffected', 'Inafecto']]
-const empty = { code: '', name: '', kind: 'inventory', uomCode: 'NIU', isSold: true, isPurchased: true, taxAffectation: 'taxed', listPrice: 0, currencyCode: 'PEN', isActive: true }
+const EXISTENCE: Record<string, string> = { '01': 'Mercadería', '02': 'Producto terminado', '03': 'Materia prima', '04': 'Envases', '05': 'Suministros', '99': 'Otros' }
+const empty = { code: '', name: '', kind: 'inventory', uomCode: 'NIU', isSold: true, isPurchased: true, taxAffectation: 'taxed', listPrice: 0, currencyCode: 'PEN', isActive: true, existenceType: '01' }
 
 export default function Items() {
   const { can } = useSession()
@@ -33,6 +34,7 @@ export default function Items() {
         <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <select value={form.uomCode} onChange={(e) => setForm({ ...form, uomCode: e.target.value })}>{uoms.data.map((u) => <option key={u.code} value={u.code}>{u.code} · {u.name}</option>)}</select>
         <select value={form.taxAffectation} onChange={(e) => setForm({ ...form, taxAffectation: e.target.value })}>{TAX.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        <select value={form.existenceType} onChange={(e) => setForm({ ...form, existenceType: e.target.value })} aria-label="Tipo de existencia">{Object.entries(EXISTENCE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <input type="number" min={0} step="0.01" value={form.listPrice} onChange={(e) => setForm({ ...form, listPrice: Number(e.target.value) })} />
         <label><input type="checkbox" checked={form.isSold} onChange={(e) => setForm({ ...form, isSold: e.target.checked })} /> Se vende</label>
         <label><input type="checkbox" checked={form.isPurchased} onChange={(e) => setForm({ ...form, isPurchased: e.target.checked })} /> Se compra</label>

@@ -92,6 +92,8 @@ public interface IAccountingBooks
     Task<bool> IsPeriodClosedAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
     /// <summary>Si la cuenta admite asientos; null si no existe.</summary>
     Task<bool?> IsPostingAsync(Npgsql.NpgsqlConnection c, string code, CancellationToken ct = default);
+    /// <summary>Número del contra-asiento de cada asiento revertido.</summary>
+    Task<IReadOnlyDictionary<string, string>> ReversalNumbersAsync(Npgsql.NpgsqlConnection c, IReadOnlyCollection<string> numbers, CancellationToken ct = default);
 }
 
 /// <summary>

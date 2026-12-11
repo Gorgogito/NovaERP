@@ -8,10 +8,10 @@ internal static class Queries
 {
     public static async Task<IReadOnlyList<WarehouseDto>> WarehousesAsync(NpgsqlConnection c, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("select id, code, name, is_active from inventory.warehouses order by code", c);
+        await using var cmd = new NpgsqlCommand("select id, code, name, is_active, establishment from inventory.warehouses order by code", c);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         var l = new List<WarehouseDto>();
-        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3)));
+        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4)));
         return l;
     }
 

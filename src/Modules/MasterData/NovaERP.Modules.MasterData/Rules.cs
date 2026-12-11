@@ -37,6 +37,7 @@ internal static partial class Rules
     {
         if (!ItemCode().IsMatch(r.Code ?? "")) return "Código de artículo inválido (A-Z, 0-9, punto, guion; hasta 30).";
         if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Length > 250) return "Nombre inválido.";
+        if (r.ExistenceType is not (null or "01" or "02" or "03" or "04" or "05" or "99")) return "Tipo de existencia: 01, 02, 03, 04, 05 o 99 (tabla 5).";
         if (!ItemKinds.All.Contains(r.Kind)) return $"Tipo inválido. Use: {string.Join(", ", ItemKinds.All)}.";
         if (!TaxAffectations.All.Contains(r.TaxAffectation)) return $"Afectación inválida. Use: {string.Join(", ", TaxAffectations.All)}.";
         if (!r.IsSold && !r.IsPurchased) return "El artículo debe poder venderse o comprarse.";
