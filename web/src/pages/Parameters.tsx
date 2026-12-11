@@ -3,6 +3,7 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { Permissions, type ParameterDto } from '../api/types'
 import { todayPe } from '../dates'
+import TaxRegistries from './TaxRegistries'
 
 export default function Parameters() {
   const { can } = useSession()
@@ -21,6 +22,8 @@ export default function Parameters() {
         <input placeholder="Fuente (norma o decisión)" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} required minLength={3} />
         <button>Registrar vigencia</button></form>}
       <p style={{ fontSize: 13, color: '#555' }}>Los parámetros no se editan: una corrección es una vigencia nueva con su fuente.</p>
+      <p style={{ fontSize: 13, color: '#555' }}>Si SUNAT designó a la empresa agente de retención o de percepción, registre <code>tax.retention_agent</code> o <code>tax.perception_agent</code> con valor <code>true</code>.</p>
+      <TaxRegistries />
     </section>
   )
 }

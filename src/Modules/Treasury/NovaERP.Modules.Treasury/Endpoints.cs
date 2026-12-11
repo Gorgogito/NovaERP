@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Npgsql;
 using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Accounting.Contracts;
+using NovaERP.Modules.EInvoicing.Contracts;
 using NovaERP.Modules.Platform.Contracts;
 using NovaERP.Modules.Treasury.Contracts;
 
@@ -25,6 +26,7 @@ internal static partial class Endpoints
     {
         var g = app.MapGroup("/api/treasury");
         MapOpenings(g);
+        MapIgvRegimes(g);
 
         // ---------- cuentas de caja y bancos ----------
         g.MapGet("/accounts", (HttpContext ctx, ITenantDatabase db) =>
@@ -43,14 +45,14 @@ internal static partial class Endpoints
             db.RunAsync(ctx, async c => Results.Ok(Aging(await OpenItemsAsync(c, kind, null, false, ctx.RequestAborted))))).RequireAuthorization(TreasuryPermissions.Read);
 
         // ---------- cobros y pagos ----------
-        g.MapGet("/payments", (string? kind, int? take, HttpContext ctx, ITenantDatabase db) =>
-            db.RunAsync(ctx, async c => Results.Ok(await PaymentsAsync(c, kind, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(TreasuryPermissions.Read);
-        g.MapGet("/payments/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
-            db.RunAsync(ctx, async c => await PaymentAsync(c, id, ctx.RequestAborted) is { } p ? Results.Ok(p) : Results.NotFound())).RequireAuthorization(TreasuryPermissions.Read);
-        g.MapPost("/payments", (PaymentRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books) =>
-            db.RunAsync(ctx, c => Pay(r, ctx, c, numbering, journal, audit, pars, books))).RequireAuthorization(TreasuryPermissions.Read);   // el permiso de cobrar o pagar se comprueba según el documento
-        g.MapPost("/payments/{id:guid}/reverse", (Guid id, ReversePaymentRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => Reverse(id, r, ctx, c, journal, audit))).RequireAuthorization(TreasuryPermissions.Reverse);
+        g.MapGet("/payments", (string? kind, int? take, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
+            db.RunAsync(ctx, async c => Results.Ok(await WithElectronic(c, einv, await PaymentsAsync(c, kind, take ?? 50, ctx.RequestAborted), ctx.RequestAborted)))).RequireAuthorization(TreasuryPermissions.Read);
+        g.MapGet("/payments/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
+            db.RunAsync(ctx, async c => await WithElectronic(c, einv, id, ctx.RequestAborted) is { } p ? Results.Ok(p) : Results.NotFound())).RequireAuthorization(TreasuryPermissions.Read);
+        g.MapPost("/payments", (PaymentRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books, IElectronicInvoicing einv, ITaxRegistry registry) =>
+            db.RunAsync(ctx, c => Pay(r, ctx, c, numbering, journal, audit, pars, books, einv, registry))).RequireAuthorization(TreasuryPermissions.Read);   // el permiso de cobrar o pagar se comprueba según el documento
+        g.MapPost("/payments/{id:guid}/reverse", (Guid id, ReversePaymentRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv) =>
+            db.RunAsync(ctx, c => Reverse(id, r, ctx, c, journal, audit, einv))).RequireAuthorization(TreasuryPermissions.Reverse);
         g.MapPost("/payments/{id:guid}/reconcile", (Guid id, ReconcileRequest r, HttpContext ctx, ITenantDatabase db, IAuditWriter audit) =>
             db.RunAsync(ctx, async c =>
             {
@@ -132,12 +134,12 @@ internal static partial class Endpoints
         }).OrderByDescending(a => a.Total).ToList();
 
     private const string PaymentCols = """
-        select p.id, p.number, p.kind, p.flow, p.date, p.partner_id, p.partner_name, p.account_id, a.name, p.method, p.reference, p.amount, p.journal_number, p.reconciled_on, p.reversed_at is not null
+        select p.id, p.number, p.kind, p.flow, p.date, p.partner_id, p.partner_name, p.account_id, a.name, p.method, p.reference, p.amount, p.journal_number, p.reconciled_on, p.reversed_at is not null, p.edoc_number
         from treasury.payments p join treasury.accounts a on a.id = p.account_id
         """;
 
     private static PaymentSummary ReadPayment(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetGuid(5), r.GetString(6),
-        r.GetGuid(7), r.GetString(8), r.GetString(9), r.IsDBNull(10) ? null : r.GetString(10), r.GetDecimal(11), r.GetString(12), r.IsDBNull(13) ? null : r.GetFieldValue<DateOnly>(13), r.GetBoolean(14));
+        r.GetGuid(7), r.GetString(8), r.GetString(9), r.IsDBNull(10) ? null : r.GetString(10), r.GetDecimal(11), r.GetString(12), r.IsDBNull(13) ? null : r.GetFieldValue<DateOnly>(13), r.GetBoolean(14), r.IsDBNull(15) ? null : r.GetString(15));
 
     private static async Task<IReadOnlyList<PaymentSummary>> PaymentsAsync(NpgsqlConnection c, string? kind, int take, CancellationToken ct)
     {
@@ -166,10 +168,26 @@ internal static partial class Endpoints
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) lines.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.IsDBNull(6) ? null : r.GetString(6)));
         }
-        return new(p.Id, p.Number, p.Kind, p.Flow, p.Date, p.PartnerId, p.PartnerName, p.AccountId, p.AccountName, p.Method, p.Reference, p.Amount, p.JournalNumber, p.ReconciledOn, p.IsReversed, lines);
+        return new(p.Id, p.Number, p.Kind, p.Flow, p.Date, p.PartnerId, p.PartnerName, p.AccountId, p.AccountName, p.Method, p.Reference, p.Amount, p.JournalNumber, p.ReconciledOn, p.IsReversed, lines, p.ElectronicNumber);
     }
 
-    private static async Task<IResult> Pay(PaymentRequest r, HttpContext ctx, NpgsqlConnection c, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books)
+    private static async Task<IReadOnlyList<PaymentSummary>> WithElectronic(NpgsqlConnection c, IElectronicInvoicing einv, IReadOnlyList<PaymentSummary> rows, CancellationToken ct)
+    {
+        var ids = rows.Where(p => p.ElectronicNumber is not null).Select(p => p.Id).ToList();
+        if (ids.Count == 0) return rows;
+        var statuses = await einv.StatusesAsync(c, ids, ct);
+        return rows.Select(p => statuses.TryGetValue(p.Id, out var s) ? p with { ElectronicStatus = s } : p).ToList();
+    }
+
+    private static async Task<PaymentDto?> WithElectronic(NpgsqlConnection c, IElectronicInvoicing einv, Guid id, CancellationToken ct)
+    {
+        var dto = await PaymentAsync(c, id, ct);
+        if (dto?.ElectronicNumber is null) return dto;
+        return await einv.GetAsync(c, id, ct) is { } e ? dto with { ElectronicStatus = e.Status, ReversalPending = e.VoidPending } : dto;
+    }
+
+    private static async Task<IResult> Pay(PaymentRequest r, HttpContext ctx, NpgsqlConnection c, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books,
+        IElectronicInvoicing einv, ITaxRegistry registry)
     {
         var ct = ctx.RequestAborted;
         if (r.Lines is null || r.Lines.Count == 0 || r.Lines.Count > 100) return Problem(400, "Indique de 1 a 100 documentos.");
@@ -218,7 +236,8 @@ internal static partial class Endpoints
         }
 
         var taxed = r.Lines.Where(l => l.Retention > 0 || l.Perception > 0).ToList();
-        if (taxed.Count > 0 && await CheckIgvRegimesAsync(c, tx, pars, r.Lines, kind, date, ct) is { } regimeProblem) return Problem(409, regimeProblem);
+        var regimeDocuments = taxed.Count > 0 ? await RegimeDocumentsAsync(c, tx, ids, ct) : [];
+        if (taxed.Count > 0 && await CheckIgvRegimesAsync(c, tx, pars, registry, r.Lines, regimeDocuments, kind, date, ct) is { } regimeProblem) return Problem(409, regimeProblem);
 
         if (r.Method == "detraction")
         {
@@ -293,6 +312,9 @@ internal static partial class Endpoints
                 if (part > 0) { withheld += part; lines.Add(new(w.Account, 0, part, $"Retención de {item.Number}", Document: documents[l.OpenItemId])); }
             }
         }
+        var electronic = taxed.Count > 0 ? await ElectronicRequestAsync(c, tx, pars, numbering, r.Lines, regimeDocuments, kind, date, ct) : null;
+        var electronicNumber = electronic is null ? null : $"{electronic.Series}-{electronic.Number:00000000}";
+
         // Retención y percepción del IGV: la retención no mueve caja; la percepción se cobra o paga además del documento.
         if (taxed.Count > 0)
         {
@@ -303,7 +325,9 @@ internal static partial class Endpoints
             foreach (var l in taxed)
             {
                 var number2 = items[l.OpenItemId].Number;
-                var certificate = string.IsNullOrWhiteSpace(l.Certificate) ? "" : $" (comprobante {l.Certificate.Trim()})";
+                var own = electronic is not null && (kind == OpenItemKinds.Payable ? l.Retention > 0 : l.Perception > 0);
+                var sustain = own ? electronicNumber : l.Certificate?.Trim();
+                var certificate = string.IsNullOrEmpty(sustain) ? "" : $" (comprobante {sustain})";
                 var document = documents[l.OpenItemId];
                 if (l.Retention > 0)
                     lines.Add(flow == "in" ? new(retentionAccount, l.Retention, 0, $"Retención IGV de {number2}{certificate}", Document: document)
@@ -321,14 +345,15 @@ internal static partial class Endpoints
 
         var id = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
-            insert into treasury.payments(id, number, kind, flow, date, partner_id, partner_name, account_id, method, reference, amount, journal_entry_id, journal_number, created_by)
-            values (@id, @n, @k, @f, @d, @p, @pn, @a, @m, @ref, @am, @je, @jn, @by)
+            insert into treasury.payments(id, number, kind, flow, date, partner_id, partner_name, account_id, method, reference, amount, journal_entry_id, journal_number, created_by, edoc_number)
+            values (@id, @n, @k, @f, @d, @p, @pn, @a, @m, @ref, @am, @je, @jn, @by, @edoc)
             """, c, tx))
         {
             ins.Parameters.AddWithValue("id", id); ins.Parameters.AddWithValue("n", number); ins.Parameters.AddWithValue("k", kind); ins.Parameters.AddWithValue("f", flow);
             ins.Parameters.AddWithValue("d", date); ins.Parameters.AddWithValue("p", first.Partner); ins.Parameters.AddWithValue("pn", first.PartnerName); ins.Parameters.AddWithValue("a", r.AccountId);
             ins.Parameters.AddWithValue("m", r.Method); ins.Parameters.AddWithValue("ref", (object?)r.Reference?.Trim() ?? DBNull.Value); ins.Parameters.AddWithValue("am", amount);
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
+            ins.Parameters.AddWithValue("edoc", (object?)electronicNumber ?? DBNull.Value);
             await ins.ExecuteNonQueryAsync(ct);
         }
         foreach (var l in r.Lines)
@@ -336,15 +361,24 @@ internal static partial class Endpoints
             await using var ins = new NpgsqlCommand("insert into treasury.applications(payment_id, open_item_id, amount, retention, perception, certificate) values (@p, @o, @a, @r, @pe, @ce)", c, tx);
             ins.Parameters.AddWithValue("p", id); ins.Parameters.AddWithValue("o", l.OpenItemId); ins.Parameters.AddWithValue("a", l.Amount);
             ins.Parameters.AddWithValue("r", l.Retention); ins.Parameters.AddWithValue("pe", l.Perception);
-            ins.Parameters.AddWithValue("ce", string.IsNullOrWhiteSpace(l.Certificate) ? DBNull.Value : l.Certificate.Trim());
+            var sustains = electronic is not null && (kind == OpenItemKinds.Payable ? l.Retention > 0 : l.Perception > 0) ? electronicNumber : l.Certificate?.Trim();
+            ins.Parameters.AddWithValue("ce", string.IsNullOrEmpty(sustains) ? DBNull.Value : sustains);
             await ins.ExecuteNonQueryAsync(ct);
         }
         await audit.WriteAsync(c, tx, ctx, flow == "in" ? "treasury.collect" : "treasury.pay", "treasury_payment", id.ToString(), new { number, amount, account = accountName, partner = first.PartnerName, journal = je.Entry.Number }, ct);
+        if (electronic is not null)
+        {
+            var prep = await einv.PrepareWithholdingAsync(c, tx, id, electronic, ct);
+            if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
+        }
         await tx.CommitAsync(ct);
-        return Results.Created($"/api/treasury/payments/{id}", await PaymentAsync(c, id, ct));
+        // El envío ocurre después de confirmar: una falla del OSE no deshace el movimiento (queda pendiente y se reintenta).
+        if (electronic is not null)
+            try { await einv.SendAsync(c, id, ct); } catch (Exception e) when (e is not OperationCanceledException) { /* el estado del comprobante ya refleja el error */ }
+        return Results.Created($"/api/treasury/payments/{id}", await WithElectronic(c, einv, id, ct));
     }
 
-    private static async Task<IResult> Reverse(Guid id, ReversePaymentRequest r, HttpContext ctx, NpgsqlConnection c, IJournalPosting journal, IAuditWriter audit)
+    private static async Task<IResult> Reverse(Guid id, ReversePaymentRequest r, HttpContext ctx, NpgsqlConnection c, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv)
     {
         var ct = ctx.RequestAborted;
         var reason = r.Reason?.Trim() ?? "";
@@ -361,13 +395,25 @@ internal static partial class Endpoints
         }
         if (reversed) return Problem(409, "El movimiento ya está revertido.");
         if (reconciled) return Problem(409, "El movimiento está conciliado: quite primero la conciliación.");
+        // Con comprobante de retención o percepción: si SUNAT ya lo aceptó se informa su reversión y el movimiento se revierte al aceptarse.
+        var edoc = await einv.GetAsync(c, id, ct);
+        if (edoc is { Status: EDocStatuses.Accepted, VoidedAt: null })
+        {
+            var request = await einv.RequestVoidAsync(c, tx, id, reason, CurrentUser.Id(ctx), ct);
+            if (!request.Ok) return Problem(409, request.Error!);
+            await audit.WriteAsync(c, tx, ctx, "treasury.reversal_request", "treasury_payment", id.ToString(), new { number, reason, edoc = edoc.Number }, ct);
+            await tx.CommitAsync(ct);
+            await einv.ProcessBatchAsync(c, request.BatchId!.Value, ct);
+            return Results.Ok(await WithElectronic(c, einv, id, ct));
+        }
+        if (edoc is { Status: EDocStatuses.Pending or EDocStatuses.SendError } && await einv.DiscardUnsentAsync(c, tx, id, reason, ct) is { } why) return Problem(409, why);
         var je = await journal.ReverseAsync(c, tx, entry, PeruTime.Today, $"Reversa de {number}: {reason}", CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
         await using (var up = new NpgsqlCommand("update treasury.payments set reversed_at = now(), reversal_reason = @r where id = @id", c, tx))
         { up.Parameters.AddWithValue("id", id); up.Parameters.AddWithValue("r", reason); await up.ExecuteNonQueryAsync(ct); }
         await audit.WriteAsync(c, tx, ctx, "treasury.reverse", "treasury_payment", id.ToString(), new { number, reason }, ct);
         await tx.CommitAsync(ct);
-        return Results.Ok(await PaymentAsync(c, id, ct));
+        return Results.Ok(await WithElectronic(c, einv, id, ct));
     }
 
     /// <summary>Movimientos de tesorería de una cuenta (no incluye asientos manuales sobre la misma cuenta contable).</summary>

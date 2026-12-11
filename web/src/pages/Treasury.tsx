@@ -1,13 +1,13 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
 import Openings from './Openings'
-import { TreasuryPerms, PAYMENT_METHODS, SUPPLIER_OR_SALE_DOC, type AccountMovements, type AgingRow, type CashAccountDto, type OpenItemDto, type PaymentSummary } from '../api/types'
+import { TreasuryPerms, PAYMENT_METHODS, SUPPLIER_OR_SALE_DOC, PERCEPTION_REGIMES, EDOC_STATUS, type IgvRegimeStatus, type AccountMovements, type AgingRow, type CashAccountDto, type OpenItemDto, type PaymentSummary } from '../api/types'
 
 type Kind = 'receivable' | 'payable'
-type Regime = { retention?: string; perception?: string; certificate?: string }
+type Regime = { retention?: string; perception?: string; certificate?: string; regime?: string }
 const emptyAccount = { code: '', name: '', kind: 'bank', ledgerCode: '104', bankName: '', bankAccount: '' }
 
 export default function Treasury() {
@@ -23,6 +23,9 @@ export default function Treasury() {
   const [acceptCash, setAcceptCash] = useState(false)
   const [reference, setReference] = useState('')
   const [regimes, setRegimes] = useState<Record<string, Regime>>({})
+  const [agent, setAgent] = useState<IgvRegimeStatus>({ retentionAgent: false, perceptionAgent: false, retentionRate: 0.03 })
+  useEffect(() => { api.request<IgvRegimeStatus>('/api/treasury/regimes').then(setAgent).catch(() => {}) }, [api])
+  const [dam, setDam] = useState<{ accountId: string; damNumber: string; amount: string; date: string } | null>(null)
   const [date, setDate] = useState(() => todayPe())
   const [account, setAccount] = useState<typeof emptyAccount | null>(null)
   const [openings, setOpenings] = useState(false)
@@ -72,10 +75,11 @@ export default function Treasury() {
     const p = await api.request<PaymentSummary>('/api/treasury/payments', { method: 'POST', body: {
       date, accountId, method, reference: reference || null, acceptNonDeductible: method === 'cash' && acceptCash, lines: selected.map(([openItemId, v]) => {
         const g = regimeRows.some((i) => i.id === openItemId) ? regimes[openItemId] : undefined
-        return { openItemId, amount: Number(v), retention: Number(g?.retention) || 0, perception: Number(g?.perception) || 0, certificate: g?.certificate || null }
+        return { openItemId, amount: Number(v), retention: Number(g?.retention) || 0, perception: Number(g?.perception) || 0, certificate: g?.certificate || null,
+          perceptionRegime: kind === 'receivable' && Number(g?.perception) > 0 ? g?.regime || '01' : null }
       }) } })
     setAmounts({}); setRegimes({}); setReference(''); setAcceptCash(false); await refresh()
-    setMsg(`${p.flow === 'in' ? 'Cobro' : 'Pago'} ${p.number} registrado por ${fmt(p.amount)}.`)
+    setMsg(`${p.flow === 'in' ? 'Cobro' : 'Pago'} ${p.number} registrado por ${fmt(p.amount)}.${p.electronicNumber ? ` Comprobante ${p.electronicNumber}: ${EDOC_STATUS[p.electronicStatus ?? ''] ?? p.electronicStatus}.` : ''}`)
   }) }
   const saveAccount = (e: FormEvent) => { e.preventDefault(); if (!account) return; void wrap(async () => {
     await api.request('/api/treasury/accounts', { method: 'POST', body: { ...account, bankName: account.bankName || null, bankAccount: account.bankAccount || null, isActive: true } })
@@ -83,8 +87,13 @@ export default function Treasury() {
   }) }
   const showMovements = (a: CashAccountDto) => wrap(async () => setMovements({ name: a.name, data: await api.request<AccountMovements>(`/api/treasury/accounts/${a.id}/movements`) }))
   const reverse = (e: FormEvent) => { e.preventDefault(); if (!reversing) return; void wrap(async () => {
-    await api.request(`/api/treasury/payments/${reversing.id}/reverse`, { method: 'POST', body: { reason } })
+    const p = await api.request<PaymentSummary>(`/api/treasury/payments/${reversing.id}/reverse`, { method: 'POST', body: { reason } })
     setReversing(null); await refresh()
+    if (!p.isReversed) setMsg('Se presentó el resumen de reversiones: el movimiento se revertirá cuando SUNAT/OSE lo acepte (vea «Facturación electrónica»).')
+  }) }
+  const saveDam = (e: FormEvent) => { e.preventDefault(); if (!dam) return; void wrap(async () => {
+    const p = await api.request<PaymentSummary>('/api/treasury/import-perceptions', { method: 'POST', body: { ...dam, amount: Number(dam.amount) } })
+    setDam(null); await refresh(); setMsg(`Percepción de importación registrada (${p.number}).`)
   }) }
   const reconcile = (p: PaymentSummary) => wrap(async () => {
     await api.request(`/api/treasury/payments/${p.id}/reconcile`, { method: 'POST', body: { date: p.reconciledOn ? null : todayPe() } })
@@ -122,13 +131,25 @@ export default function Treasury() {
         {withheld > 0 && <span>Retención de renta {fmt(withheld)}</span>}
         {(withheld > 0 || retention > 0 || perception > 0) && <strong>{kind === 'receivable' ? 'Entra a caja' : 'Sale de caja'} {fmt(Math.abs(total) - withheld - retention + perception)}</strong>}
         {regimeRows.length > 0 && <fieldset style={{ flexBasis: '100%' }}><legend>Retención o percepción del IGV (opcional)</legend>
-          {regimeRows.map((i) => <div key={i.id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-            <span>{i.number}</span>
-            <input inputMode="decimal" placeholder="Retención" value={regimes[i.id]?.retention ?? ''} onChange={(e) => setRegime(i.id, { retention: e.target.value })} aria-label={`Retención ${i.number}`} style={{ width: 100 }} />
-            <button type="button" onClick={() => setRegime(i.id, { retention: String(cents((Number(amounts[i.id]) || 0) * 0.03)), perception: '' })}>3 %</button>
-            <input inputMode="decimal" placeholder="Percepción" value={regimes[i.id]?.perception ?? ''} onChange={(e) => setRegime(i.id, { perception: e.target.value })} aria-label={`Percepción ${i.number}`} style={{ width: 100 }} />
-            <input placeholder="N.º de comprobante" value={regimes[i.id]?.certificate ?? ''} onChange={(e) => setRegime(i.id, { certificate: e.target.value })} maxLength={20} aria-label={`Comprobante ${i.number}`} />
-          </div>)}
+          {regimeRows.map((i) => {
+            const g = regimes[i.id] ?? {}
+            const regime = g.regime || '01'
+            const rate = kind === 'receivable' ? PERCEPTION_REGIMES[regime].rate : null
+            const amount = Number(amounts[i.id]) || 0
+            // Cuando la empresa retiene o percibe, el número del comprobante lo pone el sistema.
+            const own = kind === 'payable' ? Number(g.retention) > 0 && agent.retentionAgent : Number(g.perception) > 0
+            return <div key={i.id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+              <span>{i.number}</span>
+              <input inputMode="decimal" placeholder="Retención" value={g.retention ?? ''} onChange={(e) => setRegime(i.id, { retention: e.target.value })} aria-label={`Retención ${i.number}`} style={{ width: 100 }} />
+              <button type="button" onClick={() => setRegime(i.id, { retention: String(cents(amount * agent.retentionRate)), perception: '' })}>{agent.retentionRate * 100} %</button>
+              <input inputMode="decimal" placeholder="Percepción" value={g.perception ?? ''} onChange={(e) => setRegime(i.id, { perception: e.target.value })} aria-label={`Percepción ${i.number}`} style={{ width: 100 }} />
+              {kind === 'receivable' && agent.perceptionAgent && <>
+                <select value={regime} onChange={(e) => setRegime(i.id, { regime: e.target.value, perception: '' })} aria-label={`Régimen de percepción ${i.number}`}>{Object.entries(PERCEPTION_REGIMES).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select>
+                <button type="button" onClick={() => setRegime(i.id, { perception: String(cents(amount * (rate ?? 0))), retention: '' })}>Percibir</button></>}
+              {own ? <small>El comprobante se emite al registrar.</small>
+                : <input placeholder="N.º de comprobante" value={g.certificate ?? ''} onChange={(e) => setRegime(i.id, { certificate: e.target.value })} maxLength={20} aria-label={`Comprobante ${i.number}`} />}
+            </div>
+          })}
         </fieldset>}
         {kind === 'payable' && method === 'cash' && <label><input type="checkbox" checked={acceptCash} onChange={(e) => setAcceptCash(e.target.checked)} /> Pagar en efectivo aunque supere el umbral de bancarización (sin deducción ni crédito fiscal)</label>}
         <button>Registrar {kind === 'receivable' ? 'cobro' : 'pago'}</button>
@@ -139,14 +160,23 @@ export default function Treasury() {
         <tbody>{aging.data.map((a) => <tr key={a.partnerId}><td>{a.partnerName}</td><td>{fmt(a.current)}</td><td>{fmt(a.days1To30)}</td><td>{fmt(a.days31To60)}</td><td>{fmt(a.days61To90)}</td><td>{fmt(a.over90)}</td><td><strong>{fmt(a.total)}</strong></td></tr>)}</tbody></table>
 
       <h3>{kind === 'receivable' ? 'Cobros' : 'Pagos'} registrados</h3>
-      <table><thead><tr><th>Número</th><th>Fecha</th><th>Tercero</th><th>Cuenta</th><th>Importe</th><th>Asiento</th><th>Conciliado</th><th /></tr></thead>
-        <tbody>{payments.data.map((p) => <tr key={p.id}><td>{p.number}</td><td>{p.date}</td><td>{p.partnerName}</td><td>{p.accountName}</td><td>{fmt(p.amount)}</td><td>{p.journalNumber}</td><td>{p.reconciledOn ?? '—'}</td>
+      <table><thead><tr><th>Número</th><th>Fecha</th><th>Tercero</th><th>Cuenta</th><th>Importe</th><th>Asiento</th><th>Retención / percepción</th><th>Conciliado</th><th /></tr></thead>
+        <tbody>{payments.data.map((p) => <tr key={p.id}><td>{p.number}</td><td>{p.date}</td><td>{p.partnerName}</td><td>{p.accountName}</td><td>{fmt(p.amount)}</td><td>{p.journalNumber}</td><td>{p.electronicNumber ? `${p.electronicNumber} (${p.isReversed && p.electronicStatus === 'accepted' ? 'Anulado' : EDOC_STATUS[p.electronicStatus ?? ''] ?? p.electronicStatus})` : '—'}</td><td>{p.reconciledOn ?? '—'}</td>
           <td style={{ display: 'flex', gap: 4 }}>{p.isReversed ? 'Revertido' : <>
             {can(TreasuryPerms.Reconcile) && <button onClick={() => void reconcile(p)}>{p.reconciledOn ? 'Desconciliar' : 'Conciliar'}</button>}
             {can(TreasuryPerms.Reverse) && !p.reconciledOn && <button onClick={() => { setReversing(p); setReason('') }}>Revertir</button>}</>}</td></tr>)}</tbody></table>
       {reversing && <form onSubmit={reverse} style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
         <input placeholder={`Motivo para revertir ${reversing.number}`} value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={200} required style={{ flex: 1 }} />
         <button>Confirmar reversa</button><button type="button" onClick={() => setReversing(null)}>Cancelar</button></form>}
+
+      {kind === 'payable' && can(TreasuryPerms.Pay) && (dam
+        ? <form onSubmit={saveDam} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
+          <input placeholder="Número de DAM" value={dam.damNumber} onChange={(e) => setDam({ ...dam, damNumber: e.target.value })} minLength={3} maxLength={40} required />
+          <input inputMode="decimal" placeholder="Percepción pagada" value={dam.amount} onChange={(e) => setDam({ ...dam, amount: e.target.value })} required />
+          <select value={dam.accountId} onChange={(e) => setDam({ ...dam, accountId: e.target.value })} required aria-label="Cuenta del pago"><option value="">Caja o banco…</option>{accounts.data.filter((a) => a.isActive).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>
+          <input type="date" value={dam.date} onChange={(e) => setDam({ ...dam, date: e.target.value })} required aria-label="Fecha de pago" />
+          <button>Registrar percepción de importación</button><button type="button" onClick={() => setDam(null)}>Cancelar</button></form>
+        : <button onClick={() => setDam({ accountId: '', damNumber: '', amount: '', date: todayPe() })}>Percepción de importación…</button>)}
 
       <h3>Caja y bancos</h3>
       <table><thead><tr><th>Código</th><th>Nombre</th><th>Cuenta contable</th><th>Número</th><th /></tr></thead>

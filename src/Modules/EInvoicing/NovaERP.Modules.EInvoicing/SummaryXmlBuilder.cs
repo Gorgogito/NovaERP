@@ -6,7 +6,7 @@ namespace NovaERP.Modules.EInvoicing;
 
 /// <summary>Datos de un comprobante que viajan en el resumen diario (se guardan al generarlo).</summary>
 public sealed record SummaryData(string CustomerDocType, string CustomerDocNumber, string Currency, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total,
-    string? RefDocTypeCode = null, string? RefNumber = null, decimal IgvRate = 0.18m);
+    string? RefDocTypeCode = null, string? RefNumber = null, decimal IgvRate = 0.18m, PerceptionData? Perception = null);
 
 /// <summary>Línea del resumen: Condition según el catálogo 19 (1 adicionar, 3 anulado).</summary>
 public sealed record SummaryLine(string DocTypeCode, string Number, int Condition, SummaryData Data);
@@ -27,7 +27,7 @@ public static class SummaryXmlBuilder
     public const int MaxLines = 500;
 
     public static string Code(string kind, DateOnly issueDate, int seq) =>
-        $"{(kind == BatchKinds.Summary ? "RC" : "RA")}-{issueDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{seq}";
+        $"{kind switch { BatchKinds.Summary => "RC", BatchKinds.Reversal => "RR", _ => "RA" }}-{issueDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{seq}";
 
     private static string Date(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     private static string N(decimal v) => decimal.Round(v, 2, MidpointRounding.AwayFromZero).ToString("0.00", CultureInfo.InvariantCulture);
@@ -82,6 +82,13 @@ public static class SummaryXmlBuilder
             if (d.RefNumber is not null)
                 line.Add(new XElement(Cac + "BillingReference", new XElement(Cac + "InvoiceDocumentReference",
                     new XElement(Cbc + "ID", d.RefNumber), new XElement(Cbc + "DocumentTypeCode", d.RefDocTypeCode))));
+            if (d.Perception is { } per)
+                line.Add(new XElement(Sac + "SUNATPerceptionSummaryDocumentReference",
+                    new XElement(Sac + "SUNATPerceptionSystemCode", per.Regime),
+                    new XElement(Sac + "SUNATPerceptionPercent", N(per.Rate * 100m)),
+                    Amount(Cbc + "TotalInvoiceAmount", per.Amount, "PEN"),
+                    Amount(Sac + "SUNATTotalCashed", d.Total + per.Amount, "PEN"),
+                    Amount(Cbc + "TaxableAmount", per.Base, "PEN")));
             line.Add(new XElement(Cac + "Status", new XElement(Cbc + "ConditionCode", l.Condition)),
                 Amount(Sac + "TotalAmount", d.Total, d.Currency));
             foreach (var (amount, code) in new[] { (d.Taxable, "01"), (d.Exempt, "02"), (d.Unaffected, "03") })

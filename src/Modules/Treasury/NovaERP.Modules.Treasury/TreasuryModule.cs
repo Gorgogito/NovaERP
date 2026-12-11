@@ -15,6 +15,7 @@ public sealed class TreasuryModule : IModule
     {
         services.AddSingleton(new TenantMigrationSet("treasury", typeof(TreasuryModule).Assembly, "NovaERP.Modules.Treasury.Migrations.Tenant"));
         services.AddSingleton<IOpenItems, OpenItems>();
+        services.AddSingleton<NovaERP.Modules.EInvoicing.Contracts.IVoidingListener, TreasuryVoidingListener>();
         services.AddSingleton(new ModulePermissions(Name, TreasuryPermissions.All));
         var policies = services.AddAuthorizationBuilder();
         foreach (var p in TreasuryPermissions.All)

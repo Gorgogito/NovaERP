@@ -320,7 +320,9 @@ internal sealed partial class ElectronicInvoicingService
             await r.ReadAsync(ct);
             issued = r.GetFieldValue<DateOnly>(0); acceptedOn = PeruTime.DateOf(r.GetFieldValue<DateTimeOffset>(1)); series = r.GetString(2); number = r.GetInt64(3); summary = r.IsDBNull(4) ? null : r.GetString(4);
         }
-        if (Today.DayNumber - (issued >= FromGeneration ? issued : acceptedOn).DayNumber > VoidingDays)
+        // Retenciones y percepciones se revierten con su propio resumen (RR), sin el plazo de las facturas.
+        var reversal = doc.DocTypeCode is WithholdingDocTypes.Retention or WithholdingDocTypes.Perception;
+        if (!reversal && Today.DayNumber - (issued >= FromGeneration ? issued : acceptedOn).DayNumber > VoidingDays)
             return new(null, $"Pasó el plazo de {VoidingDays} días para anular: corrija con una nota de crédito.");
 
         // Boletas y sus notas: resumen diario con estado «anulado». Facturas y sus notas: comunicación de baja.
@@ -329,7 +331,7 @@ internal sealed partial class ElectronicInvoicingService
                 code => SummaryXmlBuilder.DailySummary(code, issued, Today, PartyOf(issuer),
                     [new SummaryLine(doc.DocTypeCode, doc.Number, 3, System.Text.Json.JsonSerializer.Deserialize<SummaryData>(summary!, Json)!)]),
                 [(doc.Id, 3, reason)], userId, ct)
-            : await InsertBatchAsync(c, tx, BatchKinds.Voided, issued,
+            : await InsertBatchAsync(c, tx, reversal ? BatchKinds.Reversal : BatchKinds.Voided, issued,
                 code => SummaryXmlBuilder.VoidedDocuments(code, issued, Today, PartyOf(issuer), [new VoidedLine(doc.DocTypeCode, series, number, reason)]),
                 [(doc.Id, 3, reason)], userId, ct);
         return new(batchId, null);

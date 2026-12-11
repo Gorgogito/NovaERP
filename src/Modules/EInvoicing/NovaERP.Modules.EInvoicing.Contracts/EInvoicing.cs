@@ -21,7 +21,7 @@ public sealed record EInvoiceLine(int LineNo, string ItemCode, string Descriptio
 /// <summary>Datos de un comprobante listos para generar el XML UBL 2.1 (factura 01 o boleta 03).</summary>
 public sealed record EInvoiceData(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime, DateOnly? DueDate,
     string Currency, string OperationType, EInvoiceParty Issuer, EInvoiceParty Customer, decimal IgvRate,
-    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines, NoteReference? Reference = null, DetractionData? Detraction = null)
+    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines, NoteReference? Reference = null, DetractionData? Detraction = null, PerceptionData? Perception = null)
 {
     public string DisplayNumber => $"{Series}-{Number:00000000}";
 }
@@ -55,7 +55,7 @@ public sealed record OseTicket(bool Delivered, string? Ticket, string? Transport
 /// <summary>StatusCode: "0" procesado, "98" en proceso, "99" procesado con errores (manual del programador, docs/09).</summary>
 public sealed record OseStatus(bool Delivered, string? StatusCode, byte[]? ReceiptZip, string? TransportError);
 
-public static class BatchKinds { public const string Summary = "summary", Voided = "voided"; }
+public static class BatchKinds { public const string Summary = "summary", Voided = "voided", Reversal = "reversal"; }
 public static class BatchStatuses { public const string Pending = "pending", Sent = "sent", Accepted = "accepted", Rejected = "rejected", SendError = "send_error"; }
 
 /// <summary>Envío agrupado: resumen diario de boletas (RC) o comunicación de baja (RA).</summary>
@@ -69,7 +69,19 @@ public static class EDocStatuses { public const string Pending = "pending", Acce
 /// <summary>Comprobante a generar (sin el emisor: lo aporta el módulo desde sus datos de configuración).</summary>
 public sealed record EInvoiceRequest(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime, DateOnly? DueDate, string Currency, string OperationType,
     EInvoiceParty Customer, decimal IgvRate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines,
-    NoteReference? Reference = null, DetractionData? Detraction = null);
+    NoteReference? Reference = null, DetractionData? Detraction = null, PerceptionData? Perception = null);
+
+/// <summary>Percepción cobrada en la propia venta al contado (catálogo 53 para el código del cargo; Regime es el del catálogo 22).</summary>
+public sealed record PerceptionData(string Regime, string ChargeCode, decimal Rate, decimal Base, decimal Amount);
+
+public static class WithholdingDocTypes { public const string Retention = "20", Perception = "40"; }
+
+/// <summary>Comprobante cancelado que sustenta una retención o percepción. Paid = importe cancelado sin la retención ni la percepción.</summary>
+public sealed record WithholdingLine(string DocTypeCode, string Number, DateOnly IssueDate, decimal Total, int PaymentNumber, decimal Paid, decimal Amount);
+
+/// <summary>Comprobante de retención (20) o de percepción (40). Receiver = proveedor retenido o cliente percibido.</summary>
+public sealed record WithholdingRequest(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime,
+    EInvoiceParty Receiver, string RegimeCode, decimal Rate, IReadOnlyList<WithholdingLine> Lines);
 
 /// <param name="SourceId">Documento de ventas que lo originó (factura, boleta o nota).</param>
 /// <param name="Delivery">"direct" (envío individual) o "summary" (se informa en el resumen diario).</param>
@@ -102,6 +114,10 @@ public interface IElectronicInvoicing
     Task<IReadOnlyDictionary<Guid, string>> StatusesAsync(NpgsqlConnection c, IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
     /// <summary>Genera y guarda el XML UBL del comprobante dentro de la transacción del documento (queda en estado pendiente de envío).</summary>
     Task<PrepareResult> PrepareAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid invoiceId, EInvoiceRequest request, CancellationToken ct = default);
+    /// <summary>Igual que <see cref="PrepareAsync"/>, para un comprobante de retención o percepción.</summary>
+    Task<PrepareResult> PrepareWithholdingAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, WithholdingRequest request, CancellationToken ct = default);
+    /// <summary>Deja sin efecto un comprobante que nunca se envió. Devuelve el motivo si ya no es posible.</summary>
+    Task<string?> DiscardUnsentAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid sourceId, string reason, CancellationToken ct = default);
     /// <summary>Firma (si falta) y envía al OSE. Nunca lanza por fallas del OSE: el resultado queda en el estado del documento.</summary>
     Task<ElectronicDocInfo?> SendAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default);
     Task<ElectronicDocInfo?> GetAsync(NpgsqlConnection c, Guid invoiceId, CancellationToken ct = default);

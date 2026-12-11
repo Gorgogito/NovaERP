@@ -8,15 +8,15 @@ internal sealed class OpenItems : IOpenItems
     public async Task AddAsync(NpgsqlConnection c, NpgsqlTransaction tx, OpenItemDraft i, CancellationToken ct = default)
     {
         await using var cmd = new NpgsqlCommand("""
-            insert into treasury.open_items(id, source_id, kind, partner_id, partner_name, doc_type, number, issue_date, due_date, amount, account_code, party_doc_type, party_doc_number, withholding_rate, withholding_account, detraction_amount)
-            values (@id, @s, @k, @p, @pn, @dt, @n, @d, @due, @a, @acc, @pt, @pd, @wr, @wa, @det)
+            insert into treasury.open_items(id, source_id, kind, partner_id, partner_name, doc_type, number, issue_date, due_date, amount, account_code, party_doc_type, party_doc_number, withholding_rate, withholding_account, detraction_amount, perception_amount)
+            values (@id, @s, @k, @p, @pn, @dt, @n, @d, @due, @a, @acc, @pt, @pd, @wr, @wa, @det, @per)
             """, c, tx);
         cmd.Parameters.AddWithValue("id", Guid.NewGuid()); cmd.Parameters.AddWithValue("s", i.SourceId); cmd.Parameters.AddWithValue("k", i.Kind);
         cmd.Parameters.AddWithValue("p", i.PartnerId); cmd.Parameters.AddWithValue("pn", i.PartnerName); cmd.Parameters.AddWithValue("dt", i.DocType);
         cmd.Parameters.AddWithValue("n", i.Number); cmd.Parameters.AddWithValue("d", i.IssueDate); cmd.Parameters.AddWithValue("due", i.DueDate);
         cmd.Parameters.AddWithValue("a", i.Amount); cmd.Parameters.AddWithValue("acc", i.AccountCode);
         cmd.Parameters.AddWithValue("pt", (object?)i.PartyDocType ?? DBNull.Value); cmd.Parameters.AddWithValue("pd", (object?)i.PartyDocNumber ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("det", i.DetractionAmount); cmd.Parameters.AddWithValue("wr", i.WithholdingRate); cmd.Parameters.AddWithValue("wa", (object?)i.WithholdingAccount ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("per", i.PerceptionAmount); cmd.Parameters.AddWithValue("det", i.DetractionAmount); cmd.Parameters.AddWithValue("wr", i.WithholdingRate); cmd.Parameters.AddWithValue("wa", (object?)i.WithholdingAccount ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

@@ -94,7 +94,7 @@ export default function EInvoicing() {
         <input placeholder={`Motivo para excluir ${excluding.number}`} value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={100} required style={{ flex: 1 }} />
         <button>Marcar como rechazada</button><button type="button" onClick={() => setExcluding(null)}>Cancelar</button></form>}
       <h3>Resúmenes diarios y bajas</h3>
-      <p><small>Las boletas y sus notas se informan juntas, por fecha de emisión (RC). Las bajas de facturas se comunican aparte (RA).</small></p>
+      <p><small>Las boletas y sus notas se informan juntas, por fecha de emisión (RC). Las bajas de facturas se comunican aparte (RA) y las reversiones de retenciones y percepciones, en su resumen (RR).</small></p>
       {can(EInvPerms.Send) && <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
         <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Fecha de emisión de las boletas" />
         <button onClick={() => void summarize()}>Generar y enviar resumen</button></div>}

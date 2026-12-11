@@ -110,8 +110,8 @@ internal static partial class Endpoints
         var (issue, dateError) = ReissueDate(r.IssueDate, old.IssueDate);
         if (dateError is not null) return Problem(400, dateError);
 
-        Guid orderId, partnerId; DetractionData? detraction; DateOnly oldDue; decimal taxable, exempt, unaffected, igv, total, igvRate;
-        await using (var q = new NpgsqlCommand("select i.order_id, i.partner_id, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, o.igv_rate, i.detraction_code, i.detraction_percent, i.detraction_amount, i.detraction_details::text from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c, tx))
+        Guid orderId, partnerId; DetractionData? detraction; PerceptionData? perception; DateOnly oldDue; decimal taxable, exempt, unaffected, igv, total, igvRate;
+        await using (var q = new NpgsqlCommand("select i.order_id, i.partner_id, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, o.igv_rate, i.detraction_code, i.detraction_percent, i.detraction_amount, i.detraction_details::text, i.perception_regime, i.perception_rate, i.perception_amount from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c, tx))
         {
             q.Parameters.AddWithValue("id", id);
             await using var rd = await q.ExecuteReaderAsync(ct);
@@ -121,10 +121,12 @@ internal static partial class Endpoints
             detraction = rd.IsDBNull(9) ? null
                 : rd.IsDBNull(12) ? new(rd.GetString(9), rd.GetDecimal(10), rd.GetDecimal(11))
                 : JsonSerializer.Deserialize<DetractionData>(rd.GetString(12));
+            perception = rd.IsDBNull(13) ? null : new(rd.GetString(13), PerceptionRegimes.Find(rd.GetString(13))!.ChargeCode, rd.GetDecimal(14), total, rd.GetDecimal(15));
         }
         if (detraction is not null && isBoleta) return Problem(409, "El comprobante tiene detracción: reemítalo con serie de factura.");
         var due = r.DueDate ?? (oldDue < issue ? issue : oldDue);
         if (due < issue) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
+        if (perception is not null && due != issue) return Problem(409, "El comprobante lleva percepción: reemítalo al contado (vencimiento igual a la emisión).");
 
         // Se toman los datos actuales del cliente: lo habitual es reemitir después de corregirlos.
         var p = await partners.GetAsync(c, partnerId, ct);
@@ -153,9 +155,9 @@ internal static partial class Endpoints
         var newId = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
             insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
-                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, replaces_id, operation_date, detraction_code, detraction_percent, detraction_amount, detraction_details)
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, replaces_id, operation_date, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount)
             select @new, @num, order_id, partner_id, @pn, @pdt, @pdn, @d, @due, taxable, exempt, unaffected, igv, total,
-                   cost_of_sales, @je, @jn, inventory_movement_id, inventory_number, @by, @dtc, id, @op, detraction_code, detraction_percent, detraction_amount, detraction_details
+                   cost_of_sales, @je, @jn, inventory_movement_id, inventory_number, @by, @dtc, id, @op, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount
             from sales.invoices where id = @id
             """, c, tx))
         {
@@ -176,9 +178,9 @@ internal static partial class Endpoints
         }
 
         var lines = await Store.LinesAsync(c, tx, orderId, ct);
-        var prep = await einv.PrepareAsync(c, tx, newId, new(docCode, seriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
+        var prep = await einv.PrepareAsync(c, tx, newId, new(docCode, seriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", perception is not null ? "2001" : Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
             new(p.DocType, string.IsNullOrWhiteSpace(p.DocNumber) ? "-" : p.DocNumber, p.Name), igvRate, taxable, exempt, unaffected, igv, total, due > issue,
-            lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction), ct);
+            lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction, Perception: perception), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
         // El saldo (y lo ya cobrado) pasa al comprobante nuevo.
         await openItems.ReplaceAsync(c, tx, id, new(newId, docCode, number, issue, due, p.Name, p.DocType, p.DocNumber), ct);

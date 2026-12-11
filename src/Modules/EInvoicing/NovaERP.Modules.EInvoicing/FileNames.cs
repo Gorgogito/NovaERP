@@ -5,7 +5,7 @@ namespace NovaERP.Modules.EInvoicing;
 /// <summary>Nombre de archivo XML/ZIP de un comprobante: RUC-TT-SSSS-CCCCCCCC (manual del programador de SUNAT, docs/09).</summary>
 public static partial class FileNames
 {
-    [GeneratedRegex(@"^(\d{11})-(01|03|07|08)-([A-Z0-9]{4})-(\d{1,8})$")] private static partial Regex Pattern();
+    [GeneratedRegex(@"^(\d{11})-(01|03|07|08|20|40)-([A-Z0-9]{4})-(\d{1,8})$")] private static partial Regex Pattern();
 
     public static string Base(string ruc, string typeCode, string series, long number) => $"{ruc}-{typeCode}-{series}-{number:00000000}";
     public static string Xml(string baseName) => baseName + ".xml";
@@ -14,11 +14,11 @@ public static partial class FileNames
 
     public sealed record Parts(string Ruc, string TypeCode, string Series, long Number);
 
-    [GeneratedRegex(@"^(\d{11})-(RC|RA)-(\d{8})-(\d{1,5})$")] private static partial Regex BatchPattern();
+    [GeneratedRegex(@"^(\d{11})-(RC|RA|RR)-(\d{8})-(\d{1,5})$")] private static partial Regex BatchPattern();
 
     public sealed record BatchParts(string Ruc, string Kind, string Date, int Seq);
 
-    /// <summary>Nombre de un resumen diario (RC) o comunicación de baja (RA).</summary>
+    /// <summary>Nombre de un resumen diario (RC), comunicación de baja (RA) o resumen de reversiones (RR).</summary>
     public static BatchParts? ParseBatch(string baseName)
     {
         var m = BatchPattern().Match(baseName);

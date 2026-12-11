@@ -109,7 +109,7 @@ public sealed class OseEmulatorGateway : IOseGateway
     private (string Code, string Description) ValidateBatch(string zipFileName, byte[] zip)
     {
         var name = FileNames.ParseBatch(Path.GetFileNameWithoutExtension(zipFileName));
-        if (name is null || !zipFileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return ("EMU-002", "Nombre de archivo inválido; formato esperado RUC-RC|RA-AAAAMMDD-n.zip.");
+        if (name is null || !zipFileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return ("EMU-002", "Nombre de archivo inválido; formato esperado RUC-RC|RA|RR-AAAAMMDD-n.zip.");
         var (doc, xml, code, description) = Open(zipFileName, zip);
         if (doc is null) return (code, description);
         var (_, sigError) = XmlSigner.Verify(xml);
@@ -124,10 +124,63 @@ public sealed class OseEmulatorGateway : IOseGateway
         if (!TryDate(root.Element(Cbc + "ReferenceDate"), out var reference) || !TryDate(root.Element(Cbc + "IssueDate"), out var issue)) return ("EMU-028", "Fecha inválida.");
         if (issue.ToString("yyyyMMdd", CultureInfo.InvariantCulture) != name.Date) return ("EMU-062", "La fecha del identificador no es la de generación.");
         if (reference > issue) return ("EMU-063", "La fecha de los comprobantes no puede ser posterior a la del envío.");
-        return name.Kind == "RC" ? SummaryRules(root, name.Ruc) : VoidedRules(root, name.Ruc);
+        return name.Kind == "RC" ? SummaryRules(root, name.Ruc) : VoidedRules(root, name.Ruc, name.Kind == "RR");
     }
 
     private static bool TryDate(XElement? e, out DateOnly date) => DateOnly.TryParseExact(V(e), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+
+    /// <summary>Reglas de las hojas de retenciones y percepciones (sumas, tasa del régimen, importes por documento). No hay XSD que aplicar.</summary>
+    private (string, string) WithholdingRules(XDocument doc, byte[] xml, FileNames.Parts parts)
+    {
+        var (_, sigError) = XmlSigner.Verify(xml);
+        if (sigError is not null) return ("EMU-012", sigError);
+        var retention = parts.TypeCode == "20";
+        var word = retention ? "Retention" : "Perception";
+        var sac = SummaryXmlBuilder.Sac;
+        var root = doc.Root!;
+        if (root.Name != (retention ? WithholdingXmlBuilder.Retention : WithholdingXmlBuilder.Perception) + word) return ("EMU-020", "El tipo de documento del XML no coincide con el nombre del archivo.");
+        if (parts.Series[0] != (retention ? 'R' : 'P')) return ("EMU-080", "La serie no corresponde al tipo de comprobante.");
+        if (V(root.Element(Cbc + "ID")) != $"{parts.Series}-{parts.Number}") return ("EMU-021", "La numeración del XML no coincide con el nombre del archivo.");
+        string Id(string party) => V(root.Element(Cac + party)?.Element(Cac + "PartyIdentification")?.Element(Cbc + "ID"));
+        if (Id("AgentParty") != parts.Ruc) return ("EMU-024", "El RUC del emisor no coincide con el del nombre del archivo.");
+        if (Id("ReceiverParty").Length == 0 || Id("ReceiverParty") == parts.Ruc) return ("EMU-081", "El receptor es obligatorio y no puede ser el emisor.");
+
+        var rate = D(root.Element(sac + $"SUNAT{word}Percent"));
+        var expected = (retention, V(root.Element(sac + $"SUNAT{word}SystemCode"))) switch { (true, "01") => 3m, (true, "02") => 6m, (false, "01") => 2m, (false, "02") => 1m, (false, "03") => 0.5m, _ => -1m };
+        if (rate != expected) return ("EMU-082", "La tasa no corresponde al régimen.");
+        var lines = root.Elements(sac + $"SUNAT{word}DocumentReference").ToList();
+        if (lines.Count == 0) return ("EMU-083", "Falta el documento relacionado.");
+        decimal total = 0, net = 0;
+        foreach (var l in lines)
+        {
+            var info = l.Element(sac + $"SUNAT{word}Information");
+            var paid = D(l.Element(Cac + "Payment")?.Element(Cbc + "PaidAmount"));
+            var amount = D(info?.Element(sac + $"SUNAT{word}Amount"));
+            var lineNet = D(info?.Element(sac + (retention ? "SUNATNetTotalPaid" : "SUNATNetTotalCashed")));
+            if (Math.Abs(amount - paid * rate / 100m) > 1m || Math.Abs(lineNet - (retention ? paid - amount : paid + amount)) > 1m)
+                return ("EMU-084", "Los importes del documento relacionado no son correctos.");
+            total += amount; net += lineNet;
+        }
+        if (total != D(root.Element(Cbc + "TotalInvoiceAmount")) || net != D(root.Element(sac + (retention ? "SUNATTotalPaid" : "SUNATTotalCashed"))))
+            return ("EMU-085", "Los totales no son la suma de los documentos relacionados.");
+        return ("0", $"El comprobante de {(retention ? "retención" : "percepción")} ha sido aceptado");
+    }
+
+    /// <summary>Percepción en la venta al contado: reglas 2798, 3093, 3233, 3308, 3309 y 3330 de la hoja de factura.</summary>
+    private static (string, string)? PerceptionRules(XElement inv, bool perceived)
+    {
+        var charge = inv.Elements(Cac + "AllowanceCharge").FirstOrDefault(a => V(a.Element(Cbc + "AllowanceChargeReasonCode")) is "51" or "52" or "53");
+        var terms = inv.Elements(Cac + "PaymentTerms").FirstOrDefault(t => V(t.Element(Cbc + "ID")) == "Percepcion");
+        if (!perceived) return charge is null && terms is null ? null : ("EMU-090", "La percepción solo se consigna en la operación 2001.");
+        if (charge is null || terms is null) return ("EMU-091", "La operación 2001 exige el cargo de percepción y el total con percepción.");
+        if (!inv.Elements(Cac + "PaymentTerms").Any(t => V(t.Element(Cbc + "PaymentMeansID")) == "Contado")) return ("EMU-092", "La percepción en el comprobante solo aplica al contado.");
+        var amount = D(charge.Element(Cbc + "Amount"));
+        var baseAmount = D(charge.Element(Cbc + "BaseAmount"));
+        if (V(charge.Element(Cbc + "ChargeIndicator")) != "true" || baseAmount <= 0 || Math.Abs(amount - baseAmount * D(charge.Element(Cbc + "MultiplierFactorNumeric"))) > 1m)
+            return ("EMU-093", "El monto de la percepción no corresponde a su base y tasa.");
+        var payable = D(inv.Element(Cac + "LegalMonetaryTotal")?.Element(Cbc + "PayableAmount"));
+        return Math.Abs(D(terms.Element(Cbc + "Amount")) - payable - amount) > 1m ? ("EMU-094", "El total con percepción no es el importe más la percepción.") : null;
+    }
 
     private (string, string) SummaryRules(XElement root, string ruc)
     {
@@ -160,7 +213,7 @@ public sealed class OseEmulatorGateway : IOseGateway
         return ("0", "El resumen diario ha sido aceptado");
     }
 
-    private (string, string) VoidedRules(XElement root, string ruc)
+    private (string, string) VoidedRules(XElement root, string ruc, bool reversal)
     {
         var sac = SummaryXmlBuilder.Sac;
         var lines = root.Elements(sac + "VoidedDocumentsLine").ToList();
@@ -170,7 +223,12 @@ public sealed class OseEmulatorGateway : IOseGateway
         {
             var type = V(l.Element(Cbc + "DocumentTypeCode")); var series = V(l.Element(sac + "DocumentSerialID"));
             // Las boletas y sus notas se anulan solo por el resumen diario (R.S. 000048-2026).
-            if (type is not ("01" or "07" or "08") || series.Length != 4 || series[0] != 'F') return ("EMU-071", "La comunicación de baja solo admite facturas y sus notas (serie F).");
+            if (reversal)
+            {
+                if (!((type == "20" && series.StartsWith('R')) || (type == "40" && series.StartsWith('P'))) || series.Length != 4)
+                    return ("EMU-071", "El resumen de reversiones solo admite retenciones (serie R) y percepciones (serie P).");
+            }
+            else if (type is not ("01" or "07" or "08") || series.Length != 4 || series[0] != 'F') return ("EMU-071", "La comunicación de baja solo admite facturas y sus notas (serie F).");
             if (!long.TryParse(V(l.Element(sac + "DocumentNumberID")), out var n) || n < 1 || n > 99_999_999) return ("EMU-066", "Correlativo inválido en una línea de la baja.");
             if (V(l.Element(sac + "VoidReasonDescription")).Length == 0) return ("EMU-072", "La baja debe indicar el motivo.");
             keys.Add($"{ruc}-{type}-{series}-{n:00000000}");
@@ -193,6 +251,8 @@ public sealed class OseEmulatorGateway : IOseGateway
         var (doc, xml, openCode, openError) = Open(zipFileName, zip);
         if (doc is null) return (openCode, openError);
         
+        if (parts.TypeCode is "20" or "40") return WithholdingRules(doc, xml, parts);
+
         var expectedRoot = parts.TypeCode switch { "07" => UblInvoiceBuilder.Credit + "CreditNote", "08" => UblInvoiceBuilder.Debit + "DebitNote", _ => UblInvoiceBuilder.Inv + "Invoice" };
         if (doc.Root!.Name != expectedRoot) return ("EMU-020", "El tipo de documento del XML no coincide con el nombre del archivo.");
 
@@ -255,10 +315,11 @@ public sealed class OseEmulatorGateway : IOseGateway
         if (!isNote)
         {
             var operation = inv.Element(Cbc + "InvoiceTypeCode")?.Attribute("listID")?.Value;
-            if (operation is not ("0101" or "1001" or "1002" or "1004"))
-                return ("EMU-032", "Tipo de operación no soportado por el emulador (0101 venta interna; 1001, 1002 o 1004 con detracción).");
+            if (operation is not ("0101" or "1001" or "1002" or "1004" or "2001"))
+                return ("EMU-032", "Tipo de operación no soportado por el emulador (0101 venta interna; 1001, 1002 o 1004 con detracción; 2001 con percepción).");
+            if (PerceptionRules(inv, operation == "2001") is { } perceptionError) return perceptionError;
             var terms = inv.Elements(Cac + "PaymentTerms").FirstOrDefault(t => V(t.Element(Cbc + "ID")) == "Detraccion");
-            if ((operation != "0101") != (terms is not null)) return ("EMU-033", "La detracción y los tipos de operación 1001, 1002 y 1004 van juntos.");
+            if ((operation is "1001" or "1002" or "1004") != (terms is not null)) return ("EMU-033", "La detracción y los tipos de operación 1001, 1002 y 1004 van juntos.");
             if (terms is not null)
             {
                 var account = inv.Elements(Cac + "PaymentMeans").FirstOrDefault(m => V(m.Element(Cbc + "ID")) == "Detraccion")?.Element(Cac + "PayeeFinancialAccount");

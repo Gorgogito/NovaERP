@@ -71,7 +71,7 @@ public sealed record OrderDto(Guid Id, string Number, string DocType, string Sta
 public sealed record OrderSummary(Guid Id, string Number, string DocType, string Status, string PartnerName, DateOnly IssueDate, decimal Total);
 
 public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate, string? DetractionCode = null,
-    HydrobiologicalData? Fishing = null, CargoTransportData? Cargo = null);
+    HydrobiologicalData? Fishing = null, CargoTransportData? Cargo = null, string? PerceptionRegime = null);
 public sealed record InvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal CostValue);
 public sealed record ElectronicStatusDto(Guid DocumentId, string Status, string? ResponseCode, string? ResponseDescription, string? Environment, int Attempts, string? LastError, DateTimeOffset? VoidedAt = null, bool VoidPending = false);
 public sealed record VoidRequest(string Reason);
@@ -81,7 +81,7 @@ public sealed record InvoiceDto(Guid Id, string DocTypeCode, string Number, Guid
     decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines, ElectronicStatusDto? Electronic = null, IReadOnlyList<NoteSummary>? Notes = null,
     bool Reverted = false,                                                               // anulado, revertido o reemplazado
     DateOnly? OperationDate = null, string? ReplacesNumber = null, string? ReplacedByNumber = null,
-    string? DetractionCode = null, decimal DetractionAmount = 0);
+    string? DetractionCode = null, decimal DetractionAmount = 0, decimal PerceptionAmount = 0);
 public sealed record InvoiceSummary(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, decimal Total);
 
 /// <summary>Motivos admitidos de notas de crédito (catálogo 09) y débito (catálogo 10). Los demás motivos aún no se soportan.</summary>

@@ -113,6 +113,8 @@ internal static partial class SettingsEndpoints
                 return Results.Ok(await SettingsStore.GetSeriesAsync(c, id, ctx.RequestAborted));
             })).RequireAuthorization(Manage);
 
+        TaxRegistryEndpoints.Map(app, Read, Manage);
+
         // ---------- parámetros con vigencia ----------
         app.MapGet("/api/parameters", (HttpContext ctx, TenantConnections tc, string? key) =>
             IdentityEndpoints.Db(ctx, tc, async c => Results.Ok(await SettingsStore.ParametersAsync(c, key, ctx.RequestAborted)))).RequireAuthorization(Read);

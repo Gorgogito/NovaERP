@@ -80,6 +80,7 @@ public static class UblInvoiceBuilder
         if (!isNote) root.Add(new XElement(Cbc + "InvoiceTypeCode", new XAttribute("listID", d.OperationType), d.DocTypeCode));
         root.Add(
             new XElement(Cbc + "Note", new XAttribute("languageLocaleID", "1000"), AmountInWords.Of(d.Total, cur)),
+            d.Perception is null ? null : new XElement(Cbc + "Note", new XAttribute("languageLocaleID", "2000"), "COMPROBANTE DE PERCEPCION"),
             d.Detraction is null ? null : new XElement(Cbc + "Note", new XAttribute("languageLocaleID", "2006"), "Operación sujeta a detracción"),
             new XElement(Cbc + "DocumentCurrencyCode", cur),
             new XElement(Cbc + "LineCountNumeric", d.Lines.Count));
@@ -118,6 +119,14 @@ public static class UblInvoiceBuilder
                 new XElement(Cbc + "PaymentDueDate", dd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))));
         }
         else root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "FormaPago"), new XElement(Cbc + "PaymentMeansID", "Contado")));
+
+        // Percepción cobrada en la venta al contado (reglas 3093, 3309 y 3330): total con percepción y cargo global del catálogo 53.
+        if (!isNote && d.Perception is { } per)
+        {
+            root.Add(new XElement(Cac + "PaymentTerms", new XElement(Cbc + "ID", "Percepcion"), Amount(Cbc + "Amount", d.Total + per.Amount, cur)));
+            root.Add(new XElement(Cac + "AllowanceCharge", new XElement(Cbc + "ChargeIndicator", "true"), new XElement(Cbc + "AllowanceChargeReasonCode", per.ChargeCode),
+                new XElement(Cbc + "MultiplierFactorNumeric", N(per.Rate, 5)), Amount(Cbc + "Amount", per.Amount, cur), Amount(Cbc + "BaseAmount", per.Base, cur)));
+        }
 
         var taxTotal = new XElement(Cac + "TaxTotal", Amount(Cbc + "TaxAmount", d.Igv, cur));
         void Sub(string aff, decimal taxable, decimal tax)

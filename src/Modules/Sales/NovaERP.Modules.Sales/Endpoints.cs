@@ -104,8 +104,8 @@ internal static partial class Endpoints
                 return Results.Ok(await Store.DetailAsync(c, null, id, ct));
             })).RequireAuthorization(SalesPermissions.Confirm);
 
-        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems) =>
-            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, partners, openItems))).RequireAuthorization(SalesPermissions.Invoice);
+        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems, ITaxRegistry registry, IAccountingBooks books) =>
+            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, partners, openItems, registry, books))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
@@ -202,7 +202,7 @@ internal static partial class Endpoints
 
     // ---------- facturación: salida de stock + costo de ventas + asiento + comprobante, todo en una transacción ----------
     private static async Task<IResult> Invoice(Guid id, InvoiceRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
-        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems)
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems, ITaxRegistry registry, IAccountingBooks books)
     {
         var ct = ctx.RequestAborted;
         if (r.SeriesCode is null || !InvoiceSeries().IsMatch(r.SeriesCode)) return Problem(400, "Serie inválida: F más tres letras o dígitos para facturas (p. ej. F001), B para boletas (p. ej. B001).");
@@ -251,6 +251,22 @@ internal static partial class Endpoints
             detraction = new(r.DetractionCode, spot.Percent, spot.Amount, Fishing: r.Fishing, Cargo: r.Cargo);
         }
 
+        PerceptionData? perception = null;
+        if (!string.IsNullOrWhiteSpace(r.PerceptionRegime))
+        {
+            if (PerceptionRegimes.Find(r.PerceptionRegime) is not { } regime) return Problem(400, "Régimen de percepción desconocido.");
+            if (due != issue) return Problem(409, "La percepción en el comprobante solo aplica a ventas al contado (vencimiento igual a la emisión). Al crédito se emite el comprobante de percepción al cobrar.");
+            if (detraction is not null) return Problem(409, "Una operación con detracción no lleva percepción.");
+            if (!await pars.IsAsync(c, TaxAgentParameters.PerceptionAgent, issue, ct)) return Problem(409, $"La empresa no está registrada como agente de percepción (parámetro {TaxAgentParameters.PerceptionAgent}).");
+            var listed = await registry.KindsAsync(c, h.PartnerDocNumber, issue, ct);
+            if (listed.Contains(TaxRegistryKinds.RetentionAgent) || listed.Contains(TaxRegistryKinds.PerceptionExempt))
+                return Problem(409, "El cliente está excluido de la percepción según los padrones cargados.");
+            perception = new(regime.Code, regime.ChargeCode, regime.Rate, h.Totals.Total, decimal.Round(h.Totals.Total * regime.Rate, 2, MidpointRounding.AwayFromZero));
+        }
+        var perceived = perception?.Amount ?? 0m;
+        var perceptionAcc = perception is null ? null
+            : Acc(await pars.GetAsync(c, "tax.account.perception", issue, ct)) ?? await books.ResolveAsync(c, IgvAccounts.Perception, ct);
+
         var invoiceId = Guid.NewGuid();
 
         // 1) salida de inventario (costo de ventas)
@@ -276,7 +292,8 @@ internal static partial class Endpoints
         // 3) asiento contable
         var revenueGoods = lines.Where(l => l.Kind != "service").Sum(l => l.Net);
         var revenueServices = lines.Where(l => l.Kind == "service").Sum(l => l.Net);
-        var jl = new List<JournalLineDraft> { new(receivable!, h.Totals.Total, 0, $"{docName} {number}") };
+        var jl = new List<JournalLineDraft> { new(receivable!, h.Totals.Total + perceived, 0, $"{docName} {number}") };
+        if (perceived > 0) jl.Add(new(perceptionAcc!, 0, perceived, $"Percepción IGV {number}"));
         if (revenueGoods > 0) jl.Add(new(revGoods!, 0, revenueGoods, $"Ventas de bienes {number}"));
         if (revenueServices > 0) jl.Add(new(revServ!, 0, revenueServices, $"Ventas de servicios {number}"));
         if (h.Totals.Igv > 0) jl.Add(new(igvAcc!, 0, h.Totals.Igv, $"IGV {number}"));
@@ -288,8 +305,8 @@ internal static partial class Endpoints
         // 4) comprobante
         await using (var ins = new NpgsqlCommand("""
             insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
-                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, detraction_code, detraction_percent, detraction_amount, detraction_details)
-            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc, @dc, @dp, @da, @dd)
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount)
+            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc, @dc, @dp, @da, @dd, @pr, @prt, @pra)
             """, c, tx))
         {
             ins.Parameters.AddWithValue("id", invoiceId); ins.Parameters.AddWithValue("num", number); ins.Parameters.AddWithValue("o", id); ins.Parameters.AddWithValue("p", h.PartnerId);
@@ -299,6 +316,7 @@ internal static partial class Endpoints
             {
                 Value = detraction is { Fishing: not null } or { Cargo: not null } ? JsonSerializer.Serialize(detraction) : DBNull.Value,
             });
+            ins.Parameters.AddWithValue("pr", (object?)perception?.Regime ?? DBNull.Value); ins.Parameters.AddWithValue("prt", (object?)perception?.Rate ?? DBNull.Value); ins.Parameters.AddWithValue("pra", perceived);
             ins.Parameters.AddWithValue("d", issue); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("tx", h.Totals.Taxable); ins.Parameters.AddWithValue("ex", h.Totals.Exempt);
             ins.Parameters.AddWithValue("un", h.Totals.Unaffected); ins.Parameters.AddWithValue("igv", h.Totals.Igv); ins.Parameters.AddWithValue("tot", h.Totals.Total); ins.Parameters.AddWithValue("cost", cost);
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("mv", (object?)movId ?? DBNull.Value);
@@ -314,11 +332,11 @@ internal static partial class Endpoints
             await il.ExecuteNonQueryAsync(ct);
         }
         // XML UBL del comprobante, en la misma transacción: si no se pudiera generar, no se emite la factura.
-        var prep = await einv.PrepareAsync(c, tx, invoiceId, new(docCode, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
+        var prep = await einv.PrepareAsync(c, tx, invoiceId, new(docCode, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", perception is not null ? "2001" : Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
             new(h.PartnerDocType, string.IsNullOrWhiteSpace(h.PartnerDocNumber) ? "-" : h.PartnerDocNumber, h.PartnerName), h.IgvRate, h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.Totals.Total, due > issue,
-            lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction), ct);
+            lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction, Perception: perception), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
-        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, h.Totals.Total, receivable!, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction?.Amount ?? 0m), ct);
+        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, h.Totals.Total + perceived, receivable!, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction?.Amount ?? 0m, PerceptionAmount: perceived), ct);
         await Store.SetStatusAsync(c, tx, id, OrderStatuses.Invoiced, h.ApprovalRequestId, false, ct);
         await audit.WriteAsync(c, tx, ctx, "sales.invoice", "sales_invoice", invoiceId.ToString(), new { number, order = h.Number, h.Totals.Total, cost, journal = je.Entry.Number, inventory = movNumber }, ct);
         await tx.CommitAsync(ct);
@@ -334,6 +352,8 @@ internal static partial class Endpoints
         var notes = new List<NoteSummary>();
         foreach (var n in dto.Notes ?? []) notes.Add(n with { ElectronicStatus = (await einv.GetAsync(c, n.Id, ct))?.Status });
         dto = dto with { Notes = notes };
+        await using (var q = new NpgsqlCommand("select perception_amount from sales.invoices where id = @id", c))
+        { q.Parameters.AddWithValue("id", id); dto = dto with { PerceptionAmount = (decimal)(await q.ExecuteScalarAsync(ct))! }; }
         return await einv.GetAsync(c, id, ct) is { } e ? dto with { Electronic = Status(e) } : dto;
     }
 }

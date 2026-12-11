@@ -39,6 +39,7 @@ public sealed class PlatformModule : IModule
         services.AddSingleton<IAuditWriter, AuditWriter>();
         services.AddSingleton<IUserDirectory, UserDirectory>();
         services.AddSingleton<IParameters, ParametersReader>();
+        services.AddSingleton<ITaxRegistry, Settings.TaxRegistry>();
 
         var control = configuration.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(control)) return; // sin base de datos: solo endpoints básicos

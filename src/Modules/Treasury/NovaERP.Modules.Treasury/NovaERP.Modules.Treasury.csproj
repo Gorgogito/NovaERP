@@ -5,6 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\NovaERP.BuildingBlocks\NovaERP.BuildingBlocks.csproj" />
     <ProjectReference Include="..\NovaERP.Modules.Treasury.Contracts\NovaERP.Modules.Treasury.Contracts.csproj" />
+    <ProjectReference Include="..\..\EInvoicing\NovaERP.Modules.EInvoicing.Contracts\NovaERP.Modules.EInvoicing.Contracts.csproj" />
     <ProjectReference Include="..\..\Platform\NovaERP.Modules.Platform.Contracts\NovaERP.Modules.Platform.Contracts.csproj" />
     <ProjectReference Include="..\..\Accounting\NovaERP.Modules.Accounting.Contracts\NovaERP.Modules.Accounting.Contracts.csproj" />
     <ProjectReference Include="..\..\MasterData\NovaERP.Modules.MasterData.Contracts\NovaERP.Modules.MasterData.Contracts.csproj" />
