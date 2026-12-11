@@ -88,6 +88,13 @@ internal static partial class Endpoints
             {
                 var ct = ctx.RequestAborted;
                 await using var tx = await c.BeginTransactionAsync(ct);
+                // Los movimientos de ventas y compras se deshacen anulando su documento (que revierte también el asiento).
+                await using (var src = new NpgsqlCommand("select source_type from inventory.movements where id = @id and kind <> 'reversal'", c, tx))
+                {
+                    src.Parameters.AddWithValue("id", id);
+                    if (await src.ExecuteScalarAsync(ct) is string source && source != "manual")
+                        return Problem(409, "El movimiento lo generó un documento de ventas o compras: anúlelo desde ese documento.");
+                }
                 var (res, msg, status) = await svc.ReverseAsync(c, tx, id, r.Date ?? PeruTime.Today, r.Reason, CurrentUser.Id(ctx), ct);
                 if (status == 404) return Results.NotFound();
                 if (status != 201) return Problem(status, msg ?? "No se pudo revertir.");

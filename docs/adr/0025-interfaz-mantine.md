@@ -1,7 +1,7 @@
 # ADR 0025: Interfaz con Mantine y TanStack Table
 
 ## Estado
-Aceptado (diciembre de 2026). Migrados: menú, inicio, acceso, Ventas, Compras y Finanzas (cobranzas, pagos, caja y bancos, saldos iniciales).
+Aceptado (diciembre de 2026). Migrados: menú, inicio, acceso, Ventas, Compras, Finanzas (cobranzas, pagos, caja y bancos, saldos iniciales) e Inventario.
 
 ## Decisión
 - **Mantine** para componentes, formularios, fechas, avisos, ventanas y buscador (Ctrl K); **TanStack Table** para las tablas;

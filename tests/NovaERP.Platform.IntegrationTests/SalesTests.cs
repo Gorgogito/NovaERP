@@ -154,6 +154,10 @@ public class SalesApiTests() : TenantApiTestBase("sale")
         Assert.Equal(6m, (await Admin.GetFromJsonAsync<StockRow[]>($"/api/inventory/stock?itemId={_goods}&warehouseId={_wh}"))!.Single().Quantity);
         Assert.Equal(HttpStatusCode.Conflict, (await Invoice(o.Id)).StatusCode);                  // no se factura dos veces
 
+        var moves = (await Admin.GetFromJsonAsync<MovementSummary[]>("/api/inventory/movements"))!;
+        var sold = moves.Single(m => m.Number == inv.InventoryNumber);
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync($"/api/inventory/movements/{sold.Id}/reverse", new ReverseMovementRequest(null, null))).StatusCode);   // se anula desde el documento
+
         var tb = (await Admin.GetFromJsonAsync<TrialBalanceDto>("/api/accounting/reports/trial-balance?from=2026-12-01&to=2026-12-31"))!;
         decimal Net(string code) { var r = tb.Rows.Single(x => x.AccountCode == code); return r.Debit - r.Credit; }
         Assert.Equal(472m, Net("1212")); Assert.Equal(-400m, Net("70121")); Assert.Equal(-72m, Net("40111"));

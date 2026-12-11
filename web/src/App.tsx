@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Alert, Center, Loader } from '@mantine/core'
 import { Navigate, Route, Routes } from 'react-router'
-import { PurPerms, SalesPerms, TreasuryPerms } from './api/types'
+import { InvPerms, PurPerms, SalesPerms, TreasuryPerms } from './api/types'
 import { SessionProvider, useSession } from './session'
 import Shell from './layout/Shell'
 import { SECTIONS } from './layout/nav'
@@ -23,6 +23,12 @@ import PaymentForm from './pages/treasury/PaymentForm'
 import CashAccounts from './pages/treasury/CashAccounts'
 import CashAccountView from './pages/treasury/CashAccountView'
 import Openings from './pages/treasury/Openings'
+import Stock from './pages/inventory/Stock'
+import Kardex from './pages/inventory/Kardex'
+import Movements from './pages/inventory/Movements'
+import MovementForm from './pages/inventory/MovementForm'
+import MovementView from './pages/inventory/MovementView'
+import Warehouses from './pages/inventory/Warehouses'
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   const { can } = useSession()
@@ -51,6 +57,12 @@ function Routed() {
     { path: '/compras/ordenes/:id', perm: PurPerms.Read, element: <PurchaseOrderView /> },
     { path: '/compras/ordenes/:id/editar', perm: PurPerms.Manage, element: <PurchaseOrderForm /> },
     { path: '/compras/configuracion', perm: PurPerms.Read, element: <PurchasingSetup /> },
+    { path: '/inventario/existencias', perm: InvPerms.Read, element: <Stock /> },
+    { path: '/inventario/kardex/:itemId/:warehouseId', perm: InvPerms.Read, element: <Kardex /> },
+    { path: '/inventario/movimientos', perm: InvPerms.Read, element: <Movements /> },
+    { path: '/inventario/movimientos/nuevo', perm: InvPerms.Post, element: <MovementForm /> },
+    { path: '/inventario/movimientos/:id', perm: InvPerms.Read, element: <MovementView /> },
+    { path: '/inventario/almacenes', perm: InvPerms.Read, element: <Warehouses /> },
     { path: '/cobranzas', perm: TreasuryPerms.Read, element: <OpenItems kind="receivable" /> },
     { path: '/cobranzas/nuevo', perm: TreasuryPerms.Collect, element: <PaymentForm kind="receivable" /> },
     { path: '/pagos', perm: TreasuryPerms.Read, element: <OpenItems kind="payable" /> },

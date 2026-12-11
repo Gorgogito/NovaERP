@@ -15,9 +15,6 @@ import Reports from '../pages/Reports'
 import Partners from '../pages/Partners'
 import Items from '../pages/Items'
 import Crm from '../pages/Crm'
-import Warehouses from '../pages/Warehouses'
-import Stock from '../pages/Stock'
-import Movements from '../pages/Movements'
 import Approvals from '../pages/Approvals'
 import EInvoicing from '../pages/EInvoicing'
 import Books from '../pages/Books'
@@ -40,9 +37,9 @@ export const SECTIONS: NavSection[] = [
     { path: '/compras/gastos', label: 'Gastos', perm: PurPerms.Read },
   ] },
   { label: 'Inventario', icon: IconPackage, pages: [
-    { path: '/inventario/existencias', label: 'Existencias', perm: InvPerms.Read, element: <Stock /> },
-    { path: '/inventario/movimientos', label: 'Movimientos', perm: InvPerms.Read, element: <Movements /> },
-    { path: '/inventario/almacenes', label: 'Almacenes', perm: InvPerms.Read, element: <Warehouses /> },
+    { path: '/inventario/existencias', label: 'Existencias', perm: InvPerms.Read },
+    { path: '/inventario/movimientos', label: 'Movimientos', perm: InvPerms.Read },
+    { path: '/inventario/almacenes', label: 'Almacenes', perm: InvPerms.Read },
   ] },
   { label: 'Finanzas', icon: IconCash, pages: [
     { path: '/cobranzas', label: 'Cobranzas', perm: TreasuryPerms.Read },
