@@ -66,7 +66,12 @@ internal static class ChartStore
         int added = 0, skipped = 0;
         foreach (var a in Template())
         {
-            await using var cmd = new NpgsqlCommand("insert into accounting.accounts(code, name, nature, is_posting) values (@c, @n, @na, @p) on conflict do nothing", c, tx);
+            // No se crean subcuentas bajo una cuenta que ya admite asientos (empresas con el plan anterior, p. ej. la 4011): se quedan como están.
+            await using var cmd = new NpgsqlCommand("""
+                insert into accounting.accounts(code, name, nature, is_posting)
+                select @c, @n, @na, @p where not exists (select 1 from accounting.accounts where is_posting and code <> @c and @c like code || '%')
+                on conflict do nothing
+                """, c, tx);
             cmd.Parameters.AddWithValue("c", a.Code); cmd.Parameters.AddWithValue("n", a.Name); cmd.Parameters.AddWithValue("na", a.Nature); cmd.Parameters.AddWithValue("p", a.IsPosting);
             if (await cmd.ExecuteNonQueryAsync(ct) == 1) added++; else skipped++;
         }

@@ -113,27 +113,29 @@ internal static partial class Endpoints
             db.RunAsync(ctx, async c => await WithElectronic(c, einv, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
 
         // ---------- configuración (tasa de IGV y cuentas) ----------
-        g.MapGet("/setup", (HttpContext ctx, ITenantDatabase db, IParameters pars) =>
-            db.RunAsync(ctx, async c => Results.Ok(await SetupStatusAsync(c, pars, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
-        g.MapPost("/setup/apply-defaults", (HttpContext ctx, ITenantDatabase db, IParameters pars, IAuditWriter audit) =>
+        g.MapGet("/setup", (HttpContext ctx, ITenantDatabase db, IParameters pars, IAccountingBooks books) =>
+            db.RunAsync(ctx, async c => Results.Ok(await SetupStatusAsync(c, pars, books, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
+        g.MapPost("/setup/apply-defaults", (HttpContext ctx, ITenantDatabase db, IParameters pars, IAccountingBooks books, IAuditWriter audit) =>
             db.RunAsync(ctx, async c =>
             {
                 var ct = ctx.RequestAborted;
+                var igvAccount = await books.ResolveAsync(c, IgvAccounts.Own, ct);
                 await using var tx = await c.BeginTransactionAsync(ct);
                 var added = new List<string>();
                 foreach (var (key, (value, source)) in SalesParameters.Defaults)
-                    if (await pars.GetAsync(c, key, Today, ct) is null && await pars.AddAsync(c, tx, key, new DateOnly(2000, 1, 1), value, source, CurrentUser.Id(ctx), ct)) added.Add(key);
+                    if (await pars.GetAsync(c, key, Today, ct) is null && await pars.AddAsync(c, tx, key, new DateOnly(2000, 1, 1), key == SalesParameters.Igv ? igvAccount : value, source, CurrentUser.Id(ctx), ct)) added.Add(key);
                 await audit.WriteAsync(c, tx, ctx, "sales.setup", "sales_setup", "defaults", new { added }, ct);
                 await tx.CommitAsync(ct);
-                return Results.Ok(await SetupStatusAsync(c, pars, ct));
+                return Results.Ok(await SetupStatusAsync(c, pars, books, ct));
             })).RequireAuthorization(SalesPermissions.Setup);
     }
 
-    private static async Task<SetupStatus> SetupStatusAsync(NpgsqlConnection c, IParameters pars, CancellationToken ct)
+    private static async Task<SetupStatus> SetupStatusAsync(NpgsqlConnection c, IParameters pars, IAccountingBooks books, CancellationToken ct)
     {
+        var igvAccount = await books.ResolveAsync(c, IgvAccounts.Own, ct);
         var items = new List<SetupItem>();
         foreach (var (key, (value, source)) in SalesParameters.Defaults)
-            items.Add(new(key, (await pars.GetAsync(c, key, Today, ct))?.Value, value, source));
+            items.Add(new(key, (await pars.GetAsync(c, key, Today, ct))?.Value, key == SalesParameters.Igv ? igvAccount : value, source));
         return new(items.All(i => i.CurrentValue is not null), items);
     }
 

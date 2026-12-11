@@ -7,6 +7,7 @@ import Openings from './Openings'
 import { TreasuryPerms, PAYMENT_METHODS, SUPPLIER_OR_SALE_DOC, type AccountMovements, type AgingRow, type CashAccountDto, type OpenItemDto, type PaymentSummary } from '../api/types'
 
 type Kind = 'receivable' | 'payable'
+type Regime = { retention?: string; perception?: string; certificate?: string }
 const emptyAccount = { code: '', name: '', kind: 'bank', ledgerCode: '104', bankName: '', bankAccount: '' }
 
 export default function Treasury() {
@@ -21,6 +22,7 @@ export default function Treasury() {
   const [method, setMethod] = useState('transfer')
   const [acceptCash, setAcceptCash] = useState(false)
   const [reference, setReference] = useState('')
+  const [regimes, setRegimes] = useState<Record<string, Regime>>({})
   const [date, setDate] = useState(() => todayPe())
   const [account, setAccount] = useState<typeof emptyAccount | null>(null)
   const [openings, setOpenings] = useState(false)
@@ -36,7 +38,12 @@ export default function Treasury() {
   const mayPay = can(kind === 'receivable' ? TreasuryPerms.Collect : TreasuryPerms.Pay)
   const selected = Object.entries(amounts)
   const total = selected.reduce((s, [, v]) => s + (Number(v) || 0), 0)
-  const switchKind = (k: Kind) => { setKind(k); setAcceptCash(false); setAmounts({}); setReversing(null); setErr(null); setMsg(null) }
+  // Retención y percepción del IGV: solo sobre facturas, y nunca en un depósito de detracción.
+  const regimeRows = method === 'detraction' ? [] : selected.flatMap(([id]) => items.data.filter((i) => i.id === id && i.docType === '01' && i.balance > 0))
+  const regimeSum = (k: 'retention' | 'perception') => regimeRows.reduce((s, i) => s + (Number(regimes[i.id]?.[k]) || 0), 0)
+  const retention = regimeSum('retention'), perception = regimeSum('perception')
+  const setRegime = (id: string, patch: Regime) => setRegimes({ ...regimes, [id]: { ...regimes[id], ...patch } })
+  const switchKind = (k: Kind) => { setKind(k); setRegimes({}); setAcceptCash(false); setAmounts({}); setReversing(null); setErr(null); setMsg(null) }
   // Retención que se descontará al pagar (misma regla que el servidor: sobre el acumulado pagado).
   const cents = (v: number) => Math.round(v * 100 + 1e-7) / 100
   const withheld = kind === 'payable' ? selected.reduce((sum, [id, v]) => {
@@ -63,8 +70,11 @@ export default function Treasury() {
 
   const pay = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
     const p = await api.request<PaymentSummary>('/api/treasury/payments', { method: 'POST', body: {
-      date, accountId, method, reference: reference || null, acceptNonDeductible: method === 'cash' && acceptCash, lines: selected.map(([openItemId, v]) => ({ openItemId, amount: Number(v) })) } })
-    setAmounts({}); setReference(''); setAcceptCash(false); await refresh()
+      date, accountId, method, reference: reference || null, acceptNonDeductible: method === 'cash' && acceptCash, lines: selected.map(([openItemId, v]) => {
+        const g = regimeRows.some((i) => i.id === openItemId) ? regimes[openItemId] : undefined
+        return { openItemId, amount: Number(v), retention: Number(g?.retention) || 0, perception: Number(g?.perception) || 0, certificate: g?.certificate || null }
+      }) } })
+    setAmounts({}); setRegimes({}); setReference(''); setAcceptCash(false); await refresh()
     setMsg(`${p.flow === 'in' ? 'Cobro' : 'Pago'} ${p.number} registrado por ${fmt(p.amount)}.`)
   }) }
   const saveAccount = (e: FormEvent) => { e.preventDefault(); if (!account) return; void wrap(async () => {
@@ -109,7 +119,17 @@ export default function Treasury() {
         <input placeholder={method === 'detraction' ? 'N.º de constancia' : 'N.º de operación'} required={method === 'detraction'} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Fecha" />
         <strong>Total {fmt(Math.abs(total))}</strong>
-        {withheld > 0 && <span>Retención {fmt(withheld)} · <strong>sale de caja {fmt(total - withheld)}</strong></span>}
+        {withheld > 0 && <span>Retención de renta {fmt(withheld)}</span>}
+        {(withheld > 0 || retention > 0 || perception > 0) && <strong>{kind === 'receivable' ? 'Entra a caja' : 'Sale de caja'} {fmt(Math.abs(total) - withheld - retention + perception)}</strong>}
+        {regimeRows.length > 0 && <fieldset style={{ flexBasis: '100%' }}><legend>Retención o percepción del IGV (opcional)</legend>
+          {regimeRows.map((i) => <div key={i.id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+            <span>{i.number}</span>
+            <input inputMode="decimal" placeholder="Retención" value={regimes[i.id]?.retention ?? ''} onChange={(e) => setRegime(i.id, { retention: e.target.value })} aria-label={`Retención ${i.number}`} style={{ width: 100 }} />
+            <button type="button" onClick={() => setRegime(i.id, { retention: String(cents((Number(amounts[i.id]) || 0) * 0.03)), perception: '' })}>3 %</button>
+            <input inputMode="decimal" placeholder="Percepción" value={regimes[i.id]?.perception ?? ''} onChange={(e) => setRegime(i.id, { perception: e.target.value })} aria-label={`Percepción ${i.number}`} style={{ width: 100 }} />
+            <input placeholder="N.º de comprobante" value={regimes[i.id]?.certificate ?? ''} onChange={(e) => setRegime(i.id, { certificate: e.target.value })} maxLength={20} aria-label={`Comprobante ${i.number}`} />
+          </div>)}
+        </fieldset>}
         {kind === 'payable' && method === 'cash' && <label><input type="checkbox" checked={acceptCash} onChange={(e) => setAcceptCash(e.target.checked)} /> Pagar en efectivo aunque supere el umbral de bancarización (sin deducción ni crédito fiscal)</label>}
         <button>Registrar {kind === 'receivable' ? 'cobro' : 'pago'}</button>
       </form>}

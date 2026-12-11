@@ -156,7 +156,7 @@ public class SalesApiTests() : TenantApiTestBase("sale")
 
         var tb = (await Admin.GetFromJsonAsync<TrialBalanceDto>("/api/accounting/reports/trial-balance?from=2026-12-01&to=2026-12-31"))!;
         decimal Net(string code) { var r = tb.Rows.Single(x => x.AccountCode == code); return r.Debit - r.Credit; }
-        Assert.Equal(472m, Net("121")); Assert.Equal(-400m, Net("701")); Assert.Equal(-72m, Net("4011"));
+        Assert.Equal(472m, Net("121")); Assert.Equal(-400m, Net("701")); Assert.Equal(-72m, Net("40111"));
         Assert.Equal(240m, Net("691")); Assert.Equal(-240m, Net("201"));
     }
 

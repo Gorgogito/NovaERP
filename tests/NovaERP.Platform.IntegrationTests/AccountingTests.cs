@@ -15,7 +15,7 @@ public class JournalValidatorTests
     private static JournalLineDraft Cr(string a, decimal v) => new(a, 0, v);
 
     [Fact] public void Asiento_cuadrado_es_valido() => Assert.Empty(JournalValidator.Validate(D(Dr("101", 100.50m), Cr("501", 100.50m))));
-    [Fact] public void Varias_lineas_que_suman_igual_son_validas() => Assert.Empty(JournalValidator.Validate(D(Dr("101", 118), Cr("701", 100), Cr("4011", 18))));
+    [Fact] public void Varias_lineas_que_suman_igual_son_validas() => Assert.Empty(JournalValidator.Validate(D(Dr("101", 118), Cr("701", 100), Cr("40111", 18))));
     [Fact] public void Descuadrado_se_rechaza() => Assert.Contains(JournalValidator.Validate(D(Dr("101", 100), Cr("501", 99.99m))), e => e.Contains("no cuadra"));
     [Fact] public void Menos_de_dos_lineas_se_rechaza() => Assert.NotEmpty(JournalValidator.Validate(D(Dr("101", 0.01m))));
     [Fact] public void Linea_con_debe_y_haber_o_ninguno_se_rechaza()
@@ -198,7 +198,7 @@ public class AccountingApiTests() : TenantApiTestBase("acc")
     {
         await LoadChart();
         await Post("2026-12-01", Dr("101", 1000), Cr("501", 1000));     // aporte de capital
-        await Post("2026-12-02", Dr("121", 590), Cr("701", 500), Cr("4011", 90));   // venta con IGV
+        await Post("2026-12-02", Dr("121", 590), Cr("701", 500), Cr("40111", 90));   // venta con IGV
         await Post("2026-12-03", Dr("631", 120), Cr("101", 120));       // gasto
         await Post("2026-12-04", Dr("101", 40), Cr("121", 40));         // cobranza parcial
 

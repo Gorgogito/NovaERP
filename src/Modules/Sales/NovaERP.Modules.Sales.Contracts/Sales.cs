@@ -51,7 +51,7 @@ public static class SalesParameters
         [Receivable] = ("121", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [RevenueGoods] = ("701", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [RevenueServices] = ("703", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
-        [Igv] = ("4011", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [Igv] = ("40111", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Cogs] = ("691", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Inventory] = ("201", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [InterestIncome] = ("77", "Plantilla inicial NovaERP (PCGE) — validar con contador"),

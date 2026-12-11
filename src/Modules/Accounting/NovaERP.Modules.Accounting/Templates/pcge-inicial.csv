@@ -31,6 +31,9 @@
 391;Depreciación acumulada;credit
 40;Tributos, contraprestaciones y aportes al sistema de pensiones y de salud por pagar;credit
 4011;Impuesto general a las ventas (IGV);credit
+40111;IGV - Cuenta propia;credit
+40113;IGV - Régimen de percepciones;credit
+40114;IGV - Régimen de retenciones;credit
 4017;Impuesto a la renta;credit
 40172;Renta de cuarta categoría - retenciones;credit
 403;Instituciones públicas;credit

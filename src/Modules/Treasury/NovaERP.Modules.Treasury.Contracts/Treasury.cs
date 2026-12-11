@@ -19,7 +19,11 @@ public sealed record CashAccountDto(Guid Id, string Code, string Name, string Ki
 public sealed record OpenItemDto(Guid Id, Guid SourceId, string Kind, Guid PartnerId, string PartnerName, string DocType, string Number, DateOnly IssueDate, DateOnly DueDate,
     decimal Amount, decimal Adjusted, decimal Applied, decimal Balance, int DaysOverdue, bool OnHold, decimal WithholdingRate = 0, decimal DetractionPending = 0);
 public sealed record AgingRow(Guid PartnerId, string PartnerName, decimal Current, decimal Days1To30, decimal Days31To60, decimal Days61To90, decimal Over90, decimal Total);
-public sealed record PaymentLineInput(Guid OpenItemId, decimal Amount);
+/// <param name="Amount">Importe del documento que se cancela.</param>
+/// <param name="Retention">Retención de IGV: no entra o no sale de caja.</param>
+/// <param name="Perception">Percepción de IGV: se cobra o se paga además del importe.</param>
+/// <param name="Certificate">Número del comprobante de retención o de percepción.</param>
+public sealed record PaymentLineInput(Guid OpenItemId, decimal Amount, decimal Retention = 0, decimal Perception = 0, string? Certificate = null);
 /// <param name="AcceptNonDeductible">Confirma un pago en efectivo sobre el umbral de bancarización (pierde deducción y crédito fiscal).</param>
 public sealed record PaymentRequest(DateOnly? Date, Guid AccountId, string Method, string? Reference, IReadOnlyList<PaymentLineInput> Lines, bool AcceptNonDeductible = false);
 public sealed record ReversePaymentRequest(string Reason);
@@ -27,7 +31,7 @@ public sealed record ReversePaymentRequest(string Reason);
 public sealed record ReconcileRequest(DateOnly? Date);
 public sealed record PaymentSummary(Guid Id, string Number, string Kind, string Flow, DateOnly Date, Guid PartnerId, string PartnerName, Guid AccountId, string AccountName,
     string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed);
-public sealed record PaymentLineDto(Guid OpenItemId, string DocType, string Number, decimal Amount);
+public sealed record PaymentLineDto(Guid OpenItemId, string DocType, string Number, decimal Amount, decimal Retention = 0, decimal Perception = 0, string? Certificate = null);
 public sealed record PaymentDto(Guid Id, string Number, string Kind, string Flow, DateOnly Date, Guid PartnerId, string PartnerName, Guid AccountId, string AccountName,
     string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed, IReadOnlyList<PaymentLineDto> Lines);
 public sealed record AccountMovementsDto(decimal Opening, IReadOnlyList<PaymentSummary> Rows, decimal Closing);
@@ -47,6 +51,13 @@ public static class TreasuryParameters
     /// <summary>Obligaciones desde este importe se pagan con un medio de pago del sistema financiero.</summary>
     public const string BankingThreshold = "tax.banking_threshold";
     public const decimal DefaultBankingThreshold = 2000m;
+
+    /// <summary>"true" si SUNAT designó a la empresa agente de retención.</summary>
+    public const string RetentionAgent = "tax.retention_agent";
+    public const string RetentionRate = "tax.retention_rate", RetentionThreshold = "tax.retention_threshold";
+    public const decimal DefaultRetentionRate = 0.03m, DefaultRetentionThreshold = 700m;
+    /// <summary>Cuentas contables; sin ellas se usan 40114 y 40113, o la 4011 en las empresas con el plan anterior.</summary>
+    public const string RetentionAccount = "tax.account.retention", PerceptionAccount = "tax.account.perception";
 }
 
 public static class OpenItemKinds

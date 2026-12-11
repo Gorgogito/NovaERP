@@ -34,7 +34,7 @@ public class SupplierNoteTests() : PurchasingTestBase("supnote")
         Assert.Equal((80m, 14.40m, 94.40m, "07"), (note.Taxable, note.Igv, note.Total, note.DocTypeCode));
         Assert.Equal((6m, 120m), ((await Stock())!.Quantity, (await Stock())!.Value));
         Assert.Equal(236m - 94.40m, await Owed(inv.Id));
-        Assert.Equal((120m, 36m - 14.40m, -(236m - 94.40m)), (await Balance("601"), await Balance("4011"), await Balance("4212")));
+        Assert.Equal((120m, 36m - 14.40m, -(236m - 94.40m)), (await Balance("601"), await Balance("40111"), await Balance("4212")));
         Assert.Equal(await Balance("201"), -(await Balance("611")));
         Assert.Equal(HttpStatusCode.BadRequest, (await Note(inv.Id, "return", "2", quantity: 7m)).StatusCode);   // quedan 6
         Assert.Equal(HttpStatusCode.Conflict, (await Note(inv.Id, "discount", "1", amount: 10m)).StatusCode);     // mismo número
@@ -84,7 +84,7 @@ public class ExpenseTests() : PurchasingTestBase("expense")
         Assert.Equal((100m, 18m, 118m, 0m), (invoice.Base, invoice.Igv, invoice.Total, invoice.Withholding));
         var ticket = await Read<ExpenseDto>(await Expense("03", 59m));
         Assert.Equal((59m, 0m, 59m), (ticket.Base, ticket.Igv, ticket.Total));
-        Assert.Equal((100m, 59m, 18m, -177m), (await Balance("636"), await Balance("632"), await Balance("4011"), await Balance("4212")));
+        Assert.Equal((100m, 59m, 18m, -177m), (await Balance("636"), await Balance("632"), await Balance("40111"), await Balance("4212")));
         Assert.Equal(HttpStatusCode.BadRequest, (await Expense("01", 10m, account: "4212")).StatusCode);
 
         var undo = await Admin.PostAsJsonAsync($"/api/purchasing/expenses/{ticket.Id}/reverse", new ReversePurchaseRequest("Duplicada"));

@@ -24,6 +24,13 @@ internal sealed class AccountingBooks : IAccountingBooks
         return list;
     }
 
+    public async Task<bool?> IsPostingAsync(NpgsqlConnection c, string code, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand("select is_posting from accounting.accounts where code = @c", c);
+        cmd.Parameters.AddWithValue("c", code);
+        return await cmd.ExecuteScalarAsync(ct) as bool?;
+    }
+
     public async Task<IReadOnlyList<BookAccount>> AccountsAsync(NpgsqlConnection c, CancellationToken ct = default)
     {
         await using var cmd = new NpgsqlCommand("""

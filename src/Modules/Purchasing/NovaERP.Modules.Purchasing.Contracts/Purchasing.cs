@@ -46,7 +46,7 @@ public static class PurchasingParameters
         [Purchases] = ("601", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [StockVariation] = ("611", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Inventory] = ("201", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
-        [Igv] = ("4011", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
+        [Igv] = ("40111", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [NotInvoiced] = ("4211", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Payable] = ("4212", "Plantilla inicial NovaERP (PCGE) — validar con contador"),
         [Services] = ("639", "Plantilla inicial NovaERP (PCGE) — validar con contador"),

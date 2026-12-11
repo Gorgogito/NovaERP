@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Npgsql;
+using NovaERP.Modules.Accounting.Contracts;
 using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Approvals.Contracts;
 using NovaERP.Modules.MasterData.Contracts;
@@ -96,27 +97,29 @@ internal static partial class Endpoints
             })).RequireAuthorization(PurchasingPermissions.Manage);
 
         // ---------- configuración ----------
-        g.MapGet("/setup", (HttpContext ctx, ITenantDatabase db, IParameters pars) =>
-            db.RunAsync(ctx, async c => Results.Ok(await SetupStatusAsync(c, pars, ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
-        g.MapPost("/setup/apply-defaults", (HttpContext ctx, ITenantDatabase db, IParameters pars, IAuditWriter audit) =>
+        g.MapGet("/setup", (HttpContext ctx, ITenantDatabase db, IParameters pars, IAccountingBooks books) =>
+            db.RunAsync(ctx, async c => Results.Ok(await SetupStatusAsync(c, pars, books, ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
+        g.MapPost("/setup/apply-defaults", (HttpContext ctx, ITenantDatabase db, IParameters pars, IAccountingBooks books, IAuditWriter audit) =>
             db.RunAsync(ctx, async c =>
             {
                 var ct = ctx.RequestAborted;
+                var igvAccount = await books.ResolveAsync(c, IgvAccounts.Own, ct);
                 await using var tx = await c.BeginTransactionAsync(ct);
                 var added = new List<string>();
                 foreach (var (key, (value, source)) in PurchasingParameters.Defaults)
-                    if (await pars.GetAsync(c, key, PeruTime.Today, ct) is null && await pars.AddAsync(c, tx, key, new DateOnly(2000, 1, 1), value, source, CurrentUser.Id(ctx), ct)) added.Add(key);
+                    if (await pars.GetAsync(c, key, PeruTime.Today, ct) is null && await pars.AddAsync(c, tx, key, new DateOnly(2000, 1, 1), key == PurchasingParameters.Igv ? igvAccount : value, source, CurrentUser.Id(ctx), ct)) added.Add(key);
                 await audit.WriteAsync(c, tx, ctx, "purchasing.setup", "purchasing_setup", "defaults", new { added }, ct);
                 await tx.CommitAsync(ct);
-                return Results.Ok(await SetupStatusAsync(c, pars, ct));
+                return Results.Ok(await SetupStatusAsync(c, pars, books, ct));
             })).RequireAuthorization(PurchasingPermissions.Setup);
     }
 
-    private static async Task<PurchaseSetupStatus> SetupStatusAsync(NpgsqlConnection c, IParameters pars, CancellationToken ct)
+    private static async Task<PurchaseSetupStatus> SetupStatusAsync(NpgsqlConnection c, IParameters pars, IAccountingBooks books, CancellationToken ct)
     {
+        var igvAccount = await books.ResolveAsync(c, IgvAccounts.Own, ct);
         var items = new List<PurchaseSetupItem>();
         foreach (var (key, (value, source)) in PurchasingParameters.Defaults)
-            items.Add(new(key, (await pars.GetAsync(c, key, PeruTime.Today, ct))?.Value, value, source));
+            items.Add(new(key, (await pars.GetAsync(c, key, PeruTime.Today, ct))?.Value, key == PurchasingParameters.Igv ? igvAccount : value, source));
         return new(items.All(i => i.CurrentValue is not null), items);
     }
 

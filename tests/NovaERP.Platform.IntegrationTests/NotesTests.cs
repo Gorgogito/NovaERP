@@ -52,7 +52,7 @@ public class NotesTests() : InvoicingTestBase("note")
         var stock = await Stock();
         Assert.Equal((50m, 3000m), (stock.Quantity, stock.Value));              // vuelve al costo con el que salió (60)
         var e = await Entry(note.JournalNumber);
-        Assert.Equal(new[] { ("701", 200m, 0m), ("4011", 36m, 0m), ("121", 0m, 236m), ("201", 120m, 0m), ("691", 0m, 120m) }, Lines(e));
+        Assert.Equal(new[] { ("701", 200m, 0m), ("40111", 36m, 0m), ("121", 0m, 236m), ("201", 120m, 0m), ("691", 0m, 120m) }, Lines(e));
 
         var xml = await Admin.GetStringAsync($"/api/einvoicing/documents/{note.Electronic.DocumentId}/xml");
         Assert.Contains("CreditNote", xml); Assert.Contains($"<cbc:ReferenceID>{inv.Number}</cbc:ReferenceID>", xml); Assert.Contains("<cbc:ResponseCode>01</cbc:ResponseCode>", xml);
@@ -88,7 +88,7 @@ public class NotesTests() : InvoicingTestBase("note")
         var note = await Created(Credit(inv.Id, "09", "F001", Off(50)));
         Assert.Equal((50m, 9m, 59m), (note.Taxable, note.Igv, note.Total));
         Assert.Null(note.InventoryNumber); Assert.Equal(48m, (await Stock()).Quantity);
-        Assert.Equal(new[] { ("701", 50m, 0m), ("4011", 9m, 0m), ("121", 0m, 59m) }, Lines(await Entry(note.JournalNumber)));
+        Assert.Equal(new[] { ("701", 50m, 0m), ("40111", 9m, 0m), ("121", 0m, 59m) }, Lines(await Entry(note.JournalNumber)));
         Assert.Equal(HttpStatusCode.Conflict, (await Credit(inv.Id, "09", "F001", Off(150.01m))).StatusCode);     // quedan 150
         Assert.Equal(HttpStatusCode.Conflict, (await Credit(inv.Id, "09", "F001", Off(10, line: 9))).StatusCode);
     }
@@ -102,7 +102,7 @@ public class NotesTests() : InvoicingTestBase("note")
         var interest = await Created(Debit(inv.Id, "01", "F001", Charge(10, "Interés por mora")));
         Assert.Equal(("08", 10m, 1.8m, 11.8m), (interest.DocTypeCode, interest.Taxable, interest.Igv, interest.Total));
         Assert.Equal("accepted", interest.Electronic!.Status);
-        Assert.Equal(new[] { ("121", 11.8m, 0m), ("77", 0m, 10m), ("4011", 0m, 1.8m) }, Lines(await Entry(interest.JournalNumber)));
+        Assert.Equal(new[] { ("121", 11.8m, 0m), ("77", 0m, 10m), ("40111", 0m, 1.8m) }, Lines(await Entry(interest.JournalNumber)));
 
         var penalty = await Created(Debit(inv.Id, "03", "F001", Charge(25, "Penalidad")));
         Assert.Equal((25m, 0m, 25m, "F001-00000002"), (penalty.Unaffected, penalty.Igv, penalty.Total, penalty.Number));

@@ -47,8 +47,8 @@ internal static partial class Endpoints
             db.RunAsync(ctx, async c => Results.Ok(await PaymentsAsync(c, kind, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(TreasuryPermissions.Read);
         g.MapGet("/payments/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => await PaymentAsync(c, id, ctx.RequestAborted) is { } p ? Results.Ok(p) : Results.NotFound())).RequireAuthorization(TreasuryPermissions.Read);
-        g.MapPost("/payments", (PaymentRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars) =>
-            db.RunAsync(ctx, c => Pay(r, ctx, c, numbering, journal, audit, pars))).RequireAuthorization(TreasuryPermissions.Read);   // el permiso de cobrar o pagar se comprueba según el documento
+        g.MapPost("/payments", (PaymentRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books) =>
+            db.RunAsync(ctx, c => Pay(r, ctx, c, numbering, journal, audit, pars, books))).RequireAuthorization(TreasuryPermissions.Read);   // el permiso de cobrar o pagar se comprueba según el documento
         g.MapPost("/payments/{id:guid}/reverse", (Guid id, ReversePaymentRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IAuditWriter audit) =>
             db.RunAsync(ctx, c => Reverse(id, r, ctx, c, journal, audit))).RequireAuthorization(TreasuryPermissions.Reverse);
         g.MapPost("/payments/{id:guid}/reconcile", (Guid id, ReconcileRequest r, HttpContext ctx, ITenantDatabase db, IAuditWriter audit) =>
@@ -160,16 +160,16 @@ internal static partial class Endpoints
             p = ReadPayment(r);
         }
         var lines = new List<PaymentLineDto>();
-        await using (var cmd = new NpgsqlCommand("select o.id, o.doc_type, o.number, x.amount from treasury.applications x join treasury.open_items o on o.id = x.open_item_id where x.payment_id = @id order by o.number", c))
+        await using (var cmd = new NpgsqlCommand("select o.id, o.doc_type, o.number, x.amount, x.retention, x.perception, x.certificate from treasury.applications x join treasury.open_items o on o.id = x.open_item_id where x.payment_id = @id order by o.number", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
-            while (await r.ReadAsync(ct)) lines.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDecimal(3)));
+            while (await r.ReadAsync(ct)) lines.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.IsDBNull(6) ? null : r.GetString(6)));
         }
         return new(p.Id, p.Number, p.Kind, p.Flow, p.Date, p.PartnerId, p.PartnerName, p.AccountId, p.AccountName, p.Method, p.Reference, p.Amount, p.JournalNumber, p.ReconciledOn, p.IsReversed, lines);
     }
 
-    private static async Task<IResult> Pay(PaymentRequest r, HttpContext ctx, NpgsqlConnection c, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars)
+    private static async Task<IResult> Pay(PaymentRequest r, HttpContext ctx, NpgsqlConnection c, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books)
     {
         var ct = ctx.RequestAborted;
         if (r.Lines is null || r.Lines.Count == 0 || r.Lines.Count > 100) return Problem(400, "Indique de 1 a 100 documentos.");
@@ -180,6 +180,12 @@ internal static partial class Endpoints
         if (r.Reference is { Length: > 60 }) return Problem(400, "La referencia es demasiado larga.");
         if (r.Method == "detraction" && (string.IsNullOrWhiteSpace(r.Reference) || r.Lines.Any(l => l.Amount < 0)))
             return Problem(400, "El depósito de detracción necesita el número de constancia como referencia.");
+        static bool BadTax(decimal v) => v < 0 || decimal.Round(v, 2) != v;
+        if (r.Lines.Any(l => BadTax(l.Retention) || BadTax(l.Perception))) return Problem(400, "La retención y la percepción no pueden ser negativas y admiten 2 decimales.");
+        if (r.Lines.Any(l => l.Retention > 0 && l.Perception > 0)) return Problem(400, "Un documento no lleva retención y percepción a la vez.");
+        if (r.Lines.Any(l => (l.Retention > 0 || l.Perception > 0) && (l.Amount <= 0 || r.Method == "detraction")))
+            return Problem(400, "La retención y la percepción no aplican a devoluciones ni a depósitos de detracción.");
+        if (r.Lines.Any(l => l.Certificate is { Length: > 20 })) return Problem(400, "El número del comprobante de retención o percepción admite 20 caracteres.");
         var date = r.Date ?? PeruTime.Today;
         if (date > PeruTime.Today || date.Year < 2000) return Problem(400, "La fecha no puede ser futura.");
 
@@ -210,6 +216,9 @@ internal static partial class Endpoints
             if (date < i.Issue) return Problem(400, $"La fecha es anterior a la emisión de {i.Number}.");
             if (Math.Sign(l.Amount) != Math.Sign(i.Balance) || Math.Abs(l.Amount) > Math.Abs(i.Balance)) return Problem(409, $"{i.Number}: el importe excede el saldo ({i.Balance:0.00}).");
         }
+
+        var taxed = r.Lines.Where(l => l.Retention > 0 || l.Perception > 0).ToList();
+        if (taxed.Count > 0 && await CheckIgvRegimesAsync(c, tx, pars, r.Lines, kind, date, ct) is { } regimeProblem) return Problem(409, regimeProblem);
 
         if (r.Method == "detraction")
         {
@@ -284,7 +293,28 @@ internal static partial class Endpoints
                 if (part > 0) { withheld += part; lines.Add(new(w.Account, 0, part, $"Retención de {item.Number}", Document: documents[l.OpenItemId])); }
             }
         }
-        var amount = gross - withheld;                       // lo que realmente entra o sale de la cuenta
+        // Retención y percepción del IGV: la retención no mueve caja; la percepción se cobra o paga además del documento.
+        if (taxed.Count > 0)
+        {
+            async Task<string> Account(string key, string subaccount) =>
+                (await pars.GetAsync(c, key, date, ct))?.Value ?? await books.ResolveAsync(c, subaccount, ct);
+            var retentionAccount = await Account(TreasuryParameters.RetentionAccount, IgvAccounts.Retention);
+            var perceptionAccount = await Account(TreasuryParameters.PerceptionAccount, IgvAccounts.Perception);
+            foreach (var l in taxed)
+            {
+                var number2 = items[l.OpenItemId].Number;
+                var certificate = string.IsNullOrWhiteSpace(l.Certificate) ? "" : $" (comprobante {l.Certificate.Trim()})";
+                var document = documents[l.OpenItemId];
+                if (l.Retention > 0)
+                    lines.Add(flow == "in" ? new(retentionAccount, l.Retention, 0, $"Retención IGV de {number2}{certificate}", Document: document)
+                                           : new(retentionAccount, 0, l.Retention, $"Retención IGV de {number2}{certificate}", Document: document));
+                if (l.Perception > 0)
+                    lines.Add(flow == "in" ? new(perceptionAccount, 0, l.Perception, $"Percepción IGV de {number2}{certificate}", Document: document)
+                                           : new(perceptionAccount, l.Perception, 0, $"Percepción IGV de {number2}{certificate}", Document: document));
+            }
+        }
+        var amount = gross - withheld - r.Lines.Sum(l => l.Retention) + r.Lines.Sum(l => l.Perception);   // lo que realmente entra o sale de la cuenta
+        if (amount <= 0) return Problem(409, "El importe que entra o sale de caja debe ser mayor que cero.");
         lines.Insert(0, flow == "in" ? new(ledger, amount, 0, $"{label} {number}") : new(ledger, 0, amount, $"{label} {number}"));
         var je = await journal.PostAsync(c, tx, new(date, $"{label} {number} — {first.PartnerName}", type, number, lines), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
@@ -303,8 +333,10 @@ internal static partial class Endpoints
         }
         foreach (var l in r.Lines)
         {
-            await using var ins = new NpgsqlCommand("insert into treasury.applications(payment_id, open_item_id, amount) values (@p, @o, @a)", c, tx);
+            await using var ins = new NpgsqlCommand("insert into treasury.applications(payment_id, open_item_id, amount, retention, perception, certificate) values (@p, @o, @a, @r, @pe, @ce)", c, tx);
             ins.Parameters.AddWithValue("p", id); ins.Parameters.AddWithValue("o", l.OpenItemId); ins.Parameters.AddWithValue("a", l.Amount);
+            ins.Parameters.AddWithValue("r", l.Retention); ins.Parameters.AddWithValue("pe", l.Perception);
+            ins.Parameters.AddWithValue("ce", string.IsNullOrWhiteSpace(l.Certificate) ? DBNull.Value : l.Certificate.Trim());
             await ins.ExecuteNonQueryAsync(ct);
         }
         await audit.WriteAsync(c, tx, ctx, flow == "in" ? "treasury.collect" : "treasury.pay", "treasury_payment", id.ToString(), new { number, amount, account = accountName, partner = first.PartnerName, journal = je.Entry.Number }, ct);

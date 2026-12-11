@@ -90,6 +90,19 @@ public interface IAccountingBooks
     Task<IReadOnlyList<BookJournalLine>> LinesAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
     Task<IReadOnlyList<BookAccount>> AccountsAsync(Npgsql.NpgsqlConnection c, CancellationToken ct = default);
     Task<bool> IsPeriodClosedAsync(Npgsql.NpgsqlConnection c, int year, int month, CancellationToken ct = default);
+    /// <summary>Si la cuenta admite asientos; null si no existe.</summary>
+    Task<bool?> IsPostingAsync(Npgsql.NpgsqlConnection c, string code, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Subcuentas del IGV. Las empresas con el plan anterior tienen la 4011 como cuenta de detalle y siguen usándola para todo.
+/// </summary>
+public static class IgvAccounts
+{
+    public const string Parent = "4011", Own = "40111", Perception = "40113", Retention = "40114";
+
+    public static async Task<string> ResolveAsync(this IAccountingBooks books, Npgsql.NpgsqlConnection c, string subaccount, CancellationToken ct = default) =>
+        await books.IsPostingAsync(c, Parent, ct) == true ? Parent : subaccount;
 }
 
 /// <summary>Lo implementa un módulo que no permite cerrar un mes con documentos por regularizar. Devuelve el motivo de cada impedimento.</summary>
