@@ -1,13 +1,6 @@
 import type { ReactNode } from 'react'
 import { IconBook2, IconBuildingBank, IconCash, IconHome, IconPackage, IconSettings, IconShoppingCart, IconTags, type Icon } from '@tabler/icons-react'
 import { Permissions, AccPerms, MdPerms, CrmPerms, InvPerms, SalesPerms, ApprPerms, EInvPerms, PurPerms, TreasuryPerms, BooksPerms } from '../api/types'
-import Users from '../pages/Users'
-import Roles from '../pages/Roles'
-import Audit from '../pages/Audit'
-import Currencies from '../pages/Currencies'
-import Series from '../pages/Series'
-import Parameters from '../pages/Parameters'
-import Udf from '../pages/Udf'
 import Crm from '../pages/Crm'
 import Approvals from '../pages/Approvals'
 import EInvoicing from '../pages/EInvoicing'
@@ -53,12 +46,12 @@ export const SECTIONS: NavSection[] = [
     { path: '/maestros/articulos', label: 'Artículos', perm: MdPerms.ItemsRead },
   ] },
   { label: 'Configuración', icon: IconSettings, pages: [
-    { path: '/configuracion/usuarios', label: 'Usuarios', perm: Permissions.UsersRead, element: <Users /> },
-    { path: '/configuracion/roles', label: 'Roles', perm: Permissions.RolesRead, element: <Roles /> },
-    { path: '/configuracion/auditoria', label: 'Auditoría', perm: Permissions.AuditRead, element: <Audit /> },
-    { path: '/configuracion/monedas', label: 'Monedas', perm: Permissions.SettingsRead, element: <Currencies /> },
-    { path: '/configuracion/series', label: 'Series', perm: Permissions.SettingsRead, element: <Series /> },
-    { path: '/configuracion/parametros', label: 'Parámetros', perm: Permissions.SettingsRead, element: <Parameters /> },
-    { path: '/configuracion/campos', label: 'Campos', perm: Permissions.SettingsRead, element: <Udf /> },
+    { path: '/configuracion/usuarios', label: 'Usuarios', perm: Permissions.UsersRead },
+    { path: '/configuracion/roles', label: 'Roles', perm: Permissions.RolesRead },
+    { path: '/configuracion/auditoria', label: 'Auditoría', perm: Permissions.AuditRead },
+    { path: '/configuracion/monedas', label: 'Monedas', perm: Permissions.SettingsRead },
+    { path: '/configuracion/series', label: 'Series', perm: Permissions.SettingsRead },
+    { path: '/configuracion/parametros', label: 'Parámetros', perm: Permissions.SettingsRead },
+    { path: '/configuracion/campos', label: 'Campos', perm: Permissions.SettingsRead },
   ] },
 ]
