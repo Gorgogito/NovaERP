@@ -99,8 +99,33 @@ public interface IAccountingBooks
 /// <summary>
 /// Subcuentas del IGV. Las empresas con el plan anterior tienen la 4011 como cuenta de detalle y siguen usándola para todo.
 /// </summary>
+/// <summary>Documentos en moneda extranjera: el diario se lleva en soles y cada línea conserva el importe original.</summary>
+public static class ForeignCurrencies
+{
+    public const string Local = "PEN";
+    public static decimal ToLocal(decimal amount, decimal rate) => decimal.Round(amount * rate, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>Convierte líneas en moneda del documento; los céntimos de redondeo van a la línea indicada (no a la del tercero).</summary>
+    public static List<JournalLineDraft> ToLocal(IReadOnlyList<JournalLineDraft> lines, string currency, decimal rate, int balancing)
+    {
+        if (currency == Local) return [.. lines];
+        var result = lines.Select(l => l with { Debit = ToLocal(l.Debit, rate), Credit = ToLocal(l.Credit, rate), ForeignCurrency = currency, ForeignAmount = l.Debit + l.Credit }).ToList();
+        var difference = result.Sum(l => l.Debit) - result.Sum(l => l.Credit);
+        if (difference != 0)
+            result[balancing] = result[balancing].Debit != 0 ? result[balancing] with { Debit = result[balancing].Debit - difference } : result[balancing] with { Credit = result[balancing].Credit + difference };
+        return result;
+    }
+}
+
 public static class IgvAccounts
 {
+    /// <summary>Diferencia de cambio: 776 y 676, o 77 y 67 en empresas cuyo plan no las desagrega.</summary>
+    public static async Task<string> ExchangeAccountAsync(this IAccountingBooks books, Npgsql.NpgsqlConnection c, bool gain, CancellationToken ct = default)
+    {
+        var parent = gain ? "77" : "67";
+        return await books.IsPostingAsync(c, parent, ct) == true ? parent : gain ? "776" : "676";
+    }
+
     public const string Parent = "4011", Own = "40111", Perception = "40113", Retention = "40114";
 
     public static async Task<string> ResolveAsync(this IAccountingBooks books, Npgsql.NpgsqlConnection c, string subaccount, CancellationToken ct = default) =>

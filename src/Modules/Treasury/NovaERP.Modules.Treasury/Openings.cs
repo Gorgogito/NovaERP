@@ -103,11 +103,12 @@ internal static partial class Endpoints
 
         await using var tx = await c.BeginTransactionAsync(ct);
         string ledger, name;
-        await using (var q = new NpgsqlCommand("select ledger_code, name from treasury.accounts where id = @id and is_active for update", c, tx))
+        await using (var q = new NpgsqlCommand("select ledger_code, name, currency_code from treasury.accounts where id = @id and is_active for update", c, tx))
         {
             q.Parameters.AddWithValue("id", accountId);
             await using var rd = await q.ExecuteReaderAsync(ct);
             if (!await rd.ReadAsync(ct)) return Results.NotFound();
+            if (rd.GetString(2) != "PEN") return Problem(409, "El saldo inicial de una cuenta en moneda extranjera aún no se soporta.");
             ledger = rd.GetString(0); name = rd.GetString(1);
         }
         await using (var dup = new NpgsqlCommand("select 1 from treasury.openings where account_id = @a and reversed_at is null", c, tx))

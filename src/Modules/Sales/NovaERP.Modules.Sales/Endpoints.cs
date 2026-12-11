@@ -70,7 +70,7 @@ internal static partial class Endpoints
                 if (q.Status != OrderStatuses.Draft) return Problem(409, "Solo se convierten cotizaciones vigentes (en borrador).");
                 if (q.ValidUntil is { } v && v < Today) return Problem(409, "La cotización está vencida.");
                 var lines = await Store.LinesAsync(c, tx, id, ct);
-                var req = new SaveOrderRequest(SalesDocTypes.Order, q.PartnerId, Today, null, q.Notes, lines.Select(l => new OrderLineInput(l.ItemId, l.WarehouseId, l.Qty, l.Price, l.Disc)).ToList());
+                var req = new SaveOrderRequest(SalesDocTypes.Order, q.PartnerId, Today, null, q.Notes, lines.Select(l => new OrderLineInput(l.ItemId, l.WarehouseId, l.Qty, l.Price, l.Disc)).ToList(), q.Currency);
                 var built = await Build(req, c, partners, items, pars, ct);
                 if (built.Error is not null) return Problem(409, built.Error);
                 await numbering.EnsureAsync(c, tx, "sales.order", "PE", ct);
@@ -86,7 +86,7 @@ internal static partial class Endpoints
             })).RequireAuthorization(SalesPermissions.Manage);
 
         // Confirmar pedido: pasa por el motor de aprobaciones. Si queda pendiente, se vuelve a llamar tras la decisión.
-        g.MapPost("/orders/{id:guid}/confirm", (Guid id, HttpContext ctx, ITenantDatabase db, IApprovalGate gate, IAuditWriter audit) =>
+        g.MapPost("/orders/{id:guid}/confirm", (Guid id, HttpContext ctx, ITenantDatabase db, IApprovalGate gate, IAuditWriter audit, IExchangeRates rates) =>
             db.RunAsync(ctx, async c =>
             {
                 var ct = ctx.RequestAborted;
@@ -96,7 +96,10 @@ internal static partial class Endpoints
                 if (h.DocType != SalesDocTypes.Order) return Problem(409, "Solo se confirman pedidos; convierta la cotización primero.");
                 if (h.Status is not (OrderStatuses.Draft or OrderStatuses.PendingApproval)) return Problem(409, $"Un pedido en estado '{h.Status}' no puede confirmarse.");
                 var lines = await Store.LinesAsync(c, tx, id, ct);
-                var facts = new Dictionary<string, decimal> { [ApprovalFacts.Amount] = h.Totals.Total, [ApprovalFacts.DiscountPct] = lines.Max(l => l.Disc) };
+                // Los límites de aprobación están en soles.
+                var (rate, noRate) = await RateAsync(c, rates, h.Currency, Today, ct);
+                if (noRate is not null) return Problem(409, noRate);
+                var facts = new Dictionary<string, decimal> { [ApprovalFacts.Amount] = ForeignCurrencies.ToLocal(h.Totals.Total, rate), [ApprovalFacts.DiscountPct] = lines.Max(l => l.Disc) };
                 var snapshot = JsonSerializer.Serialize(new { h.Number, h.PartnerName, h.Totals.Total, lines = lines.Select(l => new { l.ItemCode, l.Qty, l.Price, l.Disc }) });
                 var outcome = await gate.EvaluateAsync(c, tx, new(ApprovalDocType, id, h.Number, CurrentUser.Id(ctx), CurrentUser.Username(ctx), facts, snapshot), ct);
                 var confirmed = outcome.State is ApprovalStates.NotRequired or ApprovalStates.Approved;
@@ -106,8 +109,8 @@ internal static partial class Endpoints
                 return Results.Ok(await Store.DetailAsync(c, null, id, ct));
             })).RequireAuthorization(SalesPermissions.Confirm);
 
-        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems, ITaxRegistry registry, IAccountingBooks books) =>
-            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, partners, openItems, registry, books))).RequireAuthorization(SalesPermissions.Invoice);
+        g.MapPost("/orders/{id:guid}/invoice", (Guid id, InvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems, ITaxRegistry registry, IAccountingBooks books, IExchangeRates rates) =>
+            db.RunAsync(ctx, c => Invoice(id, r, ctx, c, pars, numbering, inventory, journal, audit, einv, partners, openItems, registry, books, rates))).RequireAuthorization(SalesPermissions.Invoice);
 
         g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
@@ -154,19 +157,23 @@ internal static partial class Endpoints
             return new(null, null, "Falta configurar la tasa del IGV (parámetro tax.igv_rate). Use la configuración de ventas.");
         var found = await items.FindAsync(c, r.Lines.Select(l => l.ItemId), ct);
         var rows = new List<LineRow>();
+        var currency = r.CurrencyCode ?? ForeignCurrencies.Local;
+        if (currency is not ("PEN" or "USD" or "EUR")) return new(null, null, "Moneda no admitida (PEN, USD o EUR).");
         for (var i = 0; i < r.Lines.Count; i++)
         {
             var l = r.Lines[i]; var n = i + 1;
             if (!found.TryGetValue(l.ItemId, out var it) || !it.IsActive) return new(null, null, $"Línea {n}: el artículo no existe o está inactivo.");
             if (!it.IsSold) return new(null, null, $"Línea {n}: el artículo {it.Code} no está marcado para venta.");
             if (it.Kind == "inventory" && l.WarehouseId is null) return new(null, null, $"Línea {n}: indique el almacén de salida para el artículo {it.Code}.");
+            // El precio de lista está en soles: en otra moneda hay que indicarlo.
+            if (l.UnitPrice is null && currency != ForeignCurrencies.Local) return new(null, null, $"Línea {n}: indique el precio en {currency}.");
             var price = l.UnitPrice ?? it.ListPrice;
             var net = SalesCalculator.LineNet(new(l.Quantity, price, l.DiscountPct, it.TaxAffectation));
             rows.Add(new(n, it.Id, it.Code, it.Name, it.UomCode, it.Kind == "inventory" ? l.WarehouseId : null, it.Kind, l.Quantity, price, l.DiscountPct, it.TaxAffectation, net));
         }
         var totals = SalesCalculator.Compute(rows.Select(x => new CalcLine(x.Qty, x.Price, x.Disc, x.Aff)).ToList(), igvRate);
         if (totals.Total <= 0) return new(null, null, "El total del documento debe ser mayor que cero.");
-        var header = new HeaderRow(Guid.Empty, "", r.DocType ?? SalesDocTypes.Order, OrderStatuses.Draft, p.Id, p.Name, p.DocType, p.DocNumber, r.IssueDate, r.ValidUntil, r.Notes?.Trim(), null, totals, igvRate, null, null);
+        var header = new HeaderRow(Guid.Empty, "", r.DocType ?? SalesDocTypes.Order, OrderStatuses.Draft, p.Id, p.Name, p.DocType, p.DocNumber, r.IssueDate, r.ValidUntil, r.Notes?.Trim(), null, totals, igvRate, null, null, currency);
         return new(header, rows, null);
     }
 
@@ -204,7 +211,7 @@ internal static partial class Endpoints
 
     // ---------- facturación: salida de stock + costo de ventas + asiento + comprobante, todo en una transacción ----------
     private static async Task<IResult> Invoice(Guid id, InvoiceRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
-        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems, ITaxRegistry registry, IAccountingBooks books)
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv, IPartnerLookup partners, IOpenItems openItems, ITaxRegistry registry, IAccountingBooks books, IExchangeRates rates)
     {
         var ct = ctx.RequestAborted;
         if (r.SeriesCode is null || !InvoiceSeries().IsMatch(r.SeriesCode)) return Problem(400, "Serie inválida: F más tres letras o dígitos para facturas (p. ej. F001), B para boletas (p. ej. B001).");
@@ -222,7 +229,13 @@ internal static partial class Endpoints
         // Sin vencimiento explícito se aplica el plazo de pago del cliente.
         var due = r.DueDate ?? issue.AddDays((await partners.GetAsync(c, h.PartnerId, ct))?.PaymentTermsDays ?? 0);
         if (due < issue) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
-        if (await CheckBuyerAsync(c, pars, isBoleta, h.PartnerDocType, h.PartnerDocNumber, h.Totals.Total, issue, ct) is { } buyer) return Problem(409, buyer);
+        // IGV: tipo de cambio venta publicado por la SBS a la fecha de emisión.
+        var (exchange, missingRate) = await RateAsync(c, rates, h.Currency, issue, ct);
+        if (missingRate is not null) return Problem(409, missingRate);
+        var foreign = h.Currency != ForeignCurrencies.Local;
+        if (foreign && (!string.IsNullOrWhiteSpace(r.DetractionCode) || !string.IsNullOrWhiteSpace(r.PerceptionRegime)))
+            return Problem(409, "La detracción y la percepción en moneda extranjera aún no se soportan.");
+        if (await CheckBuyerAsync(c, pars, isBoleta, h.PartnerDocType, h.PartnerDocNumber, ForeignCurrencies.ToLocal(h.Totals.Total, exchange), issue, ct) is { } buyer) return Problem(409, buyer);
         if (!await einv.IssuerConfiguredAsync(c, ct)) return Problem(409, "Faltan los datos del emisor (RUC y razón social) de facturación electrónica. Configúrelos antes de facturar.");
 
         string? Acc(ParameterValue? p) => p?.Value;
@@ -313,6 +326,7 @@ internal static partial class Endpoints
         if (revenueGoods > 0) jl.Add(new(revGoods!, 0, revenueGoods, $"Ventas de bienes {number}"));
         if (revenueServices > 0) jl.Add(new(revServ!, 0, revenueServices, $"Ventas de servicios {number}"));
         if (net.Igv > 0) jl.Add(new(igvAcc!, 0, net.Igv, $"IGV {number}"));
+        jl = ForeignCurrencies.ToLocal(jl, h.Currency, exchange, 1);                      // el costo ya está en soles
         if (cost > 0) { jl.Add(new(cogsAcc!, cost, 0, $"Costo de ventas {number}")); jl.Add(new(invAcc!, 0, cost, $"Salida de existencias {number}")); }
         var je = await journal.PostAsync(c, tx, new(issue, $"{docName} {number} — {h.PartnerName}", "sales.invoice", number, jl,
             JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, docCode, number, issue, due)), CurrentUser.Id(ctx), ct);
@@ -321,8 +335,8 @@ internal static partial class Endpoints
         // 4) comprobante
         await using (var ins = new NpgsqlCommand("""
             insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
-                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, advance_total)
-            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc, @dc, @dp, @da, @dd, @pr, @prt, @pra, @adv)
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, advance_total, currency_code, exchange_rate)
+            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc, @dc, @dp, @da, @dd, @pr, @prt, @pra, @adv, @cur, @xr)
             """, c, tx))
         {
             ins.Parameters.AddWithValue("id", invoiceId); ins.Parameters.AddWithValue("num", number); ins.Parameters.AddWithValue("o", id); ins.Parameters.AddWithValue("p", h.PartnerId);
@@ -333,7 +347,7 @@ internal static partial class Endpoints
                 Value = detraction is { Fishing: not null } or { Cargo: not null } ? JsonSerializer.Serialize(detraction) : DBNull.Value,
             });
             ins.Parameters.AddWithValue("pr", (object?)perception?.Regime ?? DBNull.Value); ins.Parameters.AddWithValue("prt", (object?)perception?.Rate ?? DBNull.Value); ins.Parameters.AddWithValue("pra", perceived);
-            ins.Parameters.AddWithValue("adv", advances.Sum(x => x.Total));
+            ins.Parameters.AddWithValue("adv", advances.Sum(x => x.Total)); ins.Parameters.AddWithValue("cur", h.Currency); ins.Parameters.AddWithValue("xr", exchange);
             ins.Parameters.AddWithValue("d", issue); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("tx", net.Taxable); ins.Parameters.AddWithValue("ex", net.Exempt);
             ins.Parameters.AddWithValue("un", net.Unaffected); ins.Parameters.AddWithValue("igv", net.Igv); ins.Parameters.AddWithValue("tot", net.Total); ins.Parameters.AddWithValue("cost", cost);
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("mv", (object?)movId ?? DBNull.Value);
@@ -356,17 +370,25 @@ internal static partial class Endpoints
             await ap.ExecuteNonQueryAsync(ct);
         }
         // XML UBL del comprobante, en la misma transacción: si no se pudiera generar, no se emite la factura.
-        var prep = await einv.PrepareAsync(c, tx, invoiceId, new(docCode, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", perception is not null ? "2001" : Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
+        var prep = await einv.PrepareAsync(c, tx, invoiceId, new(docCode, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, h.Currency, perception is not null ? "2001" : Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
             new(h.PartnerDocType, string.IsNullOrWhiteSpace(h.PartnerDocNumber) ? "-" : h.PartnerDocNumber, h.PartnerName), h.IgvRate, net.Taxable, net.Exempt, net.Unaffected, net.Igv, net.Total, due > issue,
             lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction, Perception: perception, Prepaid: advances.Count == 0 ? null : await Advances.PrepaidAsync(c, tx, invoiceId, ct)), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
-        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, net.Total + perceived, receivable!, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction?.Amount ?? 0m, PerceptionAmount: perceived), ct);
+        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, net.Total + perceived, receivable!, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction?.Amount ?? 0m, PerceptionAmount: perceived, Currency: h.Currency, Rate: exchange), ct);
         await Store.SetStatusAsync(c, tx, id, OrderStatuses.Invoiced, h.ApprovalRequestId, false, ct);
         await audit.WriteAsync(c, tx, ctx, "sales.invoice", "sales_invoice", invoiceId.ToString(), new { number, order = h.Number, net.Total, cost, journal = je.Entry.Number, inventory = movNumber }, ct);
         await tx.CommitAsync(ct);
         // El envío al OSE ocurre después de confirmar: una falla del OSE no deshace la factura (queda pendiente y se reintenta).
         try { await einv.SendAsync(c, invoiceId, ct); } catch (Exception e) when (e is not OperationCanceledException) { /* el estado del comprobante ya refleja el error */ }
         return Results.Created($"/api/sales/invoices/{invoiceId}", await WithElectronic(c, einv, invoiceId, ct));
+    }
+
+    /// <summary>Tipo de cambio venta a la fecha; 1 en soles.</summary>
+    private static async Task<(decimal Rate, string? Error)> RateAsync(NpgsqlConnection c, IExchangeRates rates, string currency, DateOnly date, CancellationToken ct)
+    {
+        if (currency == ForeignCurrencies.Local) return (1m, null);
+        var rate = await rates.OnAsync(c, currency, date, ct);
+        return rate is null ? (0m, $"Registre el tipo de cambio de {currency} al {date:dd/MM/yyyy} (o anterior).") : (rate.Sell, null);
     }
 
     private static async Task<InvoiceDto?> WithElectronic(NpgsqlConnection c, IElectronicInvoicing einv, Guid id, CancellationToken ct)

@@ -66,6 +66,7 @@ internal static partial class Endpoints
         var due = r.DueDate ?? issue;
         if (due < issue) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
 
+        if (h.Currency != ForeignCurrencies.Local) return Problem(409, "Los anticipos en moneda extranjera aún no se soportan.");
         // El importe pedido incluye el IGV; el comprobante declara base e IGV calculado sobre ella.
         var @base = affectation == TaxAff.Taxed ? R2(r.Amount / (1 + h.IgvRate)) : r.Amount;
         var igv = affectation == TaxAff.Taxed ? R2(@base * h.IgvRate) : 0m;

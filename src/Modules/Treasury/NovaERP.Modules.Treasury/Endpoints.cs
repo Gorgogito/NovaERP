@@ -28,6 +28,7 @@ internal static partial class Endpoints
         MapOpenings(g);
         MapIgvRegimes(g);
         MapStatement(g);
+        MapRevaluation(g);
 
         // ---------- cuentas de caja y bancos ----------
         g.MapGet("/accounts", (HttpContext ctx, ITenantDatabase db) =>
@@ -50,8 +51,8 @@ internal static partial class Endpoints
             db.RunAsync(ctx, async c => Results.Ok(await WithElectronic(c, einv, await PaymentsAsync(c, kind, take ?? 50, ctx.RequestAborted), ctx.RequestAborted)))).RequireAuthorization(TreasuryPermissions.Read);
         g.MapGet("/payments/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
             db.RunAsync(ctx, async c => await WithElectronic(c, einv, id, ctx.RequestAborted) is { } p ? Results.Ok(p) : Results.NotFound())).RequireAuthorization(TreasuryPermissions.Read);
-        g.MapPost("/payments", (PaymentRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books, IElectronicInvoicing einv, ITaxRegistry registry) =>
-            db.RunAsync(ctx, c => Pay(r, ctx, c, numbering, journal, audit, pars, books, einv, registry))).RequireAuthorization(TreasuryPermissions.Read);   // el permiso de cobrar o pagar se comprueba según el documento
+        g.MapPost("/payments", (PaymentRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books, IElectronicInvoicing einv, ITaxRegistry registry, IExchangeRates rates) =>
+            db.RunAsync(ctx, c => Pay(r, ctx, c, numbering, journal, audit, pars, books, einv, registry, rates))).RequireAuthorization(TreasuryPermissions.Read);   // el permiso de cobrar o pagar se comprueba según el documento
         g.MapPost("/payments/{id:guid}/reverse", (Guid id, ReversePaymentRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IAuditWriter audit, IElectronicInvoicing einv) =>
             db.RunAsync(ctx, c => Reverse(id, r, ctx, c, journal, audit, einv))).RequireAuthorization(TreasuryPermissions.Reverse);
         g.MapPost("/payments/{id:guid}/reconcile", (Guid id, ReconcileRequest r, HttpContext ctx, ITenantDatabase db, IAuditWriter audit) =>
@@ -79,11 +80,11 @@ internal static partial class Endpoints
 
     private static async Task<IReadOnlyList<CashAccountDto>> AccountsAsync(NpgsqlConnection c, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("select id, code, name, kind, ledger_code, bank_name, bank_account, is_active from treasury.accounts order by code", c);
+        await using var cmd = new NpgsqlCommand("select id, code, name, kind, ledger_code, bank_name, bank_account, is_active, currency_code from treasury.accounts order by code", c);
         var list = new List<CashAccountDto>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
-            list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.GetBoolean(7)));
+            list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.GetBoolean(7), r.GetString(8)));
         return list;
     }
 
@@ -95,15 +96,24 @@ internal static partial class Endpoints
         if (r.Kind is not ("cash" or "bank")) return Problem(400, "Tipo de cuenta: cash (caja) o bank (banco).");
         if (!ledger.StartsWith("10", StringComparison.Ordinal) || !ledger.All(char.IsAsciiDigit)) return Problem(400, "La cuenta contable debe ser de efectivo (elemento 10, p. ej. 101 o 104).");
 
+        var currency = r.CurrencyCode ?? ForeignCurrencies.Local;
+        if (currency is not ("PEN" or "USD" or "EUR")) return Problem(400, "Moneda no admitida (PEN, USD o EUR).");
+
         await using var tx = await c.BeginTransactionAsync(ct);
         var accountId = id ?? Guid.NewGuid();
+        if (id is not null)
+        {
+            await using var q = new NpgsqlCommand("select exists(select 1 from treasury.accounts a where a.id = @id and a.currency_code <> @c and (exists(select 1 from treasury.payments p where p.account_id = a.id) or exists(select 1 from treasury.openings o where o.account_id = a.id)))", c, tx);
+            q.Parameters.AddWithValue("id", accountId); q.Parameters.AddWithValue("c", currency);
+            if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "La cuenta ya tiene movimientos: su moneda no se cambia.");
+        }
         await using (var cmd = new NpgsqlCommand(id is null
-            ? "insert into treasury.accounts(id, code, name, kind, ledger_code, bank_name, bank_account, is_active) values (@id, @c, @n, @k, @l, @bn, @ba, @a) on conflict (code) do nothing"
-            : "update treasury.accounts set code = @c, name = @n, kind = @k, ledger_code = @l, bank_name = @bn, bank_account = @ba, is_active = @a where id = @id and not exists (select 1 from treasury.accounts o where o.code = @c and o.id <> @id)", c, tx))
+            ? "insert into treasury.accounts(id, code, name, kind, ledger_code, bank_name, bank_account, is_active, currency_code) values (@id, @c, @n, @k, @l, @bn, @ba, @a, @cur) on conflict (code) do nothing"
+            : "update treasury.accounts set code = @c, name = @n, kind = @k, ledger_code = @l, bank_name = @bn, bank_account = @ba, is_active = @a, currency_code = @cur where id = @id and not exists (select 1 from treasury.accounts o where o.code = @c and o.id <> @id)", c, tx))
         {
             cmd.Parameters.AddWithValue("id", accountId); cmd.Parameters.AddWithValue("c", code); cmd.Parameters.AddWithValue("n", name); cmd.Parameters.AddWithValue("k", r.Kind);
             cmd.Parameters.AddWithValue("l", ledger); cmd.Parameters.AddWithValue("bn", (object?)r.BankName?.Trim() ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("ba", (object?)r.BankAccount?.Trim() ?? DBNull.Value); cmd.Parameters.AddWithValue("a", r.IsActive);
+            cmd.Parameters.AddWithValue("ba", (object?)r.BankAccount?.Trim() ?? DBNull.Value); cmd.Parameters.AddWithValue("a", r.IsActive); cmd.Parameters.AddWithValue("cur", currency);
             if (await cmd.ExecuteNonQueryAsync(ct) == 0) return Problem(409, "Ya existe otra cuenta con ese código, o la cuenta no existe.");
         }
         await audit.WriteAsync(c, tx, ctx, id is null ? "treasury.account_create" : "treasury.account_update", "treasury_account", accountId.ToString(), new { code, ledger }, ct);
@@ -116,7 +126,7 @@ internal static partial class Endpoints
     {
         await using var cmd = new NpgsqlCommand($"""
             select id, source_id, kind, partner_id, partner_name, doc_type, number, issue_date, due_date, amount, adjusted, applied, balance, on_hold,
-                   (select i.withholding_rate from treasury.open_items i where i.id = b.id), {DetractionPending}
+                   (select i.withholding_rate from treasury.open_items i where i.id = b.id), {DetractionPending}, currency_code, exchange_rate
             from treasury.balances b where kind = @k and (@p::uuid is null or partner_id = @p::uuid) and (@all or balance <> 0)
             order by due_date, number limit 500
             """, c);
@@ -128,25 +138,25 @@ internal static partial class Endpoints
         {
             var due = r.GetFieldValue<DateOnly>(8);
             list.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetFieldValue<DateOnly>(7), due,
-                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), Math.Max(0, today.DayNumber - due.DayNumber), r.GetBoolean(13), r.GetDecimal(14), r.GetDecimal(15)));
+                r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), Math.Max(0, today.DayNumber - due.DayNumber), r.GetBoolean(13), r.GetDecimal(14), r.GetDecimal(15), r.GetString(16), r.GetDecimal(17)));
         }
         return list;
     }
 
     private static IReadOnlyList<AgingRow> Aging(IReadOnlyList<OpenItemDto> items) =>
-        items.GroupBy(i => (i.PartnerId, i.PartnerName)).Select(g =>
+        items.GroupBy(i => (i.PartnerId, i.PartnerName, i.CurrencyCode)).Select(g =>
         {
             decimal Sum(int min, int max) => g.Where(i => i.DaysOverdue >= min && i.DaysOverdue <= max).Sum(i => i.Balance);
-            return new AgingRow(g.Key.PartnerId, g.Key.PartnerName, Sum(0, 0), Sum(1, 30), Sum(31, 60), Sum(61, 90), Sum(91, int.MaxValue), g.Sum(i => i.Balance));
+            return new AgingRow(g.Key.PartnerId, g.Key.PartnerName, Sum(0, 0), Sum(1, 30), Sum(31, 60), Sum(61, 90), Sum(91, int.MaxValue), g.Sum(i => i.Balance), g.Key.CurrencyCode);
         }).OrderByDescending(a => a.Total).ToList();
 
     private const string PaymentCols = """
-        select p.id, p.number, p.kind, p.flow, p.date, p.partner_id, p.partner_name, p.account_id, a.name, p.method, p.reference, p.amount, p.journal_number, p.reconciled_on, p.reversed_at is not null, p.edoc_number
+        select p.id, p.number, p.kind, p.flow, p.date, p.partner_id, p.partner_name, p.account_id, a.name, p.method, p.reference, p.amount, p.journal_number, p.reconciled_on, p.reversed_at is not null, p.edoc_number, p.currency_code, p.exchange_rate
         from treasury.payments p join treasury.accounts a on a.id = p.account_id
         """;
 
     private static PaymentSummary ReadPayment(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetGuid(5), r.GetString(6),
-        r.GetGuid(7), r.GetString(8), r.GetString(9), r.IsDBNull(10) ? null : r.GetString(10), r.GetDecimal(11), r.GetString(12), r.IsDBNull(13) ? null : r.GetFieldValue<DateOnly>(13), r.GetBoolean(14), r.IsDBNull(15) ? null : r.GetString(15));
+        r.GetGuid(7), r.GetString(8), r.GetString(9), r.IsDBNull(10) ? null : r.GetString(10), r.GetDecimal(11), r.GetString(12), r.IsDBNull(13) ? null : r.GetFieldValue<DateOnly>(13), r.GetBoolean(14), r.IsDBNull(15) ? null : r.GetString(15), CurrencyCode: r.GetString(16), ExchangeRate: r.GetDecimal(17));
 
     private static async Task<IReadOnlyList<PaymentSummary>> PaymentsAsync(NpgsqlConnection c, string? kind, int take, CancellationToken ct)
     {
@@ -194,7 +204,7 @@ internal static partial class Endpoints
     }
 
     private static async Task<IResult> Pay(PaymentRequest r, HttpContext ctx, NpgsqlConnection c, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books,
-        IElectronicInvoicing einv, ITaxRegistry registry)
+        IElectronicInvoicing einv, ITaxRegistry registry, IExchangeRates rates)
     {
         var ct = ctx.RequestAborted;
         if (r.Lines is null || r.Lines.Count == 0 || r.Lines.Count > 100) return Problem(400, "Indique de 1 a 100 documentos.");
@@ -220,18 +230,33 @@ internal static partial class Endpoints
         await using (var q = new NpgsqlCommand("select id from treasury.open_items where id = any(@ids) order by id for update", c, tx))
         { q.Parameters.AddWithValue("ids", ids); await q.ExecuteNonQueryAsync(ct); }
 
-        var items = new Dictionary<Guid, (string Kind, Guid Partner, string PartnerName, string Number, DateOnly Issue, string Account, bool Hold, decimal Balance)>();
-        await using (var q = new NpgsqlCommand("select id, kind, partner_id, partner_name, number, issue_date, account_code, on_hold, balance from treasury.balances where id = any(@ids)", c, tx))
+        var items = new Dictionary<Guid, (string Kind, Guid Partner, string PartnerName, string Number, DateOnly Issue, string Account, bool Hold, decimal Balance, string Currency, decimal LocalBalance)>();
+        await using (var q = new NpgsqlCommand("select id, kind, partner_id, partner_name, number, issue_date, account_code, on_hold, balance, currency_code, local_balance from treasury.balances where id = any(@ids)", c, tx))
         {
             q.Parameters.AddWithValue("ids", ids);
             await using var rd = await q.ExecuteReaderAsync(ct);
             while (await rd.ReadAsync(ct))
-                items[rd.GetGuid(0)] = (rd.GetString(1), rd.GetGuid(2), rd.GetString(3), rd.GetString(4), rd.GetFieldValue<DateOnly>(5), rd.GetString(6), rd.GetBoolean(7), rd.GetDecimal(8));
+                items[rd.GetGuid(0)] = (rd.GetString(1), rd.GetGuid(2), rd.GetString(3), rd.GetString(4), rd.GetFieldValue<DateOnly>(5), rd.GetString(6), rd.GetBoolean(7), rd.GetDecimal(8), rd.GetString(9), rd.GetDecimal(10));
         }
         if (items.Count != ids.Length) return Problem(404, "Algún documento no existe o está anulado.");
         if (items.Values.Select(i => (i.Kind, i.Partner)).Distinct().Count() != 1) return Problem(400, "Todos los documentos deben ser del mismo tercero y del mismo tipo (por cobrar o por pagar).");
         var first = items.Values.First();
         var kind = first.Kind;
+        var currency = first.Currency;
+        var foreign = currency != ForeignCurrencies.Local;
+        if (items.Values.Any(i => i.Currency != currency)) return Problem(400, "Los documentos de un mismo cobro o pago deben estar en la misma moneda.");
+        if (foreign && (r.Method == "detraction" || r.Lines.Any(l => l.Retention > 0 || l.Perception > 0)))
+            return Problem(409, "La detracción, retención y percepción en moneda extranjera aún no se soportan.");
+        decimal exchange = 1m;
+        if (foreign)
+        {
+            // Cobros al tipo de cambio compra y pagos al de venta; puede indicarse el que aplicó el banco.
+            if (r.ExchangeRate is { } given && (given <= 0 || given > 1000 || decimal.Round(given, 6) != given)) return Problem(400, "Tipo de cambio inválido.");
+            var published = r.ExchangeRate is null ? await rates.OnAsync(c, currency, date, ct) : null;
+            if (r.ExchangeRate is null && published is null) return Problem(409, $"Registre el tipo de cambio de {currency} al {date:dd/MM/yyyy} (o anterior) o indíquelo en el movimiento.");
+            exchange = r.ExchangeRate ?? ((kind == OpenItemKinds.Receivable) == (r.Lines.Sum(l => l.Amount) > 0) ? published!.Buy : published!.Sell);
+        }
+        else if (r.ExchangeRate is not (null or 1m)) return Problem(400, "El tipo de cambio solo aplica a moneda extranjera.");
         if (!ctx.User.HasClaim("perm", kind == OpenItemKinds.Receivable ? TreasuryPermissions.Collect : TreasuryPermissions.Pay)) return Results.Forbid();
 
         foreach (var l in r.Lines)
@@ -264,20 +289,21 @@ internal static partial class Endpoints
         {
             var limit = await pars.GetAsync(c, TreasuryParameters.BankingThreshold, date, ct) is { } p
                 && decimal.TryParse(p.Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : TreasuryParameters.DefaultBankingThreshold;
-            await using var q = new NpgsqlCommand("select number from treasury.open_items where id = any(@ids) and amount >= @l order by number limit 1", c, tx);
+            await using var q = new NpgsqlCommand("select number from treasury.open_items where id = any(@ids) and round(amount * exchange_rate, 2) >= @l order by number limit 1", c, tx);
             q.Parameters.AddWithValue("ids", ids); q.Parameters.AddWithValue("l", limit);
             if (await q.ExecuteScalarAsync(ct) is string big)
                 return Problem(409, $"{big} alcanza el umbral de bancarización ({limit:0.00}): págelo por banco o confirme que no tendrá deducción ni crédito fiscal.");
         }
 
-        string accountName; string ledger;
-        await using (var q = new NpgsqlCommand("select name, ledger_code from treasury.accounts where id = @id and is_active", c, tx))
+        string accountName; string ledger; string accountCurrency;
+        await using (var q = new NpgsqlCommand("select name, ledger_code, currency_code from treasury.accounts where id = @id and is_active", c, tx))
         {
             q.Parameters.AddWithValue("id", r.AccountId);
             await using var rd = await q.ExecuteReaderAsync(ct);
             if (!await rd.ReadAsync(ct)) return Problem(400, "La cuenta de caja o banco no existe o está inactiva.");
-            accountName = rd.GetString(0); ledger = rd.GetString(1);
+            accountName = rd.GetString(0); ledger = rd.GetString(1); accountCurrency = rd.GetString(2);
         }
+        if (accountCurrency != currency) return Problem(409, $"La cuenta «{accountName}» es en {accountCurrency}; los documentos, en {currency}.");
 
         var signed = r.Lines.Sum(l => l.Amount);
         var gross = Math.Abs(signed);
@@ -306,12 +332,18 @@ internal static partial class Endpoints
         }
         var lines = new List<JournalLineDraft>();
         decimal withheld = 0;
+        var cleared = new Dictionary<Guid, decimal>();        // soles que salen del saldo de cada documento
         foreach (var l in r.Lines)
         {
             var item = items[l.OpenItemId];
             var value = Math.Abs(l.Amount);
             var text = $"{label} de {item.Number}";
-            lines.Add(flow == "in" ? new(item.Account, 0, value, text, Document: documents[l.OpenItemId]) : new(item.Account, value, 0, text, Document: documents[l.OpenItemId]));
+            var local = !foreign ? value
+                : value == Math.Abs(item.Balance) ? Math.Abs(item.LocalBalance)
+                : decimal.Round(Math.Abs(item.LocalBalance) * value / Math.Abs(item.Balance), 2, MidpointRounding.AwayFromZero);
+            cleared[l.OpenItemId] = Math.Sign(l.Amount) * local;
+            lines.Add(new(item.Account, flow == "in" ? 0 : local, flow == "in" ? local : 0, text, Document: documents[l.OpenItemId],
+                ForeignCurrency: foreign ? currency : null, ForeignAmount: foreign ? value : null));
             // Retención sobre el acumulado pagado, para que los parciales sumen exactamente la retención del total.
             if (flow == "out" && withholdings.TryGetValue(l.OpenItemId, out var w))
             {
@@ -346,14 +378,22 @@ internal static partial class Endpoints
         }
         var amount = gross - withheld - r.Lines.Sum(l => l.Retention) + r.Lines.Sum(l => l.Perception);   // lo que realmente entra o sale de la cuenta
         if (amount <= 0) return Problem(409, "El importe que entra o sale de caja debe ser mayor que cero.");
-        lines.Insert(0, flow == "in" ? new(ledger, amount, 0, $"{label} {number}") : new(ledger, 0, amount, $"{label} {number}"));
+        var cash = ForeignCurrencies.ToLocal(amount, exchange);
+        lines.Insert(0, new(ledger, flow == "in" ? cash : 0, flow == "in" ? 0 : cash, $"{label} {number}", ForeignCurrency: foreign ? currency : null, ForeignAmount: foreign ? amount : null));
+        // Diferencia de cambio realizada: lo que entra o sale en soles contra lo que se da de baja del saldo.
+        if (foreign)
+        {
+            var difference = lines.Sum(x => x.Debit) - lines.Sum(x => x.Credit);
+            if (difference > 0) lines.Add(new(await books.ExchangeAccountAsync(c, true, ct), 0, difference, $"Diferencia de cambio {number}"));
+            else if (difference < 0) lines.Add(new(await books.ExchangeAccountAsync(c, false, ct), -difference, 0, $"Diferencia de cambio {number}"));
+        }
         var je = await journal.PostAsync(c, tx, new(date, $"{label} {number} — {first.PartnerName}", type, number, lines), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
         var id = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
-            insert into treasury.payments(id, number, kind, flow, date, partner_id, partner_name, account_id, method, reference, amount, journal_entry_id, journal_number, created_by, edoc_number)
-            values (@id, @n, @k, @f, @d, @p, @pn, @a, @m, @ref, @am, @je, @jn, @by, @edoc)
+            insert into treasury.payments(id, number, kind, flow, date, partner_id, partner_name, account_id, method, reference, amount, journal_entry_id, journal_number, created_by, edoc_number, currency_code, exchange_rate)
+            values (@id, @n, @k, @f, @d, @p, @pn, @a, @m, @ref, @am, @je, @jn, @by, @edoc, @cur, @xr)
             """, c, tx))
         {
             ins.Parameters.AddWithValue("id", id); ins.Parameters.AddWithValue("n", number); ins.Parameters.AddWithValue("k", kind); ins.Parameters.AddWithValue("f", flow);
@@ -361,13 +401,14 @@ internal static partial class Endpoints
             ins.Parameters.AddWithValue("m", r.Method); ins.Parameters.AddWithValue("ref", (object?)r.Reference?.Trim() ?? DBNull.Value); ins.Parameters.AddWithValue("am", amount);
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
             ins.Parameters.AddWithValue("edoc", (object?)electronicNumber ?? DBNull.Value);
+            ins.Parameters.AddWithValue("cur", currency); ins.Parameters.AddWithValue("xr", exchange);
             await ins.ExecuteNonQueryAsync(ct);
         }
         foreach (var l in r.Lines)
         {
-            await using var ins = new NpgsqlCommand("insert into treasury.applications(payment_id, open_item_id, amount, retention, perception, certificate) values (@p, @o, @a, @r, @pe, @ce)", c, tx);
+            await using var ins = new NpgsqlCommand("insert into treasury.applications(payment_id, open_item_id, amount, retention, perception, certificate, local_amount) values (@p, @o, @a, @r, @pe, @ce, @lo)", c, tx);
             ins.Parameters.AddWithValue("p", id); ins.Parameters.AddWithValue("o", l.OpenItemId); ins.Parameters.AddWithValue("a", l.Amount);
-            ins.Parameters.AddWithValue("r", l.Retention); ins.Parameters.AddWithValue("pe", l.Perception);
+            ins.Parameters.AddWithValue("r", l.Retention); ins.Parameters.AddWithValue("pe", l.Perception); ins.Parameters.AddWithValue("lo", cleared[l.OpenItemId]);
             var sustains = electronic is not null && (kind == OpenItemKinds.Payable ? l.Retention > 0 : l.Perception > 0) ? electronicNumber : l.Certificate?.Trim();
             ins.Parameters.AddWithValue("ce", string.IsNullOrEmpty(sustains) ? DBNull.Value : sustains);
             await ins.ExecuteNonQueryAsync(ct);

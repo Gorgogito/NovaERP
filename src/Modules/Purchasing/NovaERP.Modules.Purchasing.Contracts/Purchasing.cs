@@ -59,15 +59,15 @@ public static class PurchasingParameters
 }
 
 public sealed record PurchaseLineInput(Guid ItemId, Guid? WarehouseId, decimal Quantity, decimal UnitPrice, decimal DiscountPct);
-public sealed record SavePurchaseOrderRequest(Guid PartnerId, DateOnly IssueDate, DateOnly? ExpectedDate, string? Notes, IReadOnlyList<PurchaseLineInput> Lines);
+public sealed record SavePurchaseOrderRequest(Guid PartnerId, DateOnly IssueDate, DateOnly? ExpectedDate, string? Notes, IReadOnlyList<PurchaseLineInput> Lines, string? CurrencyCode = null);
 public sealed record PurchaseOrderLineDto(int LineNo, Guid ItemId, string ItemCode, string Description, string UomCode, Guid? WarehouseId, string Kind,
     decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal ReceivedQuantity, decimal BilledQuantity);
 public sealed record ReceiptSummary(Guid Id, string Number, DateOnly Date, string? Reference, decimal Amount, bool IsReversed, string? JournalNumber, string? InventoryNumber);
-public sealed record PurchaseInvoiceSummary(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, DateOnly IssueDate, DateOnly DueDate, decimal Total, bool IsReversed, bool IsAdvance = false, bool Applied = false);
+public sealed record PurchaseInvoiceSummary(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, DateOnly IssueDate, DateOnly DueDate, decimal Total, bool IsReversed, bool IsAdvance = false, bool Applied = false, string CurrencyCode = "PEN");
 public sealed record PurchaseOrderDto(Guid Id, string Number, string Status, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
     DateOnly IssueDate, DateOnly? ExpectedDate, string? Notes, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, Guid? ApprovalRequestId,
-    IReadOnlyList<PurchaseOrderLineDto> Lines, IReadOnlyList<ReceiptSummary> Receipts, IReadOnlyList<PurchaseInvoiceSummary> Invoices);
-public sealed record PurchaseOrderSummary(Guid Id, string Number, string Status, string PartnerName, DateOnly IssueDate, decimal Total);
+    IReadOnlyList<PurchaseOrderLineDto> Lines, IReadOnlyList<ReceiptSummary> Receipts, IReadOnlyList<PurchaseInvoiceSummary> Invoices, string CurrencyCode = "PEN");
+public sealed record PurchaseOrderSummary(Guid Id, string Number, string Status, string PartnerName, DateOnly IssueDate, decimal Total, string CurrencyCode = "PEN");
 
 public sealed record QuantityInput(int LineNo, decimal Quantity);
 /// <param name="Lines">null = todo lo pendiente.</param>
@@ -81,7 +81,7 @@ public sealed record ReversePurchaseRequest(string Reason);
 public sealed record PurchaseInvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal NetAmount, string Affectation);
 public sealed record PurchaseInvoiceDto(Guid Id, Guid OrderId, string OrderNumber, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, string? PartnerDocNumber,
     DateOnly IssueDate, DateOnly DueDate, DateOnly PostingDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber,
-    bool IsReversed, IReadOnlyList<PurchaseInvoiceLineDto> Lines, bool IsAdvance = false, decimal AdvanceTotal = 0);
+    bool IsReversed, IReadOnlyList<PurchaseInvoiceLineDto> Lines, bool IsAdvance = false, decimal AdvanceTotal = 0, string CurrencyCode = "PEN", decimal ExchangeRate = 1);
 /// <summary>Motivos de nota de proveedor. Return y Discount son notas de crédito (07); PriceIncrease, de débito (08).</summary>
 public static class SupplierNoteReasons
 {

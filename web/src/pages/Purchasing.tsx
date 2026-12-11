@@ -3,6 +3,7 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
+import { CurrencySelect, cur } from '../currency'
 import SupplierNotes from './SupplierNotes'
 import Expenses from './Expenses'
 import { PurPerms, PURCHASE_STATUS, type ItemDto, type PartnerSummary, type PurchaseInvoiceSummary, type PurchaseOrderDto, type PurchaseOrderSummary, type SetupStatus, type WarehouseDto } from '../api/types'
@@ -25,6 +26,7 @@ export default function Purchasing() {
   const [editing, setEditing] = useState<string | null>(null)
   const [partnerId, setPartnerId] = useState('')
   const [expected, setExpected] = useState('')
+  const [currency, setCurrency] = useState('PEN')
   const [lines, setLines] = useState<Line[]>([blank()])
   const [panel, setPanel] = useState<Panel>(null)
   const [qty, setQty] = useState<Record<number, string>>({})
@@ -48,15 +50,16 @@ export default function Purchasing() {
   const purchasable = items.data.filter((x) => x.isActive && x.isPurchased)
   const kindOf = (id: string) => items.data.find((x) => x.id === id)?.kind
 
-  const closeForm = () => { setOpen(false); setEditing(null); setPartnerId(''); setExpected(''); setLines([blank()]) }
+  const closeForm = () => { setOpen(false); setEditing(null); setPartnerId(''); setExpected(''); setCurrency('PEN'); setLines([blank()]) }
   // Editar una orden (borrador o pendiente de aprobación) la devuelve a borrador.
   const edit = (o: PurchaseOrderDto) => {
+    setCurrency(o.currencyCode ?? 'PEN')
     reset(); setEditing(o.id); setPartnerId(o.partnerId); setExpected(o.expectedDate ?? ''); setOpen(true)
     setLines(o.lines.map((l) => ({ itemId: l.itemId, warehouseId: l.warehouseId ?? '', quantity: String(l.quantity), unitPrice: String(l.unitPrice), discountPct: String(l.discountPct) })))
   }
   const submit = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
     const issueDate = editing && detail ? detail.issueDate : todayPe()
-    const body = { partnerId, issueDate, expectedDate: expected || null, notes: editing ? detail?.notes ?? null : null, lines: lines.map((l) => ({
+    const body = { partnerId, issueDate, expectedDate: expected || null, currencyCode: currency, notes: editing ? detail?.notes ?? null : null, lines: lines.map((l) => ({
       itemId: l.itemId, warehouseId: kindOf(l.itemId) === 'inventory' ? l.warehouseId : null, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), discountPct: Number(l.discountPct) })) }
     if (editing) { await api.request(`/api/purchasing/orders/${editing}`, { method: 'PUT', body }); const id = editing; closeForm(); await reload(id) }
     else { await api.request('/api/purchasing/orders', { method: 'POST', body }); closeForm(); await refresh() }
@@ -109,6 +112,7 @@ export default function Purchasing() {
       {open && <form onSubmit={submit} style={{ border: '1px solid #ccc', padding: 12, margin: '8px 0', display: 'grid', gap: 8 }}>
         <select value={partnerId} onChange={(e) => setPartnerId(e.target.value)} required aria-label="Proveedor"><option value="">Proveedor…</option>{suppliers.data.filter((p) => p.isActive).map((p) => <option key={p.id} value={p.id}>{p.legalName}</option>)}</select>
         <label>Entrega esperada <input type="date" value={expected} onChange={(e) => setExpected(e.target.value)} /></label>
+          <CurrencySelect value={currency} onChange={setCurrency} />
         <table><thead><tr><th>Artículo</th><th>Almacén</th><th>Cantidad</th><th>Precio (sin IGV)</th><th>Desc. %</th><th /></tr></thead><tbody>
           {lines.map((l, i) => <tr key={i}>
             <td><select value={l.itemId} onChange={(e) => setLine(i, { itemId: e.target.value })} required><option value="">—</option>{purchasable.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</select></td>
@@ -123,14 +127,14 @@ export default function Purchasing() {
 
       <h3>Órdenes de compra</h3>
       <table><thead><tr><th>Número</th><th>Proveedor</th><th>Fecha</th><th>Estado</th><th>Total</th><th /></tr></thead>
-        <tbody>{orders.data.map((o) => <tr key={o.id}><td>{o.number}</td><td>{o.partnerName}</td><td>{o.issueDate}</td><td>{PURCHASE_STATUS[o.status] ?? o.status}</td><td>{fmt(o.total)}</td><td><button onClick={() => void show(o.id)}>Ver</button></td></tr>)}</tbody></table>
+        <tbody>{orders.data.map((o) => <tr key={o.id}><td>{o.number}</td><td>{o.partnerName}</td><td>{o.issueDate}</td><td>{PURCHASE_STATUS[o.status] ?? o.status}</td><td>{cur(o.currencyCode)}{fmt(o.total)}</td><td><button onClick={() => void show(o.id)}>Ver</button></td></tr>)}</tbody></table>
 
       {detail && <div style={{ border: '1px solid #888', padding: 12, marginTop: 12 }}>
         <h3>{detail.number} · {PURCHASE_STATUS[detail.status]}</h3>
         <p>{detail.partnerName} · {detail.issueDate}</p>
         <table><thead><tr><th>Artículo</th><th>Cantidad</th><th>Recibido</th><th>Facturado</th><th>Precio</th><th>Importe</th></tr></thead>
           <tbody>{detail.lines.map((l) => <tr key={l.lineNo}><td>{l.itemCode} · {l.description}</td><td>{l.quantity}</td><td>{l.kind === 'inventory' ? l.receivedQuantity : '—'}</td><td>{l.billedQuantity}</td><td>{fmt(l.unitPrice)}</td><td>{fmt(l.netAmount)}</td></tr>)}</tbody></table>
-        <p>Gravado {fmt(detail.taxable)} · IGV {fmt(detail.igv)} · <strong>Total {fmt(detail.total)}</strong></p>
+        <p>Gravado {fmt(detail.taxable)} · IGV {fmt(detail.igv)} · <strong>Total {cur(detail.currencyCode)}{fmt(detail.total)}</strong></p>
         {detail.status === 'pending_approval' && <p role="status">Esperando aprobación. Cuando se apruebe, vuelva a pulsar «Confirmar».</p>}
         {detail.receipts.length > 0 && <table><thead><tr><th>Recepción</th><th>Fecha</th><th>Guía</th><th>Importe</th><th>Asiento</th><th /></tr></thead>
           <tbody>{detail.receipts.map((r) => <tr key={r.id}><td>{r.number}</td><td>{r.date}</td><td>{r.reference ?? '—'}</td><td>{fmt(r.amount)}</td><td>{r.journalNumber}</td>
@@ -182,7 +186,7 @@ export default function Purchasing() {
 
       <h3>Facturas de proveedores</h3>
       <table><thead><tr><th>Número</th><th>Proveedor</th><th>Emisión</th><th>Vence</th><th>Total</th><th>Estado</th><th /></tr></thead>
-        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td><td>{i.isReversed ? 'Anulada' : 'Registrada'}</td>
+        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{cur(i.currencyCode)}{fmt(i.total)}</td><td>{i.isReversed ? 'Anulada' : 'Registrada'}</td>
           <td>{!i.isReversed && <button onClick={() => setNotesOf(i.id)}>Notas</button>}</td></tr>)}</tbody></table>
       {notesOf && <SupplierNotes key={notesOf} invoiceId={notesOf} onChange={refresh} onClose={() => setNotesOf(null)} />}
     </section>

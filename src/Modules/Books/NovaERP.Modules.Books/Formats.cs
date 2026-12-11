@@ -74,7 +74,7 @@ internal static class Formats
             ruc, Text(legalName, 1500), $"{year:0000}{month:00}", "", Date(d.IssueDate), d.DocType == "14" ? Date(d.DueDate) : "", d.DocType,
             Text(d.Series, 20), Text(d.Number, 20), "", Text(d.PartyDocType, 1), Text(d.PartyDocNumber, 15), Text(d.PartyName, 1500),
             "0.00", Amount(earlier ? 0 : V(d.Taxable)), Amount(earlier ? V(d.Taxable) : 0), Amount(earlier ? 0 : V(d.Igv)), Amount(earlier ? V(d.Igv) : 0),
-            Amount(V(d.Exempt)), Amount(V(d.Unaffected)), "0.00", "0.00", "0.00", "0.00", "0.00", Amount(V(d.Total)), "PEN", "",
+            Amount(V(d.Exempt)), Amount(V(d.Unaffected)), "0.00", "0.00", "0.00", "0.00", "0.00", Amount(V(d.Total)), d.Currency, Rate(d),
             Date(d.ModifiedIssueDate), d.ModifiedDocType ?? "", Text(d.ModifiedSeries, 20), Text(d.ModifiedNumber, 20), "",
         ];
     }
@@ -88,8 +88,10 @@ internal static class Formats
             ruc, Text(legalName, 1500), $"{year:0000}{month:00}", "", Date(d.IssueDate), d.DocType == "14" ? Date(d.DueDate) : "", d.DocType,
             Text(d.Series, 20), "", Text(d.Number, 20), "", Text(d.PartyDocType, 1), Text(d.PartyDocNumber, 15), Text(d.PartyName, 1500),
             Amount(sign * d.Taxable), Amount(sign * d.Igv), "0.00", "0.00", "0.00", "0.00", Amount(sign * (d.Exempt + d.Unaffected)), "0.00", "0.00", "0.00",
-            Amount(sign * d.Total), "PEN", "", Date(d.ModifiedIssueDate), d.ModifiedDocType ?? "", Text(d.ModifiedSeries, 20), "", Text(d.ModifiedNumber, 20),
+            Amount(sign * d.Total), d.Currency, Rate(d), Date(d.ModifiedIssueDate), d.ModifiedDocType ?? "", Text(d.ModifiedSeries, 20), "", Text(d.ModifiedNumber, 20),
             "", "", "", "", "",
         ];
     }
+
+    private static string Rate(RegisterDocument d) => d.Currency == "PEN" ? "" : d.ExchangeRate.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
 }

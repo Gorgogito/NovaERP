@@ -5,16 +5,16 @@ namespace NovaERP.Modules.Sales;
 
 internal sealed record LineRow(int LineNo, Guid ItemId, string ItemCode, string Description, string Uom, Guid? WarehouseId, string Kind, decimal Qty, decimal Price, decimal Disc, string Aff, decimal Net);
 internal sealed record HeaderRow(Guid Id, string Number, string DocType, string Status, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
-    DateOnly IssueDate, DateOnly? ValidUntil, string? Notes, Guid? QuotationId, Totals Totals, decimal IgvRate, Guid? ApprovalRequestId, Guid? CreatedBy);
+    DateOnly IssueDate, DateOnly? ValidUntil, string? Notes, Guid? QuotationId, Totals Totals, decimal IgvRate, Guid? ApprovalRequestId, Guid? CreatedBy, string Currency = "PEN");
 
 internal static class Store
 {
     private static string? S(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
-    private const string HCols = "id, number, doc_type, status, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, valid_until, notes, quotation_id, taxable, exempt, unaffected, igv, igv_rate, total, approval_request_id, created_by";
+    private const string HCols = "id, number, doc_type, status, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, valid_until, notes, quotation_id, taxable, exempt, unaffected, igv, igv_rate, total, approval_request_id, created_by, currency_code";
 
     private static HeaderRow ReadHeader(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetGuid(4), r.GetString(5), r.GetString(6), S(r, 7),
         DateOnly.FromDateTime(r.GetDateTime(8)), r.IsDBNull(9) ? null : DateOnly.FromDateTime(r.GetDateTime(9)), S(r, 10), r.IsDBNull(11) ? null : r.GetGuid(11),
-        new Totals([], r.GetDecimal(12), r.GetDecimal(13), r.GetDecimal(14), r.GetDecimal(15), r.GetDecimal(17)), r.GetDecimal(16), r.IsDBNull(18) ? null : r.GetGuid(18), r.IsDBNull(19) ? null : r.GetGuid(19));
+        new Totals([], r.GetDecimal(12), r.GetDecimal(13), r.GetDecimal(14), r.GetDecimal(15), r.GetDecimal(17)), r.GetDecimal(16), r.IsDBNull(18) ? null : r.GetGuid(18), r.IsDBNull(19) ? null : r.GetGuid(19), r.GetString(20));
 
     public static async Task<HeaderRow?> HeaderAsync(NpgsqlConnection c, NpgsqlTransaction? tx, Guid id, bool forUpdate, CancellationToken ct)
     {
@@ -44,7 +44,7 @@ internal static class Store
         return new(h.Id, h.Number, h.DocType, h.Status, h.PartnerId, h.PartnerName, h.PartnerDocType, h.PartnerDocNumber, h.IssueDate, h.ValidUntil, h.Notes, h.QuotationId,
             h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.IgvRate, h.Totals.Total, h.ApprovalRequestId, invoiceId,
             lines.Select(x => new OrderLineDto(x.LineNo, x.ItemId, x.ItemCode, x.Description, x.Uom, x.WarehouseId, x.Kind, x.Qty, x.Price, x.Disc, x.Aff, x.Net)).ToList(),
-            await Advances.SummariesAsync(c, tx, id, ct));
+            await Advances.SummariesAsync(c, tx, id, ct), h.Currency);
     }
 
     public static async Task<IReadOnlyList<OrderSummary>> ListAsync(NpgsqlConnection c, string? docType, string? status, int take, CancellationToken ct)
@@ -61,8 +61,8 @@ internal static class Store
     {
         await using var cmd = new NpgsqlCommand("""
             insert into sales.orders(id, number, doc_type, status, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, valid_until, notes, quotation_id,
-                                     taxable, exempt, unaffected, igv, igv_rate, total, created_by)
-            values (@id, @num, @dt, @st, @p, @pn, @pdt, @pdn, @d, @v, @no, @q, @tx, @ex, @un, @igv, @rate, @tot, @by)
+                                     taxable, exempt, unaffected, igv, igv_rate, total, created_by, currency_code)
+            values (@id, @num, @dt, @st, @p, @pn, @pdt, @pdn, @d, @v, @no, @q, @tx, @ex, @un, @igv, @rate, @tot, @by, @cur)
             """, c, tx);
         Bind(cmd, h);
         cmd.Parameters.AddWithValue("num", h.Number); cmd.Parameters.AddWithValue("dt", h.DocType); cmd.Parameters.AddWithValue("q", (object?)h.QuotationId ?? DBNull.Value);
@@ -74,7 +74,7 @@ internal static class Store
     {
         await using var cmd = new NpgsqlCommand("""
             update sales.orders set status=@st, partner_id=@p, partner_name=@pn, partner_doc_type=@pdt, partner_doc_number=@pdn, issue_date=@d, valid_until=@v, notes=@no,
-                taxable=@tx, exempt=@ex, unaffected=@un, igv=@igv, igv_rate=@rate, total=@tot, approval_request_id=null where id=@id
+                taxable=@tx, exempt=@ex, unaffected=@un, igv=@igv, igv_rate=@rate, total=@tot, approval_request_id=null, currency_code=@cur where id=@id
             """, c, tx);
         Bind(cmd, h);
         await cmd.ExecuteNonQueryAsync(ct);
@@ -87,6 +87,7 @@ internal static class Store
         cmd.Parameters.AddWithValue("d", h.IssueDate); cmd.Parameters.AddWithValue("v", (object?)h.ValidUntil ?? DBNull.Value); cmd.Parameters.AddWithValue("no", (object?)h.Notes ?? DBNull.Value);
         cmd.Parameters.AddWithValue("tx", h.Totals.Taxable); cmd.Parameters.AddWithValue("ex", h.Totals.Exempt); cmd.Parameters.AddWithValue("un", h.Totals.Unaffected);
         cmd.Parameters.AddWithValue("igv", h.Totals.Igv); cmd.Parameters.AddWithValue("rate", h.IgvRate); cmd.Parameters.AddWithValue("tot", h.Totals.Total);
+        cmd.Parameters.AddWithValue("cur", h.Currency);
     }
 
     public static async Task ReplaceLinesAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid orderId, IReadOnlyList<LineRow> lines, CancellationToken ct)
@@ -113,7 +114,7 @@ internal static class Store
     public static async Task<InvoiceDto?> InvoiceAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
     {
         InvoiceDto? inv;
-        await using (var cmd = new NpgsqlCommand("select i.id, i.number, i.order_id, o.number, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.cost_of_sales, i.journal_number, i.inventory_number, i.doc_type_code, exists(select 1 from sales.voidings v where v.source_id = i.id), i.operation_date, (select number from sales.invoices p where p.id = i.replaces_id), (select number from sales.invoices n where n.replaces_id = i.id), i.detraction_code, i.detraction_amount, i.is_advance, i.advance_total from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c))
+        await using (var cmd = new NpgsqlCommand("select i.id, i.number, i.order_id, o.number, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.due_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.cost_of_sales, i.journal_number, i.inventory_number, i.doc_type_code, exists(select 1 from sales.voidings v where v.source_id = i.id), i.operation_date, (select number from sales.invoices p where p.id = i.replaces_id), (select number from sales.invoices n where n.replaces_id = i.id), i.detraction_code, i.detraction_amount, i.is_advance, i.advance_total, i.currency_code, i.exchange_rate from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -121,7 +122,7 @@ internal static class Store
             inv = new(r.GetGuid(0), r.GetString(17), r.GetString(1), r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5), S(r, 6), DateOnly.FromDateTime(r.GetDateTime(7)), DateOnly.FromDateTime(r.GetDateTime(8)),
                 r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetDecimal(14), S(r, 15), S(r, 16), [], Reverted: r.GetBoolean(18),
                 OperationDate: r.IsDBNull(19) ? null : r.GetFieldValue<DateOnly>(19), ReplacesNumber: S(r, 20), ReplacedByNumber: S(r, 21),
-                DetractionCode: S(r, 22), DetractionAmount: r.GetDecimal(23), IsAdvance: r.GetBoolean(24), AdvanceTotal: r.GetDecimal(25));
+                DetractionCode: S(r, 22), DetractionAmount: r.GetDecimal(23), IsAdvance: r.GetBoolean(24), AdvanceTotal: r.GetDecimal(25), CurrencyCode: r.GetString(26), ExchangeRate: r.GetDecimal(27));
         }
         var lines = new List<InvoiceLineDto>();
         await using (var cmd = new NpgsqlCommand("select line_no, item_code, description, quantity, unit_price, discount_pct, affectation, net_amount, cost_value from sales.invoice_lines where invoice_id = @id order by line_no", c))
@@ -166,11 +167,11 @@ internal static class Store
 
     public static async Task<IReadOnlyList<InvoiceSummary>> InvoicesAsync(NpgsqlConnection c, int take, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("select id, number, partner_name, issue_date, total, doc_type_code from sales.invoices order by created_at desc limit @n", c);
+        await using var cmd = new NpgsqlCommand("select id, number, partner_name, issue_date, total, doc_type_code, currency_code from sales.invoices order by created_at desc limit @n", c);
         cmd.Parameters.AddWithValue("n", Math.Clamp(take, 1, 200));
         var l = new List<InvoiceSummary>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(5), r.GetString(1), r.GetString(2), DateOnly.FromDateTime(r.GetDateTime(3)), r.GetDecimal(4)));
+        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(5), r.GetString(1), r.GetString(2), DateOnly.FromDateTime(r.GetDateTime(3)), r.GetDecimal(4), r.GetString(6)));
         return l;
     }
 }

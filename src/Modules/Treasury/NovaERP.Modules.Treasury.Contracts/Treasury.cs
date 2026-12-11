@@ -13,12 +13,12 @@ public static class TreasuryPermissions
     public static readonly IReadOnlyList<string> All = [Read, Collect, Pay, Reverse, Reconcile, Setup];
 }
 
-public sealed record SaveCashAccountRequest(string Code, string Name, string Kind, string LedgerCode, string? BankName, string? BankAccount, bool IsActive);
-public sealed record CashAccountDto(Guid Id, string Code, string Name, string Kind, string LedgerCode, string? BankName, string? BankAccount, bool IsActive);
+public sealed record SaveCashAccountRequest(string Code, string Name, string Kind, string LedgerCode, string? BankName, string? BankAccount, bool IsActive, string? CurrencyCode = null);
+public sealed record CashAccountDto(Guid Id, string Code, string Name, string Kind, string LedgerCode, string? BankName, string? BankAccount, bool IsActive, string CurrencyCode = "PEN");
 /// <param name="Amount">Importe original; Adjusted: notas; Applied: cobrado o pagado; Balance: saldo (negativo = saldo a favor del tercero).</param>
 public sealed record OpenItemDto(Guid Id, Guid SourceId, string Kind, Guid PartnerId, string PartnerName, string DocType, string Number, DateOnly IssueDate, DateOnly DueDate,
-    decimal Amount, decimal Adjusted, decimal Applied, decimal Balance, int DaysOverdue, bool OnHold, decimal WithholdingRate = 0, decimal DetractionPending = 0);
-public sealed record AgingRow(Guid PartnerId, string PartnerName, decimal Current, decimal Days1To30, decimal Days31To60, decimal Days61To90, decimal Over90, decimal Total);
+    decimal Amount, decimal Adjusted, decimal Applied, decimal Balance, int DaysOverdue, bool OnHold, decimal WithholdingRate = 0, decimal DetractionPending = 0, string CurrencyCode = "PEN", decimal ExchangeRate = 1);
+public sealed record AgingRow(Guid PartnerId, string PartnerName, decimal Current, decimal Days1To30, decimal Days31To60, decimal Days61To90, decimal Over90, decimal Total, string CurrencyCode = "PEN");
 /// <param name="Amount">Importe del documento que se cancela.</param>
 /// <param name="Retention">Retención de IGV: no entra o no sale de caja.</param>
 /// <param name="Perception">Percepción de IGV: se cobra o se paga además del importe.</param>
@@ -26,7 +26,10 @@ public sealed record AgingRow(Guid PartnerId, string PartnerName, decimal Curren
 /// <param name="PerceptionRegime">Catálogo 22; solo cuando la empresa percibe (cobro). Sin indicar: 01, venta interna.</param>
 public sealed record PaymentLineInput(Guid OpenItemId, decimal Amount, decimal Retention = 0, decimal Perception = 0, string? Certificate = null, string? PerceptionRegime = null);
 /// <param name="AcceptNonDeductible">Confirma un pago en efectivo sobre el umbral de bancarización (pierde deducción y crédito fiscal).</param>
-public sealed record PaymentRequest(DateOnly? Date, Guid AccountId, string Method, string? Reference, IReadOnlyList<PaymentLineInput> Lines, bool AcceptNonDeductible = false);
+public sealed record PaymentRequest(DateOnly? Date, Guid AccountId, string Method, string? Reference, IReadOnlyList<PaymentLineInput> Lines, bool AcceptNonDeductible = false, decimal? ExchangeRate = null);
+/// <summary>Ajuste por diferencia de cambio de los saldos en moneda extranjera a una fecha de cierre ya pasada.</summary>
+public sealed record RevaluationRequest(DateOnly Date);
+public sealed record RevaluationResult(DateOnly Date, string JournalNumber, string ReversalNumber, decimal Gain, decimal Loss);
 public sealed record ReversePaymentRequest(string Reason);
 public sealed record ImportStatementRequest(string Content);
 public sealed record StatementImportResult(int Imported, int Duplicates, int Matched);
@@ -42,7 +45,7 @@ public sealed record IgvRegimeStatus(bool RetentionAgent, bool PerceptionAgent, 
 /// <param name="Date">Fecha del extracto; null quita la conciliación.</param>
 public sealed record ReconcileRequest(DateOnly? Date);
 public sealed record PaymentSummary(Guid Id, string Number, string Kind, string Flow, DateOnly Date, Guid PartnerId, string PartnerName, Guid AccountId, string AccountName,
-    string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed, string? ElectronicNumber = null, string? ElectronicStatus = null);
+    string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed, string? ElectronicNumber = null, string? ElectronicStatus = null, string CurrencyCode = "PEN", decimal ExchangeRate = 1);
 public sealed record PaymentLineDto(Guid OpenItemId, string DocType, string Number, decimal Amount, decimal Retention = 0, decimal Perception = 0, string? Certificate = null);
 public sealed record PaymentDto(Guid Id, string Number, string Kind, string Flow, DateOnly Date, Guid PartnerId, string PartnerName, Guid AccountId, string AccountName,
     string Method, string? Reference, decimal Amount, string JournalNumber, DateOnly? ReconciledOn, bool IsReversed, IReadOnlyList<PaymentLineDto> Lines,
@@ -81,7 +84,7 @@ public static class OpenItemKinds
 /// <param name="AccountCode">Cuenta de control que el cobro o pago cancelará.</param>
 public sealed record OpenItemDraft(Guid SourceId, string Kind, Guid PartnerId, string PartnerName, string DocType, string Number,
     DateOnly IssueDate, DateOnly DueDate, decimal Amount, string AccountCode, string? PartyDocType = null, string? PartyDocNumber = null,
-    decimal WithholdingRate = 0, string? WithholdingAccount = null, decimal DetractionAmount = 0, decimal PerceptionAmount = 0);
+    decimal WithholdingRate = 0, string? WithholdingAccount = null, decimal DetractionAmount = 0, decimal PerceptionAmount = 0, string Currency = "PEN", decimal Rate = 1);
 
 /// <summary>Documento que modifica el saldo de otro (nota de crédito: importe negativo; de débito: positivo).</summary>
 public sealed record AdjustmentDraft(Guid SourceId, Guid TargetSourceId, string DocType, string Number, DateOnly Date, decimal Amount);

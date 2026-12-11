@@ -39,6 +39,7 @@ public sealed class PlatformModule : IModule
         services.AddSingleton<IAuditWriter, AuditWriter>();
         services.AddSingleton<IUserDirectory, UserDirectory>();
         services.AddSingleton<IParameters, ParametersReader>();
+        services.AddSingleton<IExchangeRates, NovaERP.Modules.Platform.Settings.ExchangeRates>();
         services.AddSingleton<ITaxRegistry, Settings.TaxRegistry>();
 
         var control = configuration.GetConnectionString("Default");

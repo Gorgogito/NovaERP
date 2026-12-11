@@ -19,7 +19,7 @@ namespace NovaERP.Modules.Sales;
 internal static partial class Endpoints
 {
     private sealed record Original(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
-        DateOnly IssueDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal IgvRate, bool IsAdvance, decimal AdvanceTotal);
+        DateOnly IssueDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal IgvRate, bool IsAdvance, decimal AdvanceTotal, string Currency, decimal Rate);
     private sealed record OriginalLine(int LineNo, Guid ItemId, string ItemCode, string Description, string Uom, Guid? WarehouseId, string Kind,
         decimal Qty, string Aff, decimal Net, decimal Cost, decimal UsedQty, decimal UsedNet);
     private sealed record NewLine(OriginalLine? Source, string ItemCode, string Description, string Uom, decimal Qty, decimal ReturnedQty, decimal UnitValue, string Aff, decimal Net);
@@ -53,7 +53,7 @@ internal static partial class Endpoints
     {
         Original? inv;
         await using (var cmd = new NpgsqlCommand("""
-            select i.id, i.doc_type_code, i.number, i.partner_id, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, o.igv_rate, i.is_advance, i.advance_total
+            select i.id, i.doc_type_code, i.number, i.partner_id, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, o.igv_rate, i.is_advance, i.advance_total, i.currency_code, i.exchange_rate
             from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id for update of i
             """, c, tx))
         {
@@ -61,7 +61,7 @@ internal static partial class Endpoints
             await using var r = await cmd.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) return (null, []);
             inv = new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.GetFieldValue<DateOnly>(7),
-                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetBoolean(14), r.GetDecimal(15));
+                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetBoolean(14), r.GetDecimal(15), r.GetString(16), r.GetDecimal(17));
         }
         var lines = new List<OriginalLine>();
         await using (var cmd = new NpgsqlCommand("""
@@ -240,7 +240,6 @@ internal static partial class Endpoints
             if (services > 0) jl.Add(new(revServ!, services, 0, $"Anula/ajusta ventas de servicios {number}"));
             if (igv > 0) jl.Add(new(igvAcc!, igv, 0, $"IGV {number}"));
             jl.Add(new(receivable!, 0, total, $"{docName} {number}"));
-            if (cost > 0) { jl.Add(new(invAcc!, cost, 0, $"Retorno de existencias {number}")); jl.Add(new(cogsAcc!, 0, cost, $"Costo de ventas {number}")); }
         }
         else
         {
@@ -248,6 +247,8 @@ internal static partial class Endpoints
             jl.Add(new(otherIncome!, 0, total - igv, $"{reasons[r.ReasonCode]} {number}"));
             if (igv > 0) jl.Add(new(igvAcc!, 0, igv, $"IGV {number}"));
         }
+        jl = ForeignCurrencies.ToLocal(jl, inv.Currency, inv.Rate, credit ? 0 : 1);         // al tipo de cambio del comprobante que modifica
+        if (credit && cost > 0) { jl.Add(new(invAcc!, cost, 0, $"Retorno de existencias {number}")); jl.Add(new(cogsAcc!, 0, cost, $"Costo de ventas {number}")); }
         var sourceType = credit ? "sales.credit_note" : "sales.debit_note";
         var je = await journal.PostAsync(c, tx, new(issue, $"{docName} {number} — {inv.PartnerName}", sourceType, number, jl,
             JournalDocument.For(inv.PartnerDocType, inv.PartnerDocNumber, docType, number, issue)), CurrentUser.Id(ctx), ct);
@@ -255,10 +256,11 @@ internal static partial class Endpoints
 
         await using (var ins = new NpgsqlCommand("""
             insert into sales.notes(id, doc_type_code, number, invoice_id, reason_code, reason, issue_date, taxable, exempt, unaffected, igv, total, cost_of_sales,
-                                    journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by)
-            values (@id, @t, @num, @inv, @rc, @why, @d, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by)
+                                    journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, currency_code, exchange_rate)
+            values (@id, @t, @num, @inv, @rc, @why, @d, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @cur, @xr)
             """, c, tx))
         {
+            ins.Parameters.AddWithValue("cur", inv.Currency); ins.Parameters.AddWithValue("xr", inv.Rate);
             ins.Parameters.AddWithValue("id", noteId); ins.Parameters.AddWithValue("t", docType); ins.Parameters.AddWithValue("num", number); ins.Parameters.AddWithValue("inv", invoiceId);
             ins.Parameters.AddWithValue("rc", r.ReasonCode); ins.Parameters.AddWithValue("why", reason); ins.Parameters.AddWithValue("d", issue);
             ins.Parameters.AddWithValue("tx", taxable); ins.Parameters.AddWithValue("ex", exempt); ins.Parameters.AddWithValue("un", unaffected);
@@ -280,7 +282,7 @@ internal static partial class Endpoints
 
         // La nota de crédito reduce el saldo por cobrar del comprobante; la de débito lo aumenta.
         await openItems.AdjustAsync(c, tx, new(noteId, invoiceId, docType, number, issue, docType == Sunat.CreditNoteCode ? -total : total), ct);
-        var prep = await einv.PrepareAsync(c, tx, noteId, new(docType, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), null, "PEN", "0101",
+        var prep = await einv.PrepareAsync(c, tx, noteId, new(docType, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), null, inv.Currency, "0101",
             new(inv.PartnerDocType, string.IsNullOrWhiteSpace(inv.PartnerDocNumber) ? "-" : inv.PartnerDocNumber, inv.PartnerName), inv.IgvRate, taxable, exempt, unaffected, igv, total, false,
             lines.Select((l, i) => new EInvoiceLine(i + 1, l.ItemCode, l.Description, l.Uom, l.Qty, l.UnitValue, 0m, l.Aff, l.Net)).ToList(),
             new(inv.DocTypeCode, inv.Number, r.ReasonCode, reason)), ct);

@@ -24,7 +24,7 @@ internal static partial class Endpoints
             {
                 var ct = ctx.RequestAborted;
                 await using var q = new NpgsqlCommand("""
-                    select r.id, r.number, r.date, o.partner_name, o.number, r.amount
+                    select r.id, r.number, r.date, o.partner_name, o.number, (select coalesce(sum(coalesce(x.local_amount, x.amount)), 0) from purchasing.receipt_lines x where x.receipt_id = r.id)
                     from purchasing.receipts r join purchasing.orders o on o.id = r.order_id
                     where r.reversed_at is null order by r.date desc, r.number desc limit 100
                     """, c);
@@ -46,7 +46,7 @@ internal static partial class Endpoints
         }
         var lines = new List<(Guid Receipt, Guid Item, Guid Warehouse, decimal Quantity, decimal Value)>();
         await using (var q = new NpgsqlCommand("""
-            select rl.receipt_id, ol.item_id, ol.warehouse_id, rl.quantity, rl.amount
+            select rl.receipt_id, ol.item_id, ol.warehouse_id, rl.quantity, coalesce(rl.local_amount, rl.amount)
             from purchasing.receipt_lines rl join purchasing.receipts r on r.id = rl.receipt_id
             join purchasing.order_lines ol on ol.order_id = r.order_id and ol.line_no = rl.line_no
             where rl.receipt_id = any(@ids) and ol.warehouse_id is not null order by r.number, rl.line_no

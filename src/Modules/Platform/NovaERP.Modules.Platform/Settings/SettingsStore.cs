@@ -181,3 +181,9 @@ internal static class SettingsStore
         return await r.ReadAsync(ct) ? new(r.GetString(0), DateOnly.FromDateTime(r.GetDateTime(1)), r.GetString(2), r.GetString(3)) : null;
     }
 }
+
+internal sealed class ExchangeRates : NovaERP.Modules.Platform.Contracts.IExchangeRates
+{
+    public Task<ExchangeRateDto?> OnAsync(System.Data.Common.DbConnection connection, string currency, DateOnly date, CancellationToken ct = default) =>
+        SettingsStore.RateOnAsync((NpgsqlConnection)connection, currency, date, ct);
+}

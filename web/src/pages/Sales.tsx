@@ -4,6 +4,7 @@ import Notes from './Notes'
 import CollectNow from './CollectNow'
 import { useSession } from '../session'
 import { fmt } from '../money'
+import { CurrencySelect, cur } from '../currency'
 import { SalesPerms, TreasuryPerms, ORDER_STATUS, EDOC_STATUS, DOC_NAME, BATCH_STATUS, PERCEPTION_REGIMES, type BatchInfo, type InvoiceDto, type InvoiceSummary, type ItemDto, type OrderDto, type OrderSummary, type PartnerSummary, type SetupStatus, type WarehouseDto } from '../api/types'
 import DetractionSelect from './DetractionSelect'
 import DetractionDetails, { detractionExtra } from './DetractionDetails'
@@ -29,6 +30,7 @@ export default function Sales() {
   const [docType, setDocType] = useState('order')
   const [partnerId, setPartnerId] = useState('')
   const [date, setDate] = useState(today)
+  const [currency, setCurrency] = useState('PEN')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<Line[]>([blank()])
   const [series, setSeries] = useState('')
@@ -51,7 +53,7 @@ export default function Sales() {
   const kindOf = (id: string) => items.data.find((x) => x.id === id)?.kind
 
   const submit = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
-    const body = { docType, partnerId, issueDate: date, validUntil: null, notes: notes.trim() || null, lines: lines.map((l) => ({
+    const body = { docType, partnerId, issueDate: date, validUntil: null, currencyCode: currency, notes: notes.trim() || null, lines: lines.map((l) => ({
       itemId: l.itemId, warehouseId: kindOf(l.itemId) === 'inventory' ? l.warehouseId : null, quantity: Number(l.quantity),
       unitPrice: l.unitPrice.trim() === '' ? null : Number(l.unitPrice), discountPct: Number(l.discountPct) })) }
     await api.request('/api/sales/orders', { method: 'POST', body }); setOpen(false); setLines([blank()]); setNotes(''); await refresh()
@@ -126,14 +128,15 @@ export default function Sales() {
           <select value={docType} onChange={(e) => setDocType(e.target.value)}><option value="order">Pedido</option><option value="quotation">Cotización</option></select>
           <select value={partnerId} onChange={(e) => setPartnerId(e.target.value)} required><option value="">Cliente…</option>{customers.data.filter((p) => p.isActive).map((p) => <option key={p.id} value={p.id}>{p.legalName}</option>)}</select>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+          <CurrencySelect value={currency} onChange={(v) => { setCurrency(v); if (v !== 'PEN') setLines(lines.map((l) => ({ ...l, unitPrice: '' }))) }} />
           <input placeholder="Notas" value={notes} onChange={(e) => setNotes(e.target.value)} style={{ flex: 1 }} />
         </div>
         <table><thead><tr><th>Artículo</th><th>Almacén</th><th>Cantidad</th><th>Precio (sin IGV)</th><th>Desc. %</th><th /></tr></thead><tbody>
           {lines.map((l, i) => <tr key={i}>
-            <td><select value={l.itemId} onChange={(e) => { const it = items.data.find((x) => x.id === e.target.value); setLine(i, { itemId: e.target.value, unitPrice: it ? String(it.listPrice) : '' }) }} required><option value="">—</option>{sellable.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</select></td>
+            <td><select value={l.itemId} onChange={(e) => { const it = items.data.find((x) => x.id === e.target.value); setLine(i, { itemId: e.target.value, unitPrice: it && currency === 'PEN' ? String(it.listPrice) : '' }) }} required><option value="">—</option>{sellable.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</select></td>
             <td>{kindOf(l.itemId) === 'inventory' ? <select value={l.warehouseId} onChange={(e) => setLine(i, { warehouseId: e.target.value })} required><option value="">—</option>{whs.data.filter((w) => w.isActive).map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}</select> : '—'}</td>
             <td><input inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} required /></td>
-            <td><input inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} placeholder="lista" /></td>
+            <td><input inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} placeholder={currency === 'PEN' ? 'lista' : currency} required={currency !== 'PEN'} /></td>
             <td><input inputMode="decimal" value={l.discountPct} onChange={(e) => setLine(i, { discountPct: e.target.value })} /></td>
             <td>{lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter((_, k) => k !== i))}>Quitar</button>}</td></tr>)}
         </tbody></table>
@@ -142,13 +145,13 @@ export default function Sales() {
       </form>}
       <h3>Cotizaciones y pedidos</h3>
       <table><thead><tr><th>Número</th><th>Tipo</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Total</th><th /></tr></thead>
-        <tbody>{orders.data.map((o) => <tr key={o.id}><td>{o.number}</td><td>{TYPE[o.docType]}</td><td>{o.partnerName}</td><td>{o.issueDate}</td><td>{ORDER_STATUS[o.status] ?? o.status}</td><td>{fmt(o.total)}</td><td><button onClick={() => void show(o.id)}>Ver</button></td></tr>)}</tbody></table>
+        <tbody>{orders.data.map((o) => <tr key={o.id}><td>{o.number}</td><td>{TYPE[o.docType]}</td><td>{o.partnerName}</td><td>{o.issueDate}</td><td>{ORDER_STATUS[o.status] ?? o.status}</td><td>{cur(o.currencyCode)}{fmt(o.total)}</td><td><button onClick={() => void show(o.id)}>Ver</button></td></tr>)}</tbody></table>
       {detail && <div style={{ border: '1px solid #888', padding: 12, marginTop: 12 }}>
         <h3>{detail.number} · {ORDER_STATUS[detail.status]}</h3>
         <p>{detail.partnerName} · {detail.issueDate}{detail.notes ? ` · ${detail.notes}` : ''}</p>
         <table><thead><tr><th>Artículo</th><th>Cantidad</th><th>Precio</th><th>Desc. %</th><th>Afectación</th><th>Importe</th></tr></thead>
           <tbody>{detail.lines.map((l) => <tr key={l.lineNo}><td>{l.itemCode} · {l.description}</td><td>{l.quantity}</td><td>{fmt(l.unitPrice)}</td><td>{l.discountPct}</td><td>{AFFECTATION[l.affectation] ?? l.affectation}</td><td>{fmt(l.netAmount)}</td></tr>)}</tbody></table>
-        <p>Gravado {fmt(detail.taxable)} · Exonerado {fmt(detail.exempt)} · Inafecto {fmt(detail.unaffected)} · IGV {fmt(detail.igv)} · <strong>Total {fmt(detail.total)}</strong></p>
+        <p>Gravado {fmt(detail.taxable)} · Exonerado {fmt(detail.exempt)} · Inafecto {fmt(detail.unaffected)} · IGV {fmt(detail.igv)} · <strong>Total {cur(detail.currencyCode)}{fmt(detail.total)}</strong></p>
         {(detail.advances?.length ?? 0) > 0 && <table><thead><tr><th>Anticipo</th><th>Fecha</th><th>Total</th><th>Estado</th><th /></tr></thead>
           <tbody>{detail.advances!.map((a) => <tr key={a.id}><td>{a.number}</td><td>{a.issueDate}</td><td>{fmt(a.total)}</td><td>{a.reverted ? 'Sin efecto' : a.applied ? 'Descontado' : 'Por descontar'}</td>
             <td><button onClick={() => void showInvoice(a.id)}>Ver</button></td></tr>)}</tbody></table>}
@@ -168,11 +171,11 @@ export default function Sales() {
       </div>}
       <h3>Facturas y boletas</h3>
       <table><thead><tr><th>Número</th><th>Tipo</th><th>Cliente</th><th>Fecha</th><th>Total</th><th /></tr></thead>
-        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{DOC_NAME[i.docTypeCode]}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{fmt(i.total)}</td><td><button onClick={() => void showInvoice(i.id)}>Ver</button></td></tr>)}</tbody></table>
+        <tbody>{invoices.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{DOC_NAME[i.docTypeCode]}</td><td>{i.partnerName}</td><td>{i.issueDate}</td><td>{cur(i.currencyCode)}{fmt(i.total)}</td><td><button onClick={() => void showInvoice(i.id)}>Ver</button></td></tr>)}</tbody></table>
       {invoice && <div style={{ border: '1px solid #888', padding: 12, marginTop: 12 }}>
         <h3>{DOC_NAME[invoice.docTypeCode]} {invoice.number}</h3>
         <p>{invoice.partnerName} · emitida {invoice.issueDate} · vence {invoice.dueDate} · pedido {invoice.orderNumber}</p>
-        <p>Gravado {fmt(invoice.taxable)} · Exonerado {fmt(invoice.exempt)} · Inafecto {fmt(invoice.unaffected)} · IGV {fmt(invoice.igv)} · <strong>Total {fmt(invoice.total)}</strong></p>
+        <p>Gravado {fmt(invoice.taxable)} · Exonerado {fmt(invoice.exempt)} · Inafecto {fmt(invoice.unaffected)} · IGV {fmt(invoice.igv)} · <strong>Total {cur(invoice.currencyCode)}{fmt(invoice.total)}</strong>{invoice.currencyCode && invoice.currencyCode !== 'PEN' ? ` · tipo de cambio ${invoice.exchangeRate}` : ''}</p>
         {invoice.isAdvance && <p role="status">Comprobante de anticipo: la factura final del pedido lo descuenta.</p>}
         {(invoice.advanceTotal ?? 0) > 0 && <p role="status">Descuenta anticipos por {fmt(invoice.advanceTotal!)}; los importes son el saldo.</p>}
         <p>Costo de ventas {fmt(invoice.costOfSales)} · Asiento {invoice.journalNumber ?? '—'} · Movimiento {invoice.inventoryNumber ?? '—'}</p>

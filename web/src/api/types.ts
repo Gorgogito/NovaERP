@@ -57,12 +57,12 @@ export const MOVEMENT_KINDS: [string, string][] = [['receipt', 'Entrada'], ['iss
 export const SalesPerms = { Read: 'sales.read', Manage: 'sales.manage', Confirm: 'sales.confirm', Invoice: 'sales.invoice', Void: 'sales.void', Setup: 'sales.setup' } as const
 export const ApprPerms = { Read: 'approvals.read', Manage: 'approvals.manage', Decide: 'approvals.decide' } as const
 export interface OrderLineDto { lineNo: number; itemId: string; itemCode: string; description: string; warehouseId: string | null; quantity: number; unitPrice: number; discountPct: number; affectation: string; netAmount: number }
-export interface OrderSummary { id: string; number: string; docType: string; status: string; partnerName: string; issueDate: string; total: number }
+export interface OrderSummary { id: string; number: string; docType: string; status: string; partnerName: string; issueDate: string; total: number; currencyCode?: string }
 export interface OrderDto extends OrderSummary { partnerId: string; partnerDocType: string; issueDate: string; validUntil: string | null; notes: string | null; taxable: number; exempt: number; unaffected: number; igv: number; approvalRequestId: string | null; invoiceId: string | null; lines: OrderLineDto[]; advances?: AdvanceSummary[] | null }
 export interface AdvanceSummary { id: string; docTypeCode: string; number: string; issueDate: string; affectation: string; base: number; total: number; applied: boolean; reverted: boolean }
-export interface InvoiceSummary { docTypeCode: string; id: string; number: string; partnerName: string; issueDate: string; total: number }
+export interface InvoiceSummary { docTypeCode: string; id: string; number: string; partnerName: string; issueDate: string; total: number; currencyCode?: string }
 export interface ElectronicStatus { documentId: string; status: string; responseCode: string | null; responseDescription: string | null; environment: string | null; attempts: number; lastError: string | null; voidedAt: string | null; voidPending: boolean }
-export interface InvoiceDto extends InvoiceSummary { orderNumber: string; dueDate: string; taxable: number; exempt: number; unaffected: number; igv: number; costOfSales: number; journalNumber: string | null; inventoryNumber: string | null; electronic: ElectronicStatus | null; notes: NoteSummary[] | null; reverted: boolean; operationDate: string | null; replacesNumber: string | null; replacedByNumber: string | null; detractionCode: string | null; detractionAmount: number; perceptionAmount: number; isAdvance?: boolean; advanceTotal?: number; lines: { lineNo: number; itemCode: string; description: string; quantity: number; netAmount: number }[] }
+export interface InvoiceDto extends InvoiceSummary { orderNumber: string; dueDate: string; taxable: number; exempt: number; unaffected: number; igv: number; costOfSales: number; journalNumber: string | null; inventoryNumber: string | null; electronic: ElectronicStatus | null; notes: NoteSummary[] | null; reverted: boolean; operationDate: string | null; replacesNumber: string | null; replacedByNumber: string | null; detractionCode: string | null; detractionAmount: number; perceptionAmount: number; isAdvance?: boolean; advanceTotal?: number; exchangeRate?: number; lines: { lineNo: number; itemCode: string; description: string; quantity: number; netAmount: number }[] }
 export interface SetupStatus { complete: boolean; items: { key: string; currentValue: string | null; suggestedValue: string; suggestedSource: string }[] }
 export const ORDER_STATUS: Record<string, string> = { draft: 'Borrador', pending_approval: 'Pendiente de aprobación', confirmed: 'Confirmado', invoiced: 'Facturado', converted: 'Convertida', cancelled: 'Cancelado' }
 export interface TemplateStageDto { stageNo: number; approvers: string[]; required: number }
@@ -87,8 +87,8 @@ export const DEBIT_REASONS: Record<string, string> = { '01': 'Intereses por mora
 
 export const PurPerms = { Read: 'purchasing.read', Manage: 'purchasing.manage', Confirm: 'purchasing.confirm', Receive: 'purchasing.receive', Bill: 'purchasing.bill', Reverse: 'purchasing.reverse', Setup: 'purchasing.setup' }
 export const PURCHASE_STATUS: Record<string, string> = { draft: 'Borrador', pending_approval: 'Por aprobar', confirmed: 'Confirmada', closed: 'Cerrada', cancelled: 'Cancelada' }
-export interface PurchaseOrderSummary { id: string; number: string; status: string; partnerName: string; issueDate: string; total: number }
-export interface PurchaseInvoiceSummary { id: string; docTypeCode: string; number: string; partnerName: string; issueDate: string; dueDate: string; total: number; isReversed: boolean; isAdvance?: boolean; applied?: boolean }
+export interface PurchaseOrderSummary { id: string; number: string; status: string; partnerName: string; issueDate: string; total: number; currencyCode?: string }
+export interface PurchaseInvoiceSummary { id: string; docTypeCode: string; number: string; partnerName: string; issueDate: string; dueDate: string; total: number; isReversed: boolean; isAdvance?: boolean; applied?: boolean; currencyCode?: string }
 export interface SupplierNoteDto { id: string; number: string; reason: string; issueDate: string; total: number; isReversed: boolean }
 export interface PurchaseInvoiceDto { id: string; number: string; lines: { lineNo: number; itemCode: string; description: string; quantity: number; netAmount: number }[] }
 export interface ExpenseDto { id: string; docTypeCode: string; number: string; partnerName: string; accountCode: string; total: number; withholding: number; isReversed: boolean }
@@ -96,7 +96,7 @@ export const BooksPerms = { Read: 'books.read', Generate: 'books.generate' } as 
 export interface BookPreview { fileName: string; rows: number; warnings: string[]; blockers: string[] }
 export interface BookFile { id: string; book: string; year: number; month: number; fileName: string; rows: number; receipt: string | null; submittedAt: string | null }
 export interface PurchaseOrderDto {
-  id: string; number: string; status: string; partnerId: string; partnerName: string; issueDate: string; expectedDate: string | null; notes: string | null; taxable: number; igv: number; total: number
+  id: string; number: string; status: string; currencyCode?: string; partnerId: string; partnerName: string; issueDate: string; expectedDate: string | null; notes: string | null; taxable: number; igv: number; total: number
   lines: { lineNo: number; itemId: string; itemCode: string; description: string; warehouseId: string | null; kind: string; quantity: number; unitPrice: number; discountPct: number; netAmount: number; receivedQuantity: number; billedQuantity: number }[]
   receipts: { id: string; number: string; date: string; reference: string | null; amount: number; isReversed: boolean; journalNumber: string | null }[]
   invoices: PurchaseInvoiceSummary[]
@@ -123,11 +123,12 @@ export const DETRACTIONS: Record<string, Record<string, string>> = {
   'Transporte': { '027': 'Transporte de carga por carretera (4 %)' },
 }
 export const SUPPLIER_OR_SALE_DOC: Record<string, string> = { '01': 'Factura', '02': 'Recibo por honorarios', '03': 'Boleta', '12': 'Ticket', '14': 'Recibo de servicios' }
-export interface OpenItemDto { id: string; partnerName: string; docType: string; number: string; dueDate: string; amount: number; adjusted: number; applied: number; balance: number; daysOverdue: number; onHold: boolean; withholdingRate: number; detractionPending: number }
+export interface OpenItemDto { id: string; partnerName: string; docType: string; number: string; dueDate: string; amount: number; adjusted: number; applied: number; balance: number; daysOverdue: number; onHold: boolean; withholdingRate: number; detractionPending: number; currencyCode: string; exchangeRate: number }
 export interface OpeningDto { id: string; date: string; accountId: string | null; openItemId: string | null; amount: number; journalNumber: string; isReversed: boolean }
-export interface AgingRow { partnerId: string; partnerName: string; current: number; days1To30: number; days31To60: number; days61To90: number; over90: number; total: number }
-export interface CashAccountDto { id: string; code: string; name: string; kind: string; ledgerCode: string; bankAccount: string | null; isActive: boolean }
-export interface PaymentSummary { id: string; number: string; flow: 'in' | 'out'; date: string; partnerName: string; accountName: string; amount: number; journalNumber: string; reconciledOn: string | null; isReversed: boolean; electronicNumber: string | null; electronicStatus: string | null }
+export interface AgingRow { partnerId: string; partnerName: string; current: number; days1To30: number; days31To60: number; days61To90: number; over90: number; total: number; currencyCode: string }
+export interface CashAccountDto { id: string; code: string; name: string; kind: string; ledgerCode: string; bankAccount: string | null; isActive: boolean; currencyCode: string }
+export interface PaymentSummary { id: string; number: string; flow: 'in' | 'out'; date: string; partnerName: string; accountName: string; amount: number; journalNumber: string; reconciledOn: string | null; isReversed: boolean; electronicNumber: string | null; electronicStatus: string | null; currencyCode: string }
+export const CURRENCIES: Record<string, string> = { PEN: 'Soles', USD: 'Dólares', EUR: 'Euros' }
 export interface IgvRegimeStatus { retentionAgent: boolean; perceptionAgent: boolean; retentionRate: number }
 export interface TaxRegistryStatus { counts: { kind: string; count: number }[]; matches: { kind: string; ruc: string; name: string | null; since: string | null }[] }
 export const TAX_REGISTRIES: Record<string, string> = { retention_agent: 'Agentes de retención', perception_agent: 'Agentes de percepción', good_taxpayer: 'Buenos contribuyentes', perception_exempt: 'Exceptuados de percepción' }

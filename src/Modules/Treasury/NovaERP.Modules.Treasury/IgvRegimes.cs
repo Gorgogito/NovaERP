@@ -160,7 +160,7 @@ internal static partial class Endpoints
 
         await using var tx = await c.BeginTransactionAsync(ct);
         string ledger;
-        await using (var q = new NpgsqlCommand("select ledger_code from treasury.accounts where id = @id and is_active", c, tx))
+        await using (var q = new NpgsqlCommand("select ledger_code from treasury.accounts where id = @id and is_active and currency_code = 'PEN'", c, tx))
         {
             q.Parameters.AddWithValue("id", r.AccountId);
             if (await q.ExecuteScalarAsync(ct) is not string code) return Problem(400, "La cuenta de caja o banco no existe o está inactiva.");

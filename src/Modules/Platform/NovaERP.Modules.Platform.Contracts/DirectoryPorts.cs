@@ -14,6 +14,13 @@ public interface IUserDirectory
 public sealed record ParameterValue(string Key, DateOnly ValidFrom, string Value, string Source);
 
 /// <summary>Lectura de parámetros con vigencia (tasas, cuentas contables…).</summary>
+/// <summary>Tipos de cambio publicados (SBS), cargados en configuración.</summary>
+public interface IExchangeRates
+{
+    /// <summary>Último publicado a la fecha o antes, o null si no hay ninguno.</summary>
+    Task<ExchangeRateDto?> OnAsync(DbConnection connection, string currency, DateOnly date, CancellationToken ct = default);
+}
+
 public interface IParameters
 {
     /// <summary>Valor vigente a la fecha, o null si no hay ninguno.</summary>

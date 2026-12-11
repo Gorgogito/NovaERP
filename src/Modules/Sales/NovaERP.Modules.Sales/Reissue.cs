@@ -155,9 +155,9 @@ internal static partial class Endpoints
         var newId = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
             insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
-                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, replaces_id, operation_date, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, is_advance, advance_total)
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, replaces_id, operation_date, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, is_advance, advance_total, currency_code, exchange_rate)
             select @new, @num, order_id, partner_id, @pn, @pdt, @pdn, @d, @due, taxable, exempt, unaffected, igv, total,
-                   cost_of_sales, @je, @jn, inventory_movement_id, inventory_number, @by, @dtc, id, @op, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, is_advance, advance_total
+                   cost_of_sales, @je, @jn, inventory_movement_id, inventory_number, @by, @dtc, id, @op, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, is_advance, advance_total, currency_code, exchange_rate
             from sales.invoices where id = @id
             """, c, tx))
         {
@@ -192,6 +192,12 @@ internal static partial class Endpoints
             q.Parameters.AddWithValue("id", newId);
             isAdvance = (bool)(await q.ExecuteScalarAsync(ct))!;
         }
+        string currency;
+        await using (var q = new NpgsqlCommand("select currency_code from sales.invoices where id = @id", c, tx))
+        {
+            q.Parameters.AddWithValue("id", newId);
+            currency = (string)(await q.ExecuteScalarAsync(ct))!;
+        }
         var xmlLines = new List<EInvoiceLine>();
         if (isAdvance)
         {
@@ -202,7 +208,7 @@ internal static partial class Endpoints
             xmlLines.Add(new(1, "ANTICIPO", rd.GetString(0), "NIU", 1m, rd.GetDecimal(2), 0m, rd.GetString(1), rd.GetDecimal(2)));
         }
         else xmlLines.AddRange((await Store.LinesAsync(c, tx, orderId, ct)).Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)));
-        var prep = await einv.PrepareAsync(c, tx, newId, new(docCode, seriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", perception is not null ? "2001" : Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
+        var prep = await einv.PrepareAsync(c, tx, newId, new(docCode, seriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, currency, perception is not null ? "2001" : Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
             new(p.DocType, string.IsNullOrWhiteSpace(p.DocNumber) ? "-" : p.DocNumber, p.Name), igvRate, taxable, exempt, unaffected, igv, total, due > issue,
             xmlLines, Detraction: detraction, Perception: perception, Prepaid: prepaid.Count == 0 ? null : prepaid), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
@@ -256,9 +262,9 @@ internal static partial class Endpoints
         var newId = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
             insert into sales.notes(id, doc_type_code, number, invoice_id, reason_code, reason, issue_date, taxable, exempt, unaffected, igv, total, cost_of_sales,
-                                    journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, replaces_id, operation_date)
+                                    journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, replaces_id, operation_date, currency_code, exchange_rate)
             select @new, doc_type_code, @num, invoice_id, reason_code, reason, @d, taxable, exempt, unaffected, igv, total, cost_of_sales,
-                   @je, @jn, inventory_movement_id, inventory_number, @by, id, @op
+                   @je, @jn, inventory_movement_id, inventory_number, @by, id, @op, currency_code, exchange_rate
             from sales.notes where id = @id
             """, c, tx))
         {
@@ -276,6 +282,12 @@ internal static partial class Endpoints
             await il.ExecuteNonQueryAsync(ct);
         }
 
+        string currency;
+        await using (var q = new NpgsqlCommand("select currency_code from sales.notes where id = @id", c, tx))
+        {
+            q.Parameters.AddWithValue("id", newId);
+            currency = (string)(await q.ExecuteScalarAsync(ct))!;
+        }
         var lines = new List<EInvoiceLine>();
         await using (var q = new NpgsqlCommand("select line_no, item_code, description, uom_code, quantity, unit_value, affectation, net_amount from sales.note_lines where note_id = @id order by line_no", c, tx))
         {
@@ -284,7 +296,7 @@ internal static partial class Endpoints
             while (await rd.ReadAsync(ct))
                 lines.Add(new(rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetDecimal(4), rd.GetDecimal(5), 0m, rd.GetString(6), rd.GetDecimal(7)));
         }
-        var prep = await einv.PrepareAsync(c, tx, newId, new(docType, seriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), null, "PEN", "0101",
+        var prep = await einv.PrepareAsync(c, tx, newId, new(docType, seriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), null, currency, "0101",
             new(inv.PartnerDocType, string.IsNullOrWhiteSpace(inv.PartnerDocNumber) ? "-" : inv.PartnerDocNumber, inv.PartnerName), inv.IgvRate, taxable, exempt, unaffected, igv, total, false,
             lines, new(inv.DocTypeCode, inv.Number, reasonCode, reason)), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");

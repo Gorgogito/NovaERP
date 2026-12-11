@@ -43,6 +43,7 @@ internal static partial class Endpoints
         if (h is null) return Results.NotFound();
         if (h.Status != PurchaseStatuses.Confirmed) return Problem(409, "El anticipo se registra sobre una orden confirmada (y aprobada, si lo requería).");
         if (h.PartnerDocType != "6") return Problem(409, "Una factura requiere un proveedor con RUC.");
+        if (h.Currency != ForeignCurrencies.Local) return Problem(409, "Los anticipos en moneda extranjera aún no se soportan.");
         if (await IgvRateAsync(c, pars, r.IssueDate, ct) is not { } rate) return Problem(409, "Falta configurar la tasa del IGV.");
 
         // El importe incluye el IGV; el IGV puede indicarse como figura en el comprobante.

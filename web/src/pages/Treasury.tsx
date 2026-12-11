@@ -3,13 +3,14 @@ import { useLoad, Err } from './useLoad'
 import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
+import { CurrencySelect, cur } from '../currency'
 import Openings from './Openings'
 import BankStatement from './BankStatement'
 import { TreasuryPerms, PAYMENT_METHODS, SUPPLIER_OR_SALE_DOC, PERCEPTION_REGIMES, EDOC_STATUS, type IgvRegimeStatus, type AccountMovements, type AgingRow, type CashAccountDto, type OpenItemDto, type PaymentSummary } from '../api/types'
 
 type Kind = 'receivable' | 'payable'
 type Regime = { retention?: string; perception?: string; certificate?: string; regime?: string }
-const emptyAccount = { code: '', name: '', kind: 'bank', ledgerCode: '104', bankName: '', bankAccount: '' }
+const emptyAccount = { code: '', name: '', kind: 'bank', ledgerCode: '104', bankName: '', bankAccount: '', currencyCode: 'PEN' }
 
 export default function Treasury() {
   const { can, api } = useSession()
@@ -20,6 +21,8 @@ export default function Treasury() {
   const accounts = useLoad<CashAccountDto>('/api/treasury/accounts')
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [accountId, setAccountId] = useState('')
+  const [rate, setRate] = useState('')
+  const [closing, setClosing] = useState('')
   const [method, setMethod] = useState('transfer')
   const [acceptCash, setAcceptCash] = useState(false)
   const [reference, setReference] = useState('')
@@ -75,7 +78,7 @@ export default function Treasury() {
 
   const pay = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
     const p = await api.request<PaymentSummary>('/api/treasury/payments', { method: 'POST', body: {
-      date, accountId, method, reference: reference || null, acceptNonDeductible: method === 'cash' && acceptCash, lines: selected.map(([openItemId, v]) => {
+      date, accountId, method, reference: reference || null, acceptNonDeductible: method === 'cash' && acceptCash, exchangeRate: rate.trim() === '' ? null : Number(rate), lines: selected.map(([openItemId, v]) => {
         const g = regimeRows.some((i) => i.id === openItemId) ? regimes[openItemId] : undefined
         return { openItemId, amount: Number(v), retention: Number(g?.retention) || 0, perception: Number(g?.perception) || 0, certificate: g?.certificate || null,
           perceptionRegime: kind === 'receivable' && Number(g?.perception) > 0 ? g?.regime || '01' : null }
@@ -96,6 +99,11 @@ export default function Treasury() {
   const saveDam = (e: FormEvent) => { e.preventDefault(); if (!dam) return; void wrap(async () => {
     const p = await api.request<PaymentSummary>('/api/treasury/import-perceptions', { method: 'POST', body: { ...dam, amount: Number(dam.amount) } })
     setDam(null); await refresh(); setMsg(`Percepción de importación registrada (${p.number}).`)
+  }) }
+  // Ajusta los saldos en moneda extranjera al tipo de cierre y extorna al día siguiente.
+  const revalue = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
+    const r = await api.request<{ journalNumber: string; gain: number; loss: number }>('/api/treasury/revaluation', { method: 'POST', body: { date: closing } })
+    setMsg(`Asiento ${r.journalNumber}: ganancia ${fmt(r.gain)}, pérdida ${fmt(r.loss)}`)
   }) }
   const reconcile = (p: PaymentSummary) => wrap(async () => {
     await api.request(`/api/treasury/payments/${p.id}/reconcile`, { method: 'POST', body: { date: p.reconciledOn ? null : todayPe() } })
@@ -119,7 +127,7 @@ export default function Treasury() {
         <tbody>{items.data.map((i) => <tr key={i.id}>
           <td>{mayPay && !i.onHold && <input type="checkbox" checked={i.id in amounts} onChange={(e) => toggle(i, e.target.checked)} aria-label={`Elegir ${i.number}`} />}</td>
           <td>{SUPPLIER_OR_SALE_DOC[i.docType] ?? i.docType} {i.number}</td><td>{i.partnerName}</td><td>{i.dueDate}</td><td>{i.daysOverdue || '—'}</td>
-          <td>{fmt(i.amount + i.adjusted)}</td><td>{fmt(i.balance)}{i.balance < 0 && <small> (a favor)</small>}{i.onHold && <small> (anulación en curso)</small>}</td>
+          <td>{fmt(i.amount + i.adjusted)}</td><td>{cur(i.currencyCode)}{fmt(i.balance)}{i.balance < 0 && <small> (a favor)</small>}{i.onHold && <small> (anulación en curso)</small>}</td>
           <td>{i.detractionPending > 0 ? fmt(i.detractionPending) : '—'}</td>
           <td>{i.id in amounts && <input inputMode="decimal" value={amounts[i.id]} onChange={(e) => setAmounts({ ...amounts, [i.id]: e.target.value })} aria-label={`Importe ${i.number}`} />}</td></tr>)}</tbody></table>
       {items.data.length === 0 && <p><small>No hay documentos con saldo.</small></p>}
@@ -129,7 +137,8 @@ export default function Treasury() {
         <select value={method} onChange={(e) => chooseMethod(e.target.value)} aria-label="Medio">{Object.entries(PAYMENT_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <input placeholder={method === 'detraction' ? 'N.º de constancia' : 'N.º de operación'} required={method === 'detraction'} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Fecha" />
-        <strong>Total {fmt(Math.abs(total))}</strong>
+        {(accounts.data.find((a) => a.id === accountId)?.currencyCode ?? 'PEN') !== 'PEN' && <input inputMode="decimal" placeholder="Tipo de cambio (vacío: SBS)" value={rate} onChange={(e) => setRate(e.target.value)} />}
+        <strong>Total {cur(accounts.data.find((a) => a.id === accountId)?.currencyCode)}{fmt(Math.abs(total))}</strong>
         {withheld > 0 && <span>Retención de renta {fmt(withheld)}</span>}
         {(withheld > 0 || retention > 0 || perception > 0) && <strong>{kind === 'receivable' ? 'Entra a caja' : 'Sale de caja'} {fmt(Math.abs(total) - withheld - retention + perception)}</strong>}
         {regimeRows.length > 0 && <fieldset style={{ flexBasis: '100%' }}><legend>Retención o percepción del IGV (opcional)</legend>
@@ -159,11 +168,11 @@ export default function Treasury() {
 
       <h3>Antigüedad de saldos</h3>
       <table><thead><tr><th>Tercero</th><th>Por vencer</th><th>1–30</th><th>31–60</th><th>61–90</th><th>Más de 90</th><th>Total</th></tr></thead>
-        <tbody>{aging.data.map((a) => <tr key={a.partnerId}><td>{a.partnerName}</td><td>{fmt(a.current)}</td><td>{fmt(a.days1To30)}</td><td>{fmt(a.days31To60)}</td><td>{fmt(a.days61To90)}</td><td>{fmt(a.over90)}</td><td><strong>{fmt(a.total)}</strong></td></tr>)}</tbody></table>
+        <tbody>{aging.data.map((a) => <tr key={`${a.partnerId}-${a.currencyCode}`}><td>{a.partnerName}{a.currencyCode !== 'PEN' && <small> · {a.currencyCode}</small>}</td><td>{fmt(a.current)}</td><td>{fmt(a.days1To30)}</td><td>{fmt(a.days31To60)}</td><td>{fmt(a.days61To90)}</td><td>{fmt(a.over90)}</td><td><strong>{fmt(a.total)}</strong></td></tr>)}</tbody></table>
 
       <h3>{kind === 'receivable' ? 'Cobros' : 'Pagos'} registrados</h3>
       <table><thead><tr><th>Número</th><th>Fecha</th><th>Tercero</th><th>Cuenta</th><th>Importe</th><th>Asiento</th><th>Retención / percepción</th><th>Conciliado</th><th /></tr></thead>
-        <tbody>{payments.data.map((p) => <tr key={p.id}><td>{p.number}</td><td>{p.date}</td><td>{p.partnerName}</td><td>{p.accountName}</td><td>{fmt(p.amount)}</td><td>{p.journalNumber}</td><td>{p.electronicNumber ? `${p.electronicNumber} (${p.isReversed && p.electronicStatus === 'accepted' ? 'Anulado' : EDOC_STATUS[p.electronicStatus ?? ''] ?? p.electronicStatus})` : '—'}</td><td>{p.reconciledOn ?? '—'}</td>
+        <tbody>{payments.data.map((p) => <tr key={p.id}><td>{p.number}</td><td>{p.date}</td><td>{p.partnerName}</td><td>{p.accountName}</td><td>{cur(p.currencyCode)}{fmt(p.amount)}</td><td>{p.journalNumber}</td><td>{p.electronicNumber ? `${p.electronicNumber} (${p.isReversed && p.electronicStatus === 'accepted' ? 'Anulado' : EDOC_STATUS[p.electronicStatus ?? ''] ?? p.electronicStatus})` : '—'}</td><td>{p.reconciledOn ?? '—'}</td>
           <td style={{ display: 'flex', gap: 4 }}>{p.isReversed ? 'Revertido' : <>
             {can(TreasuryPerms.Reconcile) && <button onClick={() => void reconcile(p)}>{p.reconciledOn ? 'Desconciliar' : 'Conciliar'}</button>}
             {can(TreasuryPerms.Reverse) && !p.reconciledOn && <button onClick={() => { setReversing(p); setReason('') }}>Revertir</button>}</>}</td></tr>)}</tbody></table>
@@ -182,8 +191,12 @@ export default function Treasury() {
 
       <h3>Caja y bancos</h3>
       <table><thead><tr><th>Código</th><th>Nombre</th><th>Cuenta contable</th><th>Número</th><th /></tr></thead>
-        <tbody>{accounts.data.map((a) => <tr key={a.id}><td>{a.code}</td><td>{a.name}</td><td>{a.ledgerCode}</td><td>{a.bankAccount ?? '—'}</td><td style={{ display: 'flex', gap: 4 }}><button onClick={() => void showMovements(a)}>Movimientos</button><button onClick={() => setStatement(a)}>Extracto</button></td></tr>)}</tbody></table>
+        <tbody>{accounts.data.map((a) => <tr key={a.id}><td>{a.code}</td><td>{a.name}{a.currencyCode !== 'PEN' && <small> · {a.currencyCode}</small>}</td><td>{a.ledgerCode}</td><td>{a.bankAccount ?? '—'}</td><td style={{ display: 'flex', gap: 4 }}><button onClick={() => void showMovements(a)}>Movimientos</button><button onClick={() => setStatement(a)}>Extracto</button></td></tr>)}</tbody></table>
       {statement && <BankStatement key={statement.id} account={statement} onChange={payments.load} onClose={() => setStatement(null)} />}
+      {can(TreasuryPerms.Reconcile) && <form onSubmit={revalue} style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+        <label>Diferencia de cambio al cierre <input type="date" value={closing} onChange={(e) => setClosing(e.target.value)} required /></label>
+        <button>Registrar ajuste</button>
+      </form>}
       {can(TreasuryPerms.Setup) && !account && <button onClick={() => setAccount(emptyAccount)}>Nueva cuenta</button>}
       {account && <form onSubmit={saveAccount} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
         <input placeholder="Código" value={account.code} onChange={(e) => setAccount({ ...account, code: e.target.value })} maxLength={12} required style={{ width: 90 }} />
@@ -192,6 +205,7 @@ export default function Treasury() {
         <input placeholder="Cuenta contable" value={account.ledgerCode} onChange={(e) => setAccount({ ...account, ledgerCode: e.target.value })} required style={{ width: 110 }} />
         <input placeholder="Banco" value={account.bankName} onChange={(e) => setAccount({ ...account, bankName: e.target.value })} />
         <input placeholder="Número de cuenta" value={account.bankAccount} onChange={(e) => setAccount({ ...account, bankAccount: e.target.value })} />
+        <CurrencySelect value={account.currencyCode} onChange={(currencyCode) => setAccount({ ...account, currencyCode })} />
         <button>Guardar</button><button type="button" onClick={() => setAccount(null)}>Cancelar</button></form>}
       {movements && <div style={{ border: '1px solid #888', padding: 12, marginTop: 8 }}>
         <strong>{movements.name}</strong> · saldo inicial {fmt(movements.data.opening)} · saldo final {fmt(movements.data.closing)}

@@ -28,11 +28,11 @@ internal static partial class Endpoints
             db.RunAsync(ctx, async c =>
             {
                 var ct = ctx.RequestAborted;
-                await using var cmd = new NpgsqlCommand("select id, number, status, partner_name, issue_date, total from purchasing.orders where (@s::text is null or status = @s::text) order by created_at desc limit @n", c);
+                await using var cmd = new NpgsqlCommand("select id, number, status, partner_name, issue_date, total, currency_code from purchasing.orders where (@s::text is null or status = @s::text) order by created_at desc limit @n", c);
                 cmd.Parameters.AddWithValue("s", (object?)status ?? DBNull.Value); cmd.Parameters.AddWithValue("n", Math.Clamp(take ?? 50, 1, 200));
                 var list = new List<PurchaseOrderSummary>();
                 await using var r = await cmd.ExecuteReaderAsync(ct);
-                while (await r.ReadAsync(ct)) list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5)));
+                while (await r.ReadAsync(ct)) list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetString(6)));
                 return Results.Ok(list);
             })).RequireAuthorization(PurchasingPermissions.Read);
         g.MapGet("/orders/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
@@ -43,7 +43,7 @@ internal static partial class Endpoints
         g.MapPut("/orders/{id:guid}", (Guid id, SavePurchaseOrderRequest r, HttpContext ctx, ITenantDatabase db, IPartnerLookup partners, IItemLookup items, IParameters pars, INumberSeries numbering, IAuditWriter audit, IApprovalGate gate) =>
             db.RunAsync(ctx, c => Save(id, r, ctx, c, partners, items, pars, numbering, audit, gate))).RequireAuthorization(PurchasingPermissions.Manage);
 
-        g.MapPost("/orders/{id:guid}/confirm", (Guid id, HttpContext ctx, ITenantDatabase db, IApprovalGate gate, IAuditWriter audit) =>
+        g.MapPost("/orders/{id:guid}/confirm", (Guid id, HttpContext ctx, ITenantDatabase db, IApprovalGate gate, IAuditWriter audit, IExchangeRates rates) =>
             db.RunAsync(ctx, async c =>
             {
                 var ct = ctx.RequestAborted;
@@ -52,7 +52,10 @@ internal static partial class Endpoints
                 if (h is null) return Results.NotFound();
                 if (h.Status is not (PurchaseStatuses.Draft or PurchaseStatuses.PendingApproval)) return Problem(409, $"Una orden en estado '{h.Status}' no puede confirmarse.");
                 var lines = await Store.LinesAsync(c, tx, id, ct);
-                var facts = new Dictionary<string, decimal> { [ApprovalFacts.Amount] = h.Total, [ApprovalFacts.DiscountPct] = lines.Max(l => l.Disc) };
+                // Los límites de aprobación están en soles.
+                var (rate, noRate) = await RateAsync(c, rates, h.Currency, PeruTime.Today, ct);
+                if (noRate is not null) return Problem(409, noRate);
+                var facts = new Dictionary<string, decimal> { [ApprovalFacts.Amount] = ForeignCurrencies.ToLocal(h.Total, rate), [ApprovalFacts.DiscountPct] = lines.Max(l => l.Disc) };
                 var snapshot = JsonSerializer.Serialize(new { h.Number, h.PartnerName, h.Total, lines = lines.Select(l => new { l.ItemCode, l.Qty, l.Price, l.Disc }) });
                 var outcome = await gate.EvaluateAsync(c, tx, new(ApprovalDocType, id, h.Number, CurrentUser.Id(ctx), CurrentUser.Username(ctx), facts, snapshot), ct);
                 var confirmed = outcome.State is ApprovalStates.NotRequired or ApprovalStates.Approved;
@@ -125,6 +128,14 @@ internal static partial class Endpoints
         return new(items.All(i => i.CurrentValue is not null), items);
     }
 
+    /// <summary>Tipo de cambio venta a la fecha; 1 en soles.</summary>
+    private static async Task<(decimal Rate, string? Error)> RateAsync(NpgsqlConnection c, IExchangeRates rates, string currency, DateOnly date, CancellationToken ct)
+    {
+        if (currency == ForeignCurrencies.Local) return (1m, null);
+        var rate = await rates.OnAsync(c, currency, date, ct);
+        return rate is null ? (0m, $"Registre el tipo de cambio de {currency} al {date:dd/MM/yyyy} (o anterior).") : (rate.Sell, null);
+    }
+
     private static async Task<decimal?> IgvRateAsync(NpgsqlConnection c, IParameters pars, DateOnly date, CancellationToken ct) =>
         await pars.GetAsync(c, PurchasingParameters.IgvRate, date, ct) is { } p && decimal.TryParse(p.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var rate) && rate is >= 0 and <= 1 ? rate : null;
 
@@ -152,6 +163,8 @@ internal static partial class Endpoints
     {
         var ct = ctx.RequestAborted;
         if (Validate(r) is { } why) return Problem(400, why);
+        var currency = r.CurrencyCode ?? ForeignCurrencies.Local;
+        if (currency is not ("PEN" or "USD" or "EUR")) return Problem(400, "Moneda no admitida (PEN, USD o EUR).");
         var p = await partners.GetAsync(c, r.PartnerId, ct);
         if (p is null || !p.IsActive || !p.IsSupplier) return Problem(400, "El proveedor no existe, está inactivo o no está marcado como proveedor.");
         if (await IgvRateAsync(c, pars, r.IssueDate, ct) is not { } rate) return Problem(400, "Falta configurar la tasa del IGV (parámetro tax.igv_rate). Use la configuración de compras.");
@@ -190,17 +203,18 @@ internal static partial class Endpoints
         }
 
         await using (var cmd = new NpgsqlCommand("""
-            insert into purchasing.orders(id, number, status, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, expected_date, notes, taxable, exempt, unaffected, igv, total, created_by)
-            values (@id, @num, 'draft', @p, @pn, @pdt, @pdn, @d, @e, @no, @tx, @ex, @un, @igv, @tot, @by)
+            insert into purchasing.orders(id, number, status, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, expected_date, notes, taxable, exempt, unaffected, igv, total, created_by, currency_code)
+            values (@id, @num, 'draft', @p, @pn, @pdt, @pdn, @d, @e, @no, @tx, @ex, @un, @igv, @tot, @by, @cur)
             on conflict (id) do update set status = 'draft', partner_id = excluded.partner_id, partner_name = excluded.partner_name, partner_doc_type = excluded.partner_doc_type,
                 partner_doc_number = excluded.partner_doc_number, issue_date = excluded.issue_date, expected_date = excluded.expected_date, notes = excluded.notes,
-                taxable = excluded.taxable, exempt = excluded.exempt, unaffected = excluded.unaffected, igv = excluded.igv, total = excluded.total, approval_request_id = null
+                taxable = excluded.taxable, exempt = excluded.exempt, unaffected = excluded.unaffected, igv = excluded.igv, total = excluded.total, currency_code = excluded.currency_code, approval_request_id = null
             """, c, tx))
         {
             cmd.Parameters.AddWithValue("id", orderId); cmd.Parameters.AddWithValue("num", number); cmd.Parameters.AddWithValue("p", p.Id); cmd.Parameters.AddWithValue("pn", p.Name);
             cmd.Parameters.AddWithValue("pdt", p.DocType); cmd.Parameters.AddWithValue("pdn", (object?)p.DocNumber ?? DBNull.Value); cmd.Parameters.AddWithValue("d", r.IssueDate);
             cmd.Parameters.AddWithValue("e", (object?)r.ExpectedDate ?? DBNull.Value); cmd.Parameters.AddWithValue("no", (object?)r.Notes?.Trim() ?? DBNull.Value);
             cmd.Parameters.AddWithValue("tx", taxable); cmd.Parameters.AddWithValue("ex", exempt); cmd.Parameters.AddWithValue("un", unaffected); cmd.Parameters.AddWithValue("igv", igv);
+            cmd.Parameters.AddWithValue("cur", currency);
             cmd.Parameters.AddWithValue("tot", taxable + exempt + unaffected + igv); cmd.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
             await cmd.ExecuteNonQueryAsync(ct);
         }

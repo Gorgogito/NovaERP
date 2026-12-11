@@ -85,7 +85,7 @@ internal static partial class Endpoints
         await using var tx = await c.BeginTransactionAsync(ct);
         Guid partnerId; string partnerName, partnerDocType, invoiceNumber; string? partnerDocNumber; DateOnly invoiceDate; decimal invoiceIgv, invoiceTaxable;
         await using (var q = new NpgsqlCommand("""
-            select i.partner_id, i.partner_name, o.partner_doc_type, i.partner_doc_number, i.series || '-' || i.doc_number, i.issue_date, i.igv, i.taxable, i.reversed_at is not null, i.is_advance or i.advance_total > 0
+            select i.partner_id, i.partner_name, o.partner_doc_type, i.partner_doc_number, i.series || '-' || i.doc_number, i.issue_date, i.igv, i.taxable, i.reversed_at is not null, i.is_advance or i.advance_total > 0, i.currency_code
             from purchasing.invoices i join purchasing.orders o on o.id = i.order_id where i.id = @id for update of i
             """, c, tx))
         {
@@ -93,6 +93,7 @@ internal static partial class Endpoints
             await using var rd = await q.ExecuteReaderAsync(ct);
             if (!await rd.ReadAsync(ct)) return Results.NotFound();
             if (rd.GetBoolean(8)) return Problem(409, "La factura está anulada.");
+            if (rd.GetString(10) != "PEN") return Problem(409, "Las notas de proveedor en moneda extranjera aún no se soportan: anule la factura y regístrela de nuevo.");
             if (rd.GetBoolean(9)) return Problem(409, "Las notas sobre anticipos, o sobre facturas que los descontaron, aún no se soportan.");
             partnerId = rd.GetGuid(0); partnerName = rd.GetString(1); partnerDocType = rd.GetString(2);
             partnerDocNumber = rd.IsDBNull(3) ? null : rd.GetString(3); invoiceNumber = rd.GetString(4); invoiceDate = rd.GetFieldValue<DateOnly>(5);

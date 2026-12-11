@@ -25,10 +25,10 @@ internal static partial class Endpoints
         MapAdvances(g);
         MapExpenses(g);
         MapFreight(g);
-        g.MapPost("/orders/{id:guid}/receipts", (Guid id, ReceiptRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => Receive(id, r, ctx, c, pars, numbering, inventory, journal, audit))).RequireAuthorization(PurchasingPermissions.Receive);
-        g.MapPost("/orders/{id:guid}/invoices", (Guid id, PurchaseInvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, IJournalPosting journal, IPartnerLookup partners, IOpenItems openItems, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => Bill(id, r, ctx, c, pars, journal, partners, openItems, audit))).RequireAuthorization(PurchasingPermissions.Bill);
+        g.MapPost("/orders/{id:guid}/receipts", (Guid id, ReceiptRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IExchangeRates rates) =>
+            db.RunAsync(ctx, c => Receive(id, r, ctx, c, pars, numbering, inventory, journal, audit, rates))).RequireAuthorization(PurchasingPermissions.Receive);
+        g.MapPost("/orders/{id:guid}/invoices", (Guid id, PurchaseInvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, IJournalPosting journal, IPartnerLookup partners, IOpenItems openItems, IAuditWriter audit, IExchangeRates rates, IAccountingBooks books) =>
+            db.RunAsync(ctx, c => Bill(id, r, ctx, c, pars, journal, partners, openItems, audit, rates, books))).RequireAuthorization(PurchasingPermissions.Bill);
         g.MapPost("/receipts/{id:guid}/reverse", (Guid id, ReversePurchaseRequest r, HttpContext ctx, ITenantDatabase db, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit) =>
             db.RunAsync(ctx, c => ReverseReceipt(id, r, ctx, c, inventory, journal, audit))).RequireAuthorization(PurchasingPermissions.Reverse);
         g.MapPost("/invoices/{id:guid}/reverse", (Guid id, ReversePurchaseRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit) =>
@@ -59,7 +59,7 @@ internal static partial class Endpoints
     }
 
     private static async Task<IResult> Receive(Guid orderId, ReceiptRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, INumberSeries numbering,
-        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit)
+        IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IExchangeRates rates)
     {
         var ct = ctx.RequestAborted;
         var date = r.Date ?? PeruTime.Today;
@@ -86,16 +86,21 @@ internal static partial class Endpoints
         await numbering.EnsureAsync(c, tx, "purchasing.receipt", "RC", ct);
         var number = (await numbering.NextAsync(c, tx, "purchasing.receipt", "RC", ct)).Formatted;
 
-        var amounts = selected.Select(s => (s.Line, s.Quantity, Amount: PurchaseAmounts.Partial(s.Line.Net, s.Line.Qty, s.Line.Received, s.Line.ReceivedAmount, s.Quantity))).ToList();
+        var (rate, noRate) = await RateAsync(c, rates, h.Currency, date, ct);
+        if (noRate is not null) return Problem(409, noRate);
+        var amounts = selected.Select(s => (s.Line, s.Quantity, Amount: PurchaseAmounts.Partial(s.Line.Net, s.Line.Qty, s.Line.Received, s.Line.ReceivedAmount, s.Quantity)))
+            .Select(s => (s.Line, s.Quantity, s.Amount, Local: ForeignCurrencies.ToLocal(s.Amount, rate))).ToList();
         var mv = await inventory.PostAsync(c, tx, new MovementDraft("receipt", date, $"Compra {h.Number}", "purchasing.receipt", number,
-            amounts.Select(a => new MovementLineDraft(a.Line.ItemId, a.Line.WarehouseId!.Value, a.Quantity, decimal.Round(a.Amount / a.Quantity, 6, MidpointRounding.AwayFromZero), ValueDelta: a.Amount)).ToList()),
+            amounts.Select(a => new MovementLineDraft(a.Line.ItemId, a.Line.WarehouseId!.Value, a.Quantity, decimal.Round(a.Local / a.Quantity, 6, MidpointRounding.AwayFromZero), ValueDelta: a.Local)).ToList()),
             CurrentUser.Id(ctx), ct);
         if (!mv.Ok) return Problem(409, $"Inventario: {mv.Error}");
 
         var total = amounts.Sum(a => a.Amount);
+        var local = amounts.Sum(a => a.Local);
         var value = mv.Movement!.Lines.Sum(l => l.ValueDelta);
         var jl = new List<JournalLineDraft>();
-        if (total > 0) { jl.Add(new(purchases, total, 0, $"Compras {number}")); jl.Add(new(notInvoiced, 0, total, $"Por facturar {h.Number}")); }
+        var (fc, fa) = h.Currency == ForeignCurrencies.Local ? ((string?)null, (decimal?)null) : (h.Currency, total);
+        if (local > 0) { jl.Add(new(purchases, local, 0, $"Compras {number}", ForeignCurrency: fc, ForeignAmount: fa)); jl.Add(new(notInvoiced, 0, local, $"Por facturar {h.Number}", ForeignCurrency: fc, ForeignAmount: fa)); }
         if (value > 0) { jl.Add(new(inventoryAcc, value, 0, $"Ingreso de existencias {number}")); jl.Add(new(variation, 0, value, $"Variación de existencias {number}")); }
         if (jl.Count == 0) return Problem(409, "El importe recibido es cero.");
         var je = await journal.PostAsync(c, tx, new(date, $"Recepción {number} — {h.PartnerName}", "purchasing.receipt", number, jl,
@@ -103,9 +108,10 @@ internal static partial class Endpoints
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
         var id = Guid.NewGuid();
-        await using (var ins = new NpgsqlCommand("insert into purchasing.receipts(id, number, order_id, date, reference, amount, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by) values (@id, @n, @o, @d, @ref, @a, @je, @jn, @mv, @mn, @by)", c, tx))
+        await using (var ins = new NpgsqlCommand("insert into purchasing.receipts(id, number, order_id, date, reference, amount, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, exchange_rate) values (@id, @n, @o, @d, @ref, @a, @je, @jn, @mv, @mn, @by, @xr)", c, tx))
         {
             ins.Parameters.AddWithValue("id", id); ins.Parameters.AddWithValue("n", number); ins.Parameters.AddWithValue("o", orderId); ins.Parameters.AddWithValue("d", date);
+            ins.Parameters.AddWithValue("xr", rate);
             ins.Parameters.AddWithValue("ref", (object?)r.Reference?.Trim() ?? DBNull.Value); ins.Parameters.AddWithValue("a", total);
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number);
             ins.Parameters.AddWithValue("mv", mv.Movement.Id); ins.Parameters.AddWithValue("mn", mv.Movement.Number);
@@ -114,8 +120,8 @@ internal static partial class Endpoints
         }
         foreach (var a in amounts)
         {
-            await using var il = new NpgsqlCommand("insert into purchasing.receipt_lines(receipt_id, line_no, quantity, amount) values (@r, @n, @q, @a)", c, tx);
-            il.Parameters.AddWithValue("r", id); il.Parameters.AddWithValue("n", a.Line.LineNo); il.Parameters.AddWithValue("q", a.Quantity); il.Parameters.AddWithValue("a", a.Amount);
+            await using var il = new NpgsqlCommand("insert into purchasing.receipt_lines(receipt_id, line_no, quantity, amount, local_amount) values (@r, @n, @q, @a, @l)", c, tx);
+            il.Parameters.AddWithValue("r", id); il.Parameters.AddWithValue("n", a.Line.LineNo); il.Parameters.AddWithValue("q", a.Quantity); il.Parameters.AddWithValue("a", a.Amount); il.Parameters.AddWithValue("l", a.Local);
             await il.ExecuteNonQueryAsync(ct);
         }
         await Store.RefreshStatusAsync(c, tx, h, ct);
@@ -125,7 +131,7 @@ internal static partial class Endpoints
     }
 
     private static async Task<IResult> Bill(Guid orderId, PurchaseInvoiceRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, IJournalPosting journal,
-        IPartnerLookup partners, IOpenItems openItems, IAuditWriter audit)
+        IPartnerLookup partners, IOpenItems openItems, IAuditWriter audit, IExchangeRates rates, IAccountingBooks books)
     {
         var ct = ctx.RequestAborted;
         var series = r.Series?.Trim().ToUpperInvariant() ?? "";
@@ -193,14 +199,30 @@ internal static partial class Endpoints
             if (await dup.ExecuteScalarAsync(ct) is not null) return Problem(409, $"El comprobante {number} de este proveedor ya está registrado.");
         }
 
+        var (exchange, noRate) = await RateAsync(c, rates, h.Currency, r.IssueDate, ct);
+        if (noRate is not null) return Problem(409, noRate);
+        var foreign = h.Currency != ForeignCurrencies.Local;
+        if (foreign && (!string.IsNullOrWhiteSpace(r.DetractionCode) || applied.Count > 0)) return Problem(409, "La detracción y los anticipos en moneda extranjera aún no se soportan.");
+        // Soles de «por facturar» que salda cada línea: los de la recepción, no los del tipo de cambio de la factura.
+        var cleared = lines.Select(l => !l.Line.IsStock || !foreign ? l.Net
+            : l.Line.Billed + l.Quantity >= l.Line.Received ? l.Line.ReceivedLocal - l.Line.BilledLocal
+            : PurchaseAmounts.Partial(l.Line.ReceivedLocal, l.Line.Received, l.Line.Billed, l.Line.BilledLocal, l.Quantity)).ToList();
+
         var jl = new List<JournalLineDraft>();
         var goods = lines.Where(l => l.Line.IsStock).Sum(l => l.Net);
         var other = lines.Where(l => !l.Line.IsStock).Sum(l => l.Net);
-        if (goods > 0) jl.Add(new(notInvoiced, goods, 0, $"Mercadería facturada {h.Number}"));
-        if (other > 0) jl.Add(new(services, other, 0, $"Servicios {number}"));
-        if (igv > 0) jl.Add(new(igvAcc, igv, 0, $"IGV {number}"));
+        JournalLineDraft Line(string account, decimal doc, decimal local, bool debit, string text) =>
+            new(account, debit ? local : 0, debit ? 0 : local, text, ForeignCurrency: foreign ? h.Currency : null, ForeignAmount: foreign ? doc : null);
+        var clearedGoods = lines.Select((l, i) => l.Line.IsStock ? cleared[i] : 0m).Sum();
+        if (goods > 0) jl.Add(Line(notInvoiced, goods, clearedGoods, true, $"Mercadería facturada {h.Number}"));
+        if (other > 0) jl.Add(Line(services, other, ForeignCurrencies.ToLocal(other, exchange), true, $"Servicios {number}"));
+        if (igv > 0) jl.Add(Line(igvAcc, igv, ForeignCurrencies.ToLocal(igv, exchange), true, $"IGV {number}"));
         if (advanceBase > 0) jl.Add(new(advanceAcc!, 0, advanceBase, $"Aplica anticipos {number}"));
-        jl.Add(new(payable, 0, total, $"Por pagar {number} — {h.PartnerName}"));
+        jl.Add(Line(payable, total, ForeignCurrencies.ToLocal(total, exchange), false, $"Por pagar {number} — {h.PartnerName}"));
+        // Diferencia de cambio entre la recepción y la factura (y céntimos de conversión).
+        var difference = jl.Sum(x => x.Debit) - jl.Sum(x => x.Credit);
+        if (difference > 0) jl.Add(new(await books.ExchangeAccountAsync(c, true, ct), 0, difference, $"Diferencia de cambio {number}"));
+        else if (difference < 0) jl.Add(new(await books.ExchangeAccountAsync(c, false, ct), -difference, 0, $"Diferencia de cambio {number}"));
         var je = await journal.PostAsync(c, tx, new(posting, $"Compra {number} — {h.PartnerName}", "purchasing.invoice", number, jl,
             JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, r.DocTypeCode, number, r.IssueDate, due)), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
@@ -216,11 +238,11 @@ internal static partial class Endpoints
         var id = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
             insert into purchasing.invoices(id, order_id, partner_id, partner_name, partner_doc_number, doc_type_code, series, doc_number, issue_date, due_date, posting_date,
-                                            taxable, exempt, unaffected, igv, total, journal_entry_id, journal_number, created_by, detraction_code, detraction_amount, advance_total)
-            values (@id, @o, @p, @pn, @pdn, @t, @s, @num, @d, @due, @post, @tx, @ex, @un, @igv, @tot, @je, @jn, @by, @dc, @da, @adv)
+                                            taxable, exempt, unaffected, igv, total, journal_entry_id, journal_number, created_by, detraction_code, detraction_amount, advance_total, currency_code, exchange_rate)
+            values (@id, @o, @p, @pn, @pdn, @t, @s, @num, @d, @due, @post, @tx, @ex, @un, @igv, @tot, @je, @jn, @by, @dc, @da, @adv, @cur, @xr)
             """, c, tx))
         {
-            ins.Parameters.AddWithValue("adv", applied.Sum(a => a.Total));
+            ins.Parameters.AddWithValue("adv", applied.Sum(a => a.Total)); ins.Parameters.AddWithValue("cur", h.Currency); ins.Parameters.AddWithValue("xr", exchange);
             ins.Parameters.AddWithValue("dc", detraction > 0 ? r.DetractionCode! : DBNull.Value); ins.Parameters.AddWithValue("da", detraction);
             ins.Parameters.AddWithValue("id", id); ins.Parameters.AddWithValue("o", orderId); ins.Parameters.AddWithValue("p", h.PartnerId); ins.Parameters.AddWithValue("pn", h.PartnerName);
             ins.Parameters.AddWithValue("pdn", (object?)h.PartnerDocNumber ?? DBNull.Value); ins.Parameters.AddWithValue("t", r.DocTypeCode); ins.Parameters.AddWithValue("s", series);
@@ -230,9 +252,10 @@ internal static partial class Endpoints
             ins.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
             await ins.ExecuteNonQueryAsync(ct);
         }
-        foreach (var l in lines)
+        foreach (var (l, k) in lines.Select((l, k) => (l, k)))
         {
-            await using var il = new NpgsqlCommand("insert into purchasing.invoice_lines(invoice_id, line_no, item_code, description, quantity, net_amount, affectation) values (@i, @n, @c, @d, @q, @a, @f)", c, tx);
+            await using var il = new NpgsqlCommand("insert into purchasing.invoice_lines(invoice_id, line_no, item_code, description, quantity, net_amount, affectation, local_cleared) values (@i, @n, @c, @d, @q, @a, @f, @lc)", c, tx);
+            il.Parameters.AddWithValue("lc", cleared[k]);
             il.Parameters.AddWithValue("i", id); il.Parameters.AddWithValue("n", l.Line.LineNo); il.Parameters.AddWithValue("c", l.Line.ItemCode); il.Parameters.AddWithValue("d", l.Line.Description);
             il.Parameters.AddWithValue("q", l.Quantity); il.Parameters.AddWithValue("a", l.Net); il.Parameters.AddWithValue("f", l.Line.Aff);
             await il.ExecuteNonQueryAsync(ct);
@@ -243,7 +266,7 @@ internal static partial class Endpoints
             ap.Parameters.AddWithValue("i", id); ap.Parameters.AddWithValue("a", a.Id);
             await ap.ExecuteNonQueryAsync(ct);
         }
-        await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, h.PartnerId, h.PartnerName, r.DocTypeCode, number, r.IssueDate, due, total, payable, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction), ct);
+        await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, h.PartnerId, h.PartnerName, r.DocTypeCode, number, r.IssueDate, due, total, payable, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction, Currency: h.Currency, Rate: exchange), ct);
         await Store.RefreshStatusAsync(c, tx, h, ct);
         await audit.WriteAsync(c, tx, ctx, "purchasing.bill", "purchase_invoice", id.ToString(), new { number, order = h.Number, total, journal = je.Entry.Number }, ct);
         await tx.CommitAsync(ct);
