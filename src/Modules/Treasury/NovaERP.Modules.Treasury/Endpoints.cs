@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -47,8 +48,8 @@ internal static partial class Endpoints
             db.RunAsync(ctx, async c => Results.Ok(Aging(await OpenItemsAsync(c, kind, null, false, ctx.RequestAborted))))).RequireAuthorization(TreasuryPermissions.Read);
 
         // ---------- cobros y pagos ----------
-        g.MapGet("/payments", (string? kind, int? take, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
-            db.RunAsync(ctx, async c => Results.Ok(await WithElectronic(c, einv, await PaymentsAsync(c, kind, take ?? 50, ctx.RequestAborted), ctx.RequestAborted)))).RequireAuthorization(TreasuryPermissions.Read);
+        g.MapGet("/payments", (string? kind, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
+            db.RunAsync(ctx, async c => Results.Ok(await WithElectronic(c, einv, await PaymentsAsync(c, ctx.Response, ListPage.From(ctx.Request), kind, ctx.RequestAborted), ctx.RequestAborted)))).RequireAuthorization(TreasuryPermissions.Read);
         g.MapGet("/payments/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
             db.RunAsync(ctx, async c => await WithElectronic(c, einv, id, ctx.RequestAborted) is { } p ? Results.Ok(p) : Results.NotFound())).RequireAuthorization(TreasuryPermissions.Read);
         g.MapPost("/payments", (PaymentRequest r, HttpContext ctx, ITenantDatabase db, INumberSeries numbering, IJournalPosting journal, IAuditWriter audit, IParameters pars, IAccountingBooks books, IElectronicInvoicing einv, ITaxRegistry registry, IExchangeRates rates) =>
@@ -151,27 +152,28 @@ internal static partial class Endpoints
         }).OrderByDescending(a => a.Total).ToList();
 
     private const string PaymentCols = """
-        select p.id, p.number, p.kind, p.flow, p.date, p.partner_id, p.partner_name, p.account_id, a.name, p.method, p.reference, p.amount, p.journal_number, p.reconciled_on, p.reversed_at is not null, p.edoc_number, p.currency_code, p.exchange_rate
-        from treasury.payments p join treasury.accounts a on a.id = p.account_id
+        p.id, p.number, p.kind, p.flow, p.date, p.partner_id, p.partner_name, p.account_id, a.name, p.method, p.reference, p.amount, p.journal_number, p.reconciled_on, p.reversed_at is not null, p.edoc_number, p.currency_code, p.exchange_rate
         """;
+
+    private const string PaymentFrom = "from treasury.payments p join treasury.accounts a on a.id = p.account_id";
 
     private static PaymentSummary ReadPayment(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetGuid(5), r.GetString(6),
         r.GetGuid(7), r.GetString(8), r.GetString(9), r.IsDBNull(10) ? null : r.GetString(10), r.GetDecimal(11), r.GetString(12), r.IsDBNull(13) ? null : r.GetFieldValue<DateOnly>(13), r.GetBoolean(14), r.IsDBNull(15) ? null : r.GetString(15), CurrencyCode: r.GetString(16), ExchangeRate: r.GetDecimal(17));
 
-    private static async Task<IReadOnlyList<PaymentSummary>> PaymentsAsync(NpgsqlConnection c, string? kind, int take, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand($"{PaymentCols} where (@k::text is null or p.kind = @k::text) order by p.created_at desc limit @n", c);
-        cmd.Parameters.AddWithValue("k", (object?)kind ?? DBNull.Value); cmd.Parameters.AddWithValue("n", Math.Clamp(take, 1, 200));
-        var list = new List<PaymentSummary>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) list.Add(ReadPayment(r));
-        return list;
-    }
+    private static async Task<IReadOnlyList<PaymentSummary>> PaymentsAsync(NpgsqlConnection c, HttpResponse response, ListPage page, string? kind, CancellationToken ct) =>
+        await page.ReadAsync(c, response, PaymentCols, $"{PaymentFrom} where (@k::text is null or p.kind = @k::text)",
+            ["p.number", "p.partner_name", "a.name", "p.reference", "p.journal_number", "p.edoc_number", "to_char(p.date, 'DD/MM/YYYY')", "p.amount::text"],
+            new Dictionary<string, string>
+            {
+                ["number"] = "p.number", ["date"] = "p.date", ["partner"] = "p.partner_name", ["account"] = "a.name",
+                ["amount"] = "p.amount", ["entry"] = "p.journal_number", ["reconciled"] = "p.reconciled_on",
+            },
+            "p.created_at desc", "p.id", p => p.AddWithValue("k", (object?)kind ?? DBNull.Value), ReadPayment, ct);
 
     private static async Task<PaymentDto?> PaymentAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
     {
         PaymentSummary p;
-        await using (var cmd = new NpgsqlCommand($"{PaymentCols} where p.id = @id", c))
+        await using (var cmd = new NpgsqlCommand($"select {PaymentCols} {PaymentFrom} where p.id = @id", c))
         {
             cmd.Parameters.AddWithValue("id", id);
             await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -476,7 +478,7 @@ internal static partial class Endpoints
         await using (var q = new NpgsqlCommand("select coalesce(sum(amount), 0) from treasury.openings where account_id = @a and reversed_at is null and date <= @t", c))
         { q.Parameters.AddWithValue("a", accountId); q.Parameters.AddWithValue("t", end); opening += (decimal)(await q.ExecuteScalarAsync(ct))!; }
 
-        await using var cmd = new NpgsqlCommand($"{PaymentCols} where p.account_id = @a and p.reversed_at is null and p.date between @f and @t order by p.date, p.created_at", c);
+        await using var cmd = new NpgsqlCommand($"select {PaymentCols} {PaymentFrom} where p.account_id = @a and p.reversed_at is null and p.date between @f and @t order by p.date, p.created_at", c);
         cmd.Parameters.AddWithValue("a", accountId); cmd.Parameters.AddWithValue("f", start); cmd.Parameters.AddWithValue("t", end);
         var rows = new List<PaymentSummary>();
         await using var r = await cmd.ExecuteReaderAsync(ct);

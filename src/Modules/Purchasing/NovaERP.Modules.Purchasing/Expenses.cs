@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks.Persistence;
 using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -24,25 +25,35 @@ internal static partial class Endpoints
         g.MapPost("/expenses", (ExpenseRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, IPartnerLookup partners, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit, IInventoryPosting inventory) =>
             db.RunAsync(ctx, c => CreateExpense(r, ctx, c, pars, partners, journal, openItems, audit, inventory))).RequireAuthorization(PurchasingPermissions.Bill);
         g.MapGet("/expenses", (HttpContext ctx, ITenantDatabase db) =>
-            db.RunAsync(ctx, async c => Results.Ok(await ExpensesAsync(c, null, ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
+            db.RunAsync(ctx, async c => Results.Ok(await ExpensePageAsync(c, ctx.Response, ListPage.From(ctx.Request), ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
         g.MapPost("/expenses/{id:guid}/reverse", (Guid id, ReversePurchaseRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit, IInventoryPosting inventory) =>
             db.RunAsync(ctx, c => ReverseExpense(id, r, ctx, c, journal, openItems, audit, inventory))).RequireAuthorization(PurchasingPermissions.Reverse);
     }
 
-    private static async Task<IReadOnlyList<ExpenseDto>> ExpensesAsync(NpgsqlConnection c, Guid? id, CancellationToken ct)
+    private const string ExpenseColumns =
+        "id, doc_type_code, series || '-' || doc_number, partner_name, issue_date, due_date, account_code, description, base, igv, total, withholding, journal_number, reversed_at is not null, inventory_number";
+
+    private static ExpenseDto ReadExpense(NpgsqlDataReader r) =>
+        new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetFieldValue<DateOnly>(5), r.GetString(6), r.GetString(7),
+            r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetString(12), r.GetBoolean(13), r.IsDBNull(14) ? null : r.GetString(14));
+
+    private static async Task<ExpenseDto> ExpenseAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("""
-            select id, doc_type_code, series || '-' || doc_number, partner_name, issue_date, due_date, account_code, description, base, igv, total, withholding, journal_number, reversed_at is not null, inventory_number
-            from purchasing.expenses where @id::uuid is null or id = @id::uuid order by created_at desc limit 200
-            """, c);
-        cmd.Parameters.AddWithValue("id", (object?)id ?? DBNull.Value);
-        var list = new List<ExpenseDto>();
+        await using var cmd = new NpgsqlCommand($"select {ExpenseColumns} from purchasing.expenses where id = @id", c);
+        cmd.Parameters.AddWithValue("id", id);
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-            list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetFieldValue<DateOnly>(5), r.GetString(6), r.GetString(7),
-                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetString(12), r.GetBoolean(13), r.IsDBNull(14) ? null : r.GetString(14)));
-        return list;
+        return await r.ReadAsync(ct) ? ReadExpense(r) : throw new InvalidOperationException($"No existe el gasto {id}.");
     }
+
+    private static async Task<IReadOnlyList<ExpenseDto>> ExpensePageAsync(NpgsqlConnection c, HttpResponse response, ListPage page, CancellationToken ct) =>
+        await page.ReadAsync(c, response, ExpenseColumns, "from purchasing.expenses where true",
+            ["series || '-' || doc_number", "partner_name", "partner_doc_number", "description", "account_code", "to_char(issue_date, 'DD/MM/YYYY')", "total::text"],
+            new Dictionary<string, string>
+            {
+                ["number"] = "series || '-' || doc_number", ["type"] = "doc_type_code", ["partner"] = "partner_name", ["date"] = "issue_date",
+                ["account"] = "account_code", ["total"] = "total", ["withholding"] = "withholding", ["status"] = "reversed_at is not null",
+            },
+            "created_at desc", "id", null, ReadExpense, ct);
 
     private static async Task<decimal> NumberParameter(NpgsqlConnection c, IParameters pars, string key, DateOnly date, CancellationToken ct) =>
         await pars.GetAsync(c, key, date, ct) is { } p && decimal.TryParse(p.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var v)
@@ -183,7 +194,7 @@ internal static partial class Endpoints
             withholdingRate, withholdingRate > 0 ? withholdingAcc : null, detraction), ct);
         await audit.WriteAsync(c, tx, ctx, "purchasing.expense", "purchase_expense", id.ToString(), new { number, total, withholding, journal = je.Entry.Number }, ct);
         await tx.CommitAsync(ct);
-        return Results.Created($"/api/purchasing/expenses/{id}", (await ExpensesAsync(c, id, ct)).Single());
+        return Results.Created($"/api/purchasing/expenses/{id}", await ExpenseAsync(c, id, ct));
     }
 
     private static async Task<IResult> ReverseExpense(Guid id, ReversePurchaseRequest r, HttpContext ctx, NpgsqlConnection c, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit,
@@ -216,6 +227,6 @@ internal static partial class Endpoints
         await openItems.CancelAsync(c, tx, id, ct);
         await audit.WriteAsync(c, tx, ctx, "purchasing.reverse_expense", "purchase_expense", id.ToString(), new { number, reason }, ct);
         await tx.CommitAsync(ct);
-        return Results.Ok((await ExpensesAsync(c, id, ct)).Single());
+        return Results.Ok(await ExpenseAsync(c, id, ct));
     }
 }

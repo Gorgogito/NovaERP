@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+using NovaERP.BuildingBlocks.Persistence;
 using Npgsql;
 using NovaERP.Modules.Inventory.Contracts;
 using NovaERP.Modules.MasterData.Contracts;
@@ -15,21 +17,24 @@ internal static class Queries
         return l;
     }
 
-    public static async Task<IReadOnlyList<MovementSummary>> ListAsync(NpgsqlConnection c, DateOnly? from, DateOnly? to, string? before, int take, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand("""
-            select m.id, m.number, m.kind, m.movement_date, m.reason, exists (select 1 from inventory.movements r where r.reverses_id = m.id)
-            from inventory.movements m
-            where (@f::date is null or m.movement_date >= @f::date) and (@t::date is null or m.movement_date <= @t::date) and (@b::text is null or m.number < @b::text)
-            order by m.number desc limit @take
-            """, c);
-        cmd.Parameters.AddWithValue("f", (object?)from ?? DBNull.Value); cmd.Parameters.AddWithValue("t", (object?)to ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("b", (object?)before ?? DBNull.Value); cmd.Parameters.AddWithValue("take", Math.Clamp(take, 1, 200));
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        var l = new List<MovementSummary>();
-        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), DateOnly.FromDateTime(r.GetDateTime(3)), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)));
-        return l;
-    }
+    public static async Task<IReadOnlyList<MovementSummary>> ListAsync(NpgsqlConnection c, HttpResponse response, ListPage page,
+        DateOnly? from, DateOnly? to, string? before, string? kind, CancellationToken ct) =>
+        await page.ReadAsync(c, response,
+            "m.id, m.number, m.kind, m.movement_date, m.reason, exists (select 1 from inventory.movements r where r.reverses_id = m.id)",
+            "from inventory.movements m where (@f::date is null or m.movement_date >= @f::date) and (@t::date is null or m.movement_date <= @t::date) and (@b::text is null or m.number < @b::text) and (@k::text is null or m.kind = @k::text)",
+            ["m.number", "m.reason", "to_char(m.movement_date, 'DD/MM/YYYY')"],
+            new Dictionary<string, string>
+            {
+                ["number"] = "m.number", ["date"] = "m.movement_date", ["kind"] = "m.kind", ["reason"] = "m.reason",
+                ["status"] = "exists (select 1 from inventory.movements r where r.reverses_id = m.id)",
+            },
+            "m.number desc", "m.id",
+            p =>
+            {
+                p.AddWithValue("f", (object?)from ?? DBNull.Value); p.AddWithValue("t", (object?)to ?? DBNull.Value);
+                p.AddWithValue("b", (object?)before ?? DBNull.Value); p.AddWithValue("k", (object?)kind ?? DBNull.Value);
+            },
+            r => new MovementSummary(r.GetGuid(0), r.GetString(1), r.GetString(2), DateOnly.FromDateTime(r.GetDateTime(3)), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), ct);
 
     public static async Task<MovementDto?> GetAsync(NpgsqlConnection c, IItemLookup items, Guid id, CancellationToken ct)
     {

@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks.Persistence;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -35,8 +36,8 @@ internal static partial class Endpoints
         g.MapPost("/invoices/{id:guid}/reverse", (Guid id, ReversePurchaseRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit) =>
             db.RunAsync(ctx, c => ReverseInvoice(id, r, ctx, c, journal, openItems, audit))).RequireAuthorization(PurchasingPermissions.Reverse);
 
-        g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
-            db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, null, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
+        g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db) =>
+            db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicePageAsync(c, ctx.Response, ListPage.From(ctx.Request), ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
         g.MapGet("/invoices/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => await Store.InvoiceDtoAsync(c, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(PurchasingPermissions.Read);
     }

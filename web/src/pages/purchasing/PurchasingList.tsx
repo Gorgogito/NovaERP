@@ -7,11 +7,10 @@ import { useSession } from '../../session'
 import DataTable, { type Column } from '../../ui/DataTable'
 import PageHeader from '../../ui/PageHeader'
 import ReasonModal from '../../ui/ReasonModal'
-import { useAction, useFetch } from '../../ui/hooks'
+import { useAction, useList } from '../../ui/hooks'
 import { date, money } from '../../ui/format'
 import { EXPENSE_DOC, PurchaseBadge, RecordBadge, SUPPLIER_DOC } from './labels'
 
-const NONE: never[] = []
 type Tab = 'orders' | 'invoices' | 'expenses'
 const PATHS: Record<Tab, string> = { orders: '/compras', invoices: '/compras/facturas', expenses: '/compras/gastos' }
 
@@ -37,12 +36,11 @@ export default function PurchasingList({ tab }: { tab: Tab }) {
   const { can, api } = useSession()
   const navigate = useNavigate()
   const { busy, run } = useAction()
-  const orders = useFetch<PurchaseOrderSummary[]>(tab === 'orders' ? '/api/purchasing/orders?take=200' : null)
-  const invoices = useFetch<PurchaseInvoiceSummary[]>(tab === 'invoices' ? '/api/purchasing/invoices?take=200' : null)
-  const expenses = useFetch<ExpenseDto[]>(tab === 'expenses' ? '/api/purchasing/expenses' : null)
   const [status, setStatus] = useState('all')
+  const orders = useList<PurchaseOrderSummary>(tab === 'orders' ? `/api/purchasing/orders${status === 'all' ? '' : `?status=${status}`}` : null)
+  const invoices = useList<PurchaseInvoiceSummary>(tab === 'invoices' ? '/api/purchasing/invoices' : null)
+  const expenses = useList<ExpenseDto>(tab === 'expenses' ? '/api/purchasing/expenses' : null)
   const [voiding, setVoiding] = useState<ExpenseDto | null>(null)
-  const filtered = useMemo(() => (orders.data ?? NONE).filter((o: PurchaseOrderSummary) => status === 'all' || o.status === status), [orders.data, status])
   const err = orders.err ?? invoices.err ?? expenses.err
 
   const expenseColumns = useMemo((): Column<ExpenseDto>[] => [
@@ -54,7 +52,7 @@ export default function PurchasingList({ tab }: { tab: Tab }) {
     { key: 'total', header: 'Total', numeric: true, value: (x) => x.total, render: (x) => money(x.total) },
     { key: 'withholding', header: 'Retención', numeric: true, value: (x) => x.withholding, render: (x) => (x.withholding ? money(x.withholding) : '—') },
     { key: 'status', header: 'Estado', value: (x) => (x.isReversed ? 'Anulado' : 'Registrado'), render: (x) => <RecordBadge reversed={x.isReversed} /> },
-    { key: 'actions', header: '', value: () => '', render: (x) => !x.isReversed && can(PurPerms.Reverse) &&
+    { key: 'actions', header: '', sortable: false, value: () => '', render: (x) => !x.isReversed && can(PurPerms.Reverse) &&
       <Button size="compact-sm" variant="subtle" color="red" onClick={() => setVoiding(x)}>Anular</Button> },
   ], [can])
 
@@ -73,13 +71,13 @@ export default function PurchasingList({ tab }: { tab: Tab }) {
         </Tabs.List>
       </Tabs>
       <Card>
-        {tab === 'orders' && <DataTable key="orders" data={filtered} columns={orderColumns} rowKey={(o) => o.id} onRowClick={(o) => navigate(`/compras/ordenes/${o.id}`)} loading={orders.loading}
+        {tab === 'orders' && <DataTable key="orders" data={orders.rows} server={orders.server} columns={orderColumns} rowKey={(o) => o.id} onRowClick={(o) => navigate(`/compras/ordenes/${o.id}`)} loading={orders.loading}
           empty="No hay órdenes de compra. Cree la primera con «Nueva orden de compra»."
           toolbar={<SegmentedControl value={status} onChange={setStatus} size="xs" data={[{ value: 'all', label: 'Todas' }, { value: 'draft', label: 'Borrador' },
             { value: 'pending_approval', label: 'Por aprobar' }, { value: 'confirmed', label: 'Abiertas' }, { value: 'closed', label: 'Cerradas' }]} />} />}
-        {tab === 'invoices' && <DataTable key="invoices" data={invoices.data ?? NONE} columns={invoiceColumns} rowKey={(i) => i.id} onRowClick={(i) => navigate(`/compras/facturas/${i.id}`)}
+        {tab === 'invoices' && <DataTable key="invoices" data={invoices.rows} server={invoices.server} columns={invoiceColumns} rowKey={(i) => i.id} onRowClick={(i) => navigate(`/compras/facturas/${i.id}`)}
           loading={invoices.loading} empty="Todavía no se registró ninguna factura. Se registran desde la orden de compra." />}
-        {tab === 'expenses' && <DataTable key="expenses" data={expenses.data ?? NONE} columns={expenseColumns} rowKey={(x) => x.id} loading={expenses.loading}
+        {tab === 'expenses' && <DataTable key="expenses" data={expenses.rows} server={expenses.server} columns={expenseColumns} rowKey={(x) => x.id} loading={expenses.loading}
           empty="No hay gastos registrados." />}
       </Card>
       {voiding && <ReasonModal title={`Anular el gasto ${voiding.number}`} busy={busy} onClose={() => setVoiding(null)}

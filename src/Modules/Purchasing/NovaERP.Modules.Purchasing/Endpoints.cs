@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks.Persistence;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -24,17 +25,16 @@ internal static partial class Endpoints
         var g = app.MapGroup("/api/purchasing");
         MapDocuments(g);
 
-        g.MapGet("/orders", (HttpContext ctx, ITenantDatabase db, string? status, int? take) =>
-            db.RunAsync(ctx, async c =>
-            {
-                var ct = ctx.RequestAborted;
-                await using var cmd = new NpgsqlCommand("select id, number, status, partner_name, issue_date, total, currency_code from purchasing.orders where (@s::text is null or status = @s::text) order by created_at desc limit @n", c);
-                cmd.Parameters.AddWithValue("s", (object?)status ?? DBNull.Value); cmd.Parameters.AddWithValue("n", Math.Clamp(take ?? 50, 1, 200));
-                var list = new List<PurchaseOrderSummary>();
-                await using var r = await cmd.ExecuteReaderAsync(ct);
-                while (await r.ReadAsync(ct)) list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetString(6)));
-                return Results.Ok(list);
-            })).RequireAuthorization(PurchasingPermissions.Read);
+        g.MapGet("/orders", (HttpContext ctx, ITenantDatabase db, string? status) =>
+            db.RunAsync(ctx, async c => Results.Ok(await ListPage.From(ctx.Request).ReadAsync(c, ctx.Response,
+                "id, number, status, partner_name, issue_date, total, currency_code",
+                "from purchasing.orders where (@s::text is null or status = @s::text)",
+                ["number", "partner_name", "partner_doc_number", "to_char(issue_date, 'DD/MM/YYYY')", "total::text"],
+                new Dictionary<string, string> { ["number"] = "number", ["partner"] = "partner_name", ["date"] = "issue_date", ["status"] = "status", ["total"] = "total" },
+                "created_at desc", "id",
+                p => p.AddWithValue("s", (object?)status ?? DBNull.Value),
+                r => new PurchaseOrderSummary(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetString(6)),
+                ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
         g.MapGet("/orders/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => await Store.OrderDtoAsync(c, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(PurchasingPermissions.Read);
 

@@ -53,11 +53,23 @@ export class ApiClient {
   async me(): Promise<Me> { return this.request<Me>('/api/me') }
 
   async request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+    const res = await this.send(path, init)
+    return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+  }
+
+  /** Una página de una lista, con el total de coincidencias que informa la API en `X-Total-Count`. */
+  async page<T>(path: string): Promise<{ rows: T[]; total: number }> {
+    const res = await this.send(path)
+    const rows = (await res.json()) as T[]
+    return { rows, total: Number(res.headers.get('X-Total-Count') ?? rows.length) }
+  }
+
+  private async send(path: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
     let res = await this.raw(path, { ...init, auth: true })
     if (res.status === 401 && (await this.refresh())) res = await this.raw(path, { ...init, auth: true })
     if (res.status === 401) { this.clear(); throw new ApiError(401, 'La sesión expiró. Inicie sesión de nuevo.') }
     if (!res.ok) throw await toError(res)
-    return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+    return res
   }
 
   /** Descarga un archivo (con autenticación) como Blob; null si no existe todavía (404/204). */

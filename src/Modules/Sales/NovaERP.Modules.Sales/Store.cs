@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+using NovaERP.BuildingBlocks.Persistence;
 using Npgsql;
 using NovaERP.Modules.Sales.Contracts;
 
@@ -47,15 +49,14 @@ internal static class Store
             await Advances.SummariesAsync(c, tx, id, ct), h.Currency);
     }
 
-    public static async Task<IReadOnlyList<OrderSummary>> ListAsync(NpgsqlConnection c, string? docType, string? status, int take, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand("select id, number, doc_type, status, partner_name, issue_date, total, currency_code from sales.orders where (@t::text is null or doc_type = @t::text) and (@s::text is null or status = @s::text) order by created_at desc limit @n", c);
-        cmd.Parameters.AddWithValue("t", (object?)docType ?? DBNull.Value); cmd.Parameters.AddWithValue("s", (object?)status ?? DBNull.Value); cmd.Parameters.AddWithValue("n", Math.Clamp(take, 1, 200));
-        var l = new List<OrderSummary>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), DateOnly.FromDateTime(r.GetDateTime(5)), r.GetDecimal(6), r.GetString(7)));
-        return l;
-    }
+    public static async Task<IReadOnlyList<OrderSummary>> ListAsync(NpgsqlConnection c, HttpResponse response, ListPage page, string? docType, string? status, CancellationToken ct) =>
+        await page.ReadAsync(c, response, "id, number, doc_type, status, partner_name, issue_date, total, currency_code",
+            "from sales.orders where (@t::text is null or doc_type = @t::text) and (@s::text is null or status = @s::text)",
+            ["number", "partner_name", "partner_doc_number", "to_char(issue_date, 'DD/MM/YYYY')", "total::text"],
+            new Dictionary<string, string> { ["number"] = "number", ["type"] = "doc_type", ["partner"] = "partner_name", ["date"] = "issue_date", ["status"] = "status", ["total"] = "total" },
+            "created_at desc", "id",
+            p => { p.AddWithValue("t", (object?)docType ?? DBNull.Value); p.AddWithValue("s", (object?)status ?? DBNull.Value); },
+            r => new OrderSummary(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), DateOnly.FromDateTime(r.GetDateTime(5)), r.GetDecimal(6), r.GetString(7)), ct);
 
     public static async Task InsertHeaderAsync(NpgsqlConnection c, NpgsqlTransaction tx, HeaderRow h, CancellationToken ct)
     {
@@ -187,13 +188,10 @@ internal static class Store
             .Select(m => found.TryGetValue(m, out var v) ? new SalesMonth(m, v.Total, v.Documents) : new SalesMonth(m, 0, 0)).ToList();
     }
 
-    public static async Task<IReadOnlyList<InvoiceSummary>> InvoicesAsync(NpgsqlConnection c, int take, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand("select id, number, partner_name, issue_date, total, doc_type_code, currency_code from sales.invoices order by created_at desc limit @n", c);
-        cmd.Parameters.AddWithValue("n", Math.Clamp(take, 1, 200));
-        var l = new List<InvoiceSummary>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) l.Add(new(r.GetGuid(0), r.GetString(5), r.GetString(1), r.GetString(2), DateOnly.FromDateTime(r.GetDateTime(3)), r.GetDecimal(4), r.GetString(6)));
-        return l;
-    }
+    public static async Task<IReadOnlyList<InvoiceSummary>> InvoicesAsync(NpgsqlConnection c, HttpResponse response, ListPage page, CancellationToken ct) =>
+        await page.ReadAsync(c, response, "id, number, partner_name, issue_date, total, doc_type_code, currency_code", "from sales.invoices where true",
+            ["number", "partner_name", "partner_doc_number", "to_char(issue_date, 'DD/MM/YYYY')", "total::text"],
+            new Dictionary<string, string> { ["number"] = "number", ["type"] = "doc_type_code", ["partner"] = "partner_name", ["date"] = "issue_date", ["total"] = "total" },
+            "created_at desc", "id", null,
+            r => new InvoiceSummary(r.GetGuid(0), r.GetString(5), r.GetString(1), r.GetString(2), DateOnly.FromDateTime(r.GetDateTime(3)), r.GetDecimal(4), r.GetString(6)), ct);
 }

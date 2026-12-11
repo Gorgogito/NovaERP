@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+using NovaERP.BuildingBlocks.Persistence;
 using Npgsql;
 using NovaERP.Modules.Purchasing.Contracts;
 
@@ -70,19 +72,34 @@ internal static class Store
         await SetStatusAsync(c, tx, order.Id, done ? PurchaseStatuses.Closed : PurchaseStatuses.Confirmed, order.ApprovalRequestId, ct);
     }
 
-    public static async Task<IReadOnlyList<PurchaseInvoiceSummary>> InvoicesAsync(NpgsqlConnection c, Guid? orderId, int take, CancellationToken ct)
+    private const string InvoiceColumns = """
+        id, doc_type_code, series || '-' || doc_number, partner_id, partner_name, issue_date, due_date, total, reversed_at is not null, is_advance,
+        exists (select 1 from purchasing.advance_applications a join purchasing.invoices f on f.id = a.invoice_id where a.advance_invoice_id = invoices.id and f.reversed_at is null), currency_code
+        """;
+
+    private static PurchaseInvoiceSummary ReadInvoice(NpgsqlDataReader r) =>
+        new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), D(r, 5), D(r, 6), r.GetDecimal(7), r.GetBoolean(8), r.GetBoolean(9), r.GetBoolean(10), r.GetString(11));
+
+    /// <summary>Facturas de una orden, las más recientes primero.</summary>
+    public static async Task<IReadOnlyList<PurchaseInvoiceSummary>> InvoicesAsync(NpgsqlConnection c, Guid orderId, int take, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("""
-            select id, doc_type_code, series || '-' || doc_number, partner_id, partner_name, issue_date, due_date, total, reversed_at is not null, is_advance,
-                   exists (select 1 from purchasing.advance_applications a join purchasing.invoices f on f.id = a.invoice_id where a.advance_invoice_id = invoices.id and f.reversed_at is null), currency_code
-            from purchasing.invoices where (@o::uuid is null or order_id = @o::uuid) order by created_at desc limit @n
-            """, c);
-        cmd.Parameters.AddWithValue("o", (object?)orderId ?? DBNull.Value); cmd.Parameters.AddWithValue("n", Math.Clamp(take, 1, 200));
+        await using var cmd = new NpgsqlCommand($"select {InvoiceColumns} from purchasing.invoices where order_id = @o order by created_at desc limit @n", c);
+        cmd.Parameters.AddWithValue("o", orderId); cmd.Parameters.AddWithValue("n", take);
         var list = new List<PurchaseInvoiceSummary>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), D(r, 5), D(r, 6), r.GetDecimal(7), r.GetBoolean(8), r.GetBoolean(9), r.GetBoolean(10), r.GetString(11)));
+        while (await r.ReadAsync(ct)) list.Add(ReadInvoice(r));
         return list;
     }
+
+    public static async Task<IReadOnlyList<PurchaseInvoiceSummary>> InvoicePageAsync(NpgsqlConnection c, HttpResponse response, ListPage page, CancellationToken ct) =>
+        await page.ReadAsync(c, response, InvoiceColumns, "from purchasing.invoices where true",
+            ["series || '-' || doc_number", "partner_name", "partner_doc_number", "to_char(issue_date, 'DD/MM/YYYY')", "total::text"],
+            new Dictionary<string, string>
+            {
+                ["number"] = "series || '-' || doc_number", ["type"] = "doc_type_code", ["partner"] = "partner_name", ["date"] = "issue_date",
+                ["due"] = "due_date", ["status"] = "reversed_at is not null", ["total"] = "total",
+            },
+            "created_at desc", "id", null, ReadInvoice, ct);
 
     public static async Task<PurchaseOrderDto?> OrderDtoAsync(NpgsqlConnection c, Guid id, CancellationToken ct)
     {

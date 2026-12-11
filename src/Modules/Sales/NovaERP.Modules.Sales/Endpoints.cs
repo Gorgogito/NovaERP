@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks.Persistence;
 using NovaERP.Modules.Treasury.Contracts;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -32,8 +33,8 @@ internal static partial class Endpoints
         MapVoiding(g);
         MapReissue(g);
 
-        g.MapGet("/orders", (HttpContext ctx, ITenantDatabase db, string? docType, string? status, int? take) =>
-            db.RunAsync(ctx, async c => Results.Ok(await Store.ListAsync(c, docType, status, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
+        g.MapGet("/orders", (HttpContext ctx, ITenantDatabase db, string? docType, string? status) =>
+            db.RunAsync(ctx, async c => Results.Ok(await Store.ListAsync(c, ctx.Response, ListPage.From(ctx.Request), docType, status, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
         g.MapGet("/orders/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => await Store.DetailAsync(c, null, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
 
@@ -115,8 +116,8 @@ internal static partial class Endpoints
         g.MapGet("/summary", (HttpContext ctx, ITenantDatabase db, int? months) =>
             db.RunAsync(ctx, async c => Results.Ok(await Store.SummaryAsync(c, Today, Math.Clamp(months ?? 6, 1, 24), ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
 
-        g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db, int? take) =>
-            db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
+        g.MapGet("/invoices", (HttpContext ctx, ITenantDatabase db) =>
+            db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, ctx.Response, ListPage.From(ctx.Request), ctx.RequestAborted)))).RequireAuthorization(SalesPermissions.Read);
         g.MapGet("/invoices/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IElectronicInvoicing einv) =>
             db.RunAsync(ctx, async c => await WithElectronic(c, einv, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(SalesPermissions.Read);
 

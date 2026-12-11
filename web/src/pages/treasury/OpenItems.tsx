@@ -10,7 +10,7 @@ import { useSession } from '../../session'
 import DataTable, { type Column } from '../../ui/DataTable'
 import PageHeader from '../../ui/PageHeader'
 import ReasonModal from '../../ui/ReasonModal'
-import { useAction, useFetch } from '../../ui/hooks'
+import { useAction, useFetch, useList } from '../../ui/hooks'
 import { date, money } from '../../ui/format'
 import { docName, KINDS, type Kind } from './labels'
 
@@ -98,7 +98,7 @@ function Aging({ kind }: { kind: Kind }) {
 function Payments({ kind }: { kind: Kind }) {
   const { api, can } = useSession()
   const { busy, run } = useAction()
-  const payments = useFetch<PaymentSummary[]>(`/api/treasury/payments?kind=${kind}&take=200`)
+  const payments = useList<PaymentSummary>(`/api/treasury/payments?kind=${kind}`)
   const [reversing, setReversing] = useState<PaymentSummary | null>(null)
   const reconcile = (p: PaymentSummary) => void run(async () => {
     await api.request(`/api/treasury/payments/${p.id}/reconcile`, { method: 'POST', body: { date: p.reconciledOn ? null : todayPe() } })
@@ -120,7 +120,7 @@ function Payments({ kind }: { kind: Kind }) {
     { key: 'amount', header: 'Importe', numeric: true, value: (p) => p.amount, render: (p) => money(p.amount, p.currencyCode) },
     { key: 'entry', header: 'Asiento', nowrap: true, value: (p) => p.journalNumber },
     { key: 'reconciled', header: 'Conciliado', value: (p) => p.reconciledOn ?? '', render: (p) => date(p.reconciledOn) },
-    { key: 'actions', header: '', value: () => '', render: (p) => {
+    { key: 'actions', header: '', sortable: false, value: () => '', render: (p) => {
       if (p.isReversed) return <Badge color="gray" variant="light">Revertido</Badge>
       const mayReconcile = can(TreasuryPerms.Reconcile), mayReverse = can(TreasuryPerms.Reverse) && !p.reconciledOn
       return (mayReconcile || mayReverse) && <Menu position="bottom-end" withinPortal>
@@ -133,14 +133,14 @@ function Payments({ kind }: { kind: Kind }) {
     } },
   ]
   // El comprobante de retención o percepción solo ocupa columna si alguno lo tiene.
-  if (payments.data?.some((p) => p.electronicNumber))
-    columns.splice(columns.length - 2, 0, { key: 'regime', header: 'Ret./percep.', value: (p) => p.electronicNumber ?? '', render: (p) => (p.electronicNumber
+  if (payments.rows.some((p) => p.electronicNumber))
+    columns.splice(columns.length - 2, 0, { key: 'regime', header: 'Ret./percep.', sortable: false, value: (p) => p.electronicNumber ?? '', render: (p) => (p.electronicNumber
       ? `${p.electronicNumber} (${p.isReversed && p.electronicStatus === 'accepted' ? 'Anulado' : EDOC_STATUS[p.electronicStatus ?? ''] ?? p.electronicStatus})` : '—') })
 
   return (
     <Card>
       {payments.err && <Alert color="red" mb="sm">{payments.err}</Alert>}
-      <DataTable data={payments.data ?? NONE} columns={columns} rowKey={(p) => p.id} loading={payments.loading} empty="Todavía no hay movimientos." />
+      <DataTable data={payments.rows} server={payments.server} columns={columns} rowKey={(p) => p.id} loading={payments.loading} empty="Todavía no hay movimientos." />
       {reversing && <ReasonModal title={`Revertir ${reversing.number}`} busy={busy} onClose={() => setReversing(null)} onConfirm={(reason) => reverse(reversing, reason)} />}
     </Card>
   )

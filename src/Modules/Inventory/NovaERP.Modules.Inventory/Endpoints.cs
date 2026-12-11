@@ -1,3 +1,4 @@
+using NovaERP.BuildingBlocks.Persistence;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -65,8 +66,8 @@ internal static partial class Endpoints
         })).RequireAuthorization(InventoryPermissions.Manage);
 
         // ---------- movimientos ----------
-        g.MapGet("/movements", (HttpContext ctx, ITenantDatabase db, DateOnly? from, DateOnly? to, string? before, int? take) =>
-            db.RunAsync(ctx, async c => Results.Ok(await Queries.ListAsync(c, from, to, before, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(InventoryPermissions.Read);
+        g.MapGet("/movements", (HttpContext ctx, ITenantDatabase db, DateOnly? from, DateOnly? to, string? before, string? kind) =>
+            db.RunAsync(ctx, async c => Results.Ok(await Queries.ListAsync(c, ctx.Response, ListPage.From(ctx.Request), from, to, before, kind, ctx.RequestAborted)))).RequireAuthorization(InventoryPermissions.Read);
 
         g.MapGet("/movements/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db, IItemLookup items) =>
             db.RunAsync(ctx, async c => await Queries.GetAsync(c, items, id, ctx.RequestAborted) is { } m ? Results.Ok(m) : Results.NotFound())).RequireAuthorization(InventoryPermissions.Read);

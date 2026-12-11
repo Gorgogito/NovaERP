@@ -6,6 +6,7 @@ import {
   globalFilteringFeature, rowPaginationFeature, rowSortingFeature, sortFn_alphanumeric, sortFn_basic, tableFeatures, useTable,
   type ColumnDef,
 } from '@tanstack/react-table'
+import type { ServerList } from './hooks'
 
 export interface Column<T> {
   key: string
@@ -16,6 +17,8 @@ export interface Column<T> {
   numeric?: boolean
   /** Para números de documento y fechas, que no deben partirse en dos líneas. */
   nowrap?: boolean
+  /** false en columnas que la API no sabe ordenar (acciones, datos de otro módulo). Solo cuenta con `server`. */
+  sortable?: boolean
 }
 
 const features = tableFeatures({
@@ -37,10 +40,12 @@ interface Props<T> {
   pageSize?: number
   /** Si se indica, la búsqueda la hace el servidor: la pantalla recibe el texto y entrega los datos ya filtrados. */
   onSearch?: (text: string) => void
+  /** Búsqueda, orden y páginas resueltos por la API (`useList`): `data` es solo la página actual. */
+  server?: ServerList
 }
 
-/** Tabla con búsqueda, orden por columna y paginación sobre los datos ya cargados. */
-export default function DataTable<T extends object>({ data, columns, rowKey, onRowClick, loading, empty = 'No hay datos todavía.', toolbar, pageSize = 15, onSearch }: Props<T>) {
+/** Tabla con búsqueda, orden por columna y paginación; sobre los datos cargados o, con `server`, sobre toda la lista. */
+export default function DataTable<T extends object>({ data, columns, rowKey, onRowClick, loading, empty = 'No hay datos todavía.', toolbar, pageSize = 15, onSearch, server }: Props<T>) {
   const [search, setSearch] = useState('')
   const defs = useMemo(() => columns.map((c): ColumnDef<typeof features, T> => ({
     id: c.key, accessorFn: c.value, header: c.header,
@@ -50,28 +55,36 @@ export default function DataTable<T extends object>({ data, columns, rowKey, onR
   const table = useTable({
     features, data, columns: defs, getRowId: rowKey,
     globalFilterFn: 'includesString', getColumnCanGlobalFilter: () => true,
-    initialState: { pagination: { pageIndex: 0, pageSize } },
+    initialState: { pagination: { pageIndex: 0, pageSize: server?.pageSize ?? pageSize } },
   })
   const numeric = new Set(columns.filter((c) => c.numeric).map((c) => c.key))
   const nowrap = new Set(columns.filter((c) => c.nowrap).map((c) => c.key))
-  const total = table.getFilteredRowModel().rows.length
-  const pages = table.getPageCount()
-  const { pageIndex } = table.state.pagination
+  const fixed = new Set(columns.filter((c) => c.sortable === false).map((c) => c.key))
+  const text = server ? server.search : search
+  const total = server ? server.total : table.getFilteredRowModel().rows.length
+  const pages = server ? Math.ceil(server.total / server.pageSize) : table.getPageCount()
+  const page = server ? server.page : table.state.pagination.pageIndex + 1
+  const type = (value: string) => {
+    if (server) return server.onSearch(value)
+    setSearch(value)
+    if (onSearch) onSearch(value); else table.setGlobalFilter(value)
+  }
 
   return (
     <Stack gap="sm">
       <Group justify="space-between">
-        <TextInput placeholder="Buscar…" aria-label="Buscar en la tabla" leftSection={<IconSearch size={16} />} value={search}
-          onChange={(e) => { setSearch(e.currentTarget.value); if (onSearch) onSearch(e.currentTarget.value); else table.setGlobalFilter(e.currentTarget.value) }} w={{ base: '100%', xs: 280 }} />
+        <TextInput placeholder="Buscar…" aria-label="Buscar en la tabla" leftSection={<IconSearch size={16} />} value={text}
+          onChange={(e) => type(e.currentTarget.value)} w={{ base: '100%', xs: 280 }} />
         {toolbar}
       </Group>
       <Table.ScrollContainer minWidth={600}>
         <Table>
           <Table.Thead>
             {table.getHeaderGroups().map((g) => <Table.Tr key={g.id}>{g.headers.map((h) => {
-              const sorted = h.column.getIsSorted()
+              const sorted = server ? (server.sort?.key === h.column.id && (server.sort.desc ? 'desc' : 'asc')) : h.column.getIsSorted()
+              const toggle = !server ? h.column.getToggleSortingHandler() : fixed.has(h.column.id) ? undefined : () => server.onSort(h.column.id)
               return <Table.Th key={h.id} className={numeric.has(h.column.id) ? 'num' : undefined} aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}>
-                <UnstyledButton onClick={h.column.getToggleSortingHandler()} fz="sm" fw={600}>
+                <UnstyledButton onClick={toggle} fz="sm" fw={600}>
                   <table.FlexRender header={h} />{sorted === 'asc' && <IconArrowUp size={13} />}{sorted === 'desc' && <IconArrowDown size={13} />}
                 </UnstyledButton>
               </Table.Th>
@@ -85,10 +98,10 @@ export default function DataTable<T extends object>({ data, columns, rowKey, onR
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
-      {!loading && total === 0 && <Text c="dimmed" ta="center" py="md">{search ? 'Nada coincide con la búsqueda.' : empty}</Text>}
+      {!loading && total === 0 && <Text c="dimmed" ta="center" py="md">{text ? 'Nada coincide con la búsqueda.' : empty}</Text>}
       {pages > 1 && <Group justify="space-between">
         <Text size="sm" c="dimmed">{total} registros</Text>
-        <Pagination total={pages} value={pageIndex + 1} onChange={(p) => table.setPageIndex(p - 1)} size="sm" />
+        <Pagination total={pages} value={page} onChange={(p) => (server ? server.onPage(p) : table.setPageIndex(p - 1))} size="sm" />
       </Group>}
     </Stack>
   )

@@ -2,7 +2,7 @@ import { Anchor, Card, Group, SimpleGrid, Skeleton, Stack, Table, Text, Title, T
 import { Link, useNavigate } from 'react-router'
 import { ApprPerms, DOC_NAME, EInvPerms, SalesPerms, TreasuryPerms, type InvoiceSummary, type OpenItemDto, type OrderSummary, type SalesMonth } from '../api/types'
 import { useSession } from '../session'
-import { useFetch } from '../ui/hooks'
+import { useFetch, useList } from '../ui/hooks'
 import { date, money } from '../ui/format'
 import PageHeader from '../ui/PageHeader'
 
@@ -35,7 +35,7 @@ export default function Home() {
   const navigate = useNavigate()
   const months = useFetch<SalesMonth[]>(can(SalesPerms.Read) ? '/api/sales/summary?months=6' : null)
   const invoices = useFetch<InvoiceSummary[]>(can(SalesPerms.Read) ? '/api/sales/invoices?take=6' : null)
-  const confirmed = useFetch<OrderSummary[]>(can(SalesPerms.Read) ? '/api/sales/orders?status=confirmed&take=200' : null)
+  const confirmed = useList<OrderSummary>(can(SalesPerms.Read) ? '/api/sales/orders?status=confirmed' : null)
   const receivable = useFetch<OpenItemDto[]>(can(TreasuryPerms.Read) ? '/api/treasury/open-items?kind=receivable' : null)
   const payable = useFetch<OpenItemDto[]>(can(TreasuryPerms.Read) ? '/api/treasury/open-items?kind=payable' : null)
   const inbox = useFetch<unknown[]>(can(ApprPerms.Decide) ? '/api/approvals/inbox' : null)
@@ -46,7 +46,7 @@ export default function Home() {
   const rec = totals(receivable.data), pay = totals(payable.data)
   const max = Math.max(1, ...(months.data ?? []).map((m) => m.total))
   const pending: { label: string; count: number; to: string }[] = [
-    ...(confirmed.data ? [{ label: 'Pedidos confirmados por facturar', count: confirmed.data.length, to: '/ventas' }] : []),
+    ...(can(SalesPerms.Read) && !confirmed.loading && !confirmed.err ? [{ label: 'Pedidos confirmados por facturar', count: confirmed.server.total, to: '/ventas' }] : []),
     ...(inbox.data ? [{ label: 'Aprobaciones que esperan su decisión', count: inbox.data.length, to: '/aprobaciones' }] : []),
     ...(rejected.data ? [{ label: 'Comprobantes rechazados por SUNAT (incluye los ya resueltos)', count: rejected.data.length, to: '/facturacion' }] : []),
   ]
