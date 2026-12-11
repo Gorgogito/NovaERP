@@ -23,6 +23,7 @@ internal static partial class Endpoints
     {
         MapSupplierNotes(g);
         MapExpenses(g);
+        MapFreight(g);
         g.MapPost("/orders/{id:guid}/receipts", (Guid id, ReceiptRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit) =>
             db.RunAsync(ctx, c => Receive(id, r, ctx, c, pars, numbering, inventory, journal, audit))).RequireAuthorization(PurchasingPermissions.Receive);
         g.MapPost("/orders/{id:guid}/invoices", (Guid id, PurchaseInvoiceRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, IJournalPosting journal, IPartnerLookup partners, IOpenItems openItems, IAuditWriter audit) =>
@@ -236,7 +237,7 @@ internal static partial class Endpoints
 
         await using var tx = await c.BeginTransactionAsync(ct);
         Guid orderId, movement, entry; string number; bool reversed;
-        await using (var q = new NpgsqlCommand("select order_id, inventory_movement_id, journal_entry_id, number, reversed_at is not null from purchasing.receipts where id = @id", c, tx))
+        await using (var q = new NpgsqlCommand("select order_id, inventory_movement_id, journal_entry_id, number, reversed_at is not null from purchasing.receipts where id = @id for update", c, tx))
         {
             q.Parameters.AddWithValue("id", id);
             await using var rd = await q.ExecuteReaderAsync(ct);
@@ -245,6 +246,15 @@ internal static partial class Endpoints
         }
         var h = (await Store.OrderAsync(c, tx, orderId, true, ct))!;
         if (reversed) return Problem(409, "La recepción ya está revertida.");
+
+        // El flete ya está dentro del valor del stock de esta recepción.
+        await using (var q = new NpgsqlCommand("""
+            select exists(select 1 from purchasing.freight_allocations a join purchasing.expenses e on e.id = a.expense_id where a.receipt_id = @id and e.reversed_at is null)
+            """, c, tx))
+        {
+            q.Parameters.AddWithValue("id", id);
+            if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "La recepción tiene flete cargado a su costo: anule primero ese gasto.");
+        }
 
         // Lo facturado no puede quedar sin su recepción.
         await using (var q = new NpgsqlCommand("select line_no, quantity from purchasing.receipt_lines where receipt_id = @id", c, tx))

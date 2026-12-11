@@ -105,9 +105,18 @@ public static class ExpenseDocTypes
 /// <param name="Amount">Factura y servicios: importe sin IGV. Boleta, ticket y honorarios: total del comprobante.</param>
 /// <param name="Taxed">Factura y servicios: si está gravado con IGV.</param>
 public sealed record ExpenseRequest(Guid PartnerId, string DocTypeCode, string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate,
-    string AccountCode, string Description, decimal Amount, bool Taxed, decimal? Igv, bool WithholdingSuspended, string? DetractionCode = null, decimal? ReferenceValue = null);
+    string AccountCode, string Description, decimal Amount, bool Taxed, decimal? Igv, bool WithholdingSuspended, string? DetractionCode = null, decimal? ReferenceValue = null,
+    FreightAllocation? Freight = null);
+/// <summary>Flete, seguro u otro costo vinculado: se suma al costo de la mercadería de las recepciones indicadas.</summary>
+/// <param name="Basis">"value" (por el valor recibido) o "quantity" (por la cantidad).</param>
+public sealed record FreightAllocation(IReadOnlyList<Guid> ReceiptIds, string Basis = FreightBasis.Value);
+public static class FreightBasis
+{
+    public const string Value = "value", Quantity = "quantity";
+}
+public sealed record AllocatableReceipt(Guid Id, string Number, DateOnly Date, string SupplierName, string OrderNumber, decimal Amount);
 public sealed record ExpenseDto(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, DateOnly DueDate, string AccountCode, string Description,
-    decimal Base, decimal Igv, decimal Total, decimal Withholding, string JournalNumber, bool IsReversed);
+    decimal Base, decimal Igv, decimal Total, decimal Withholding, string JournalNumber, bool IsReversed, string? InventoryNumber = null);
 
 public sealed record PurchaseSetupItem(string Key, string? CurrentValue, string SuggestedValue, string Source);
 public sealed record PurchaseSetupStatus(bool Complete, IReadOnlyList<PurchaseSetupItem> Items);

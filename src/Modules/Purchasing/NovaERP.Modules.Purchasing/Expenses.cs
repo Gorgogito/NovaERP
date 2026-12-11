@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Npgsql;
 using NovaERP.BuildingBlocks;
 using NovaERP.Modules.Accounting.Contracts;
+using NovaERP.Modules.Inventory.Contracts;
 using NovaERP.Modules.MasterData.Contracts;
 using NovaERP.Modules.Platform.Contracts;
 using NovaERP.Modules.Purchasing.Contracts;
@@ -20,18 +21,18 @@ internal static partial class Endpoints
 {
     private static void MapExpenses(RouteGroupBuilder g)
     {
-        g.MapPost("/expenses", (ExpenseRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, IPartnerLookup partners, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => CreateExpense(r, ctx, c, pars, partners, journal, openItems, audit))).RequireAuthorization(PurchasingPermissions.Bill);
+        g.MapPost("/expenses", (ExpenseRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, IPartnerLookup partners, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit, IInventoryPosting inventory) =>
+            db.RunAsync(ctx, c => CreateExpense(r, ctx, c, pars, partners, journal, openItems, audit, inventory))).RequireAuthorization(PurchasingPermissions.Bill);
         g.MapGet("/expenses", (HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => Results.Ok(await ExpensesAsync(c, null, ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
-        g.MapPost("/expenses/{id:guid}/reverse", (Guid id, ReversePurchaseRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit) =>
-            db.RunAsync(ctx, c => ReverseExpense(id, r, ctx, c, journal, openItems, audit))).RequireAuthorization(PurchasingPermissions.Reverse);
+        g.MapPost("/expenses/{id:guid}/reverse", (Guid id, ReversePurchaseRequest r, HttpContext ctx, ITenantDatabase db, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit, IInventoryPosting inventory) =>
+            db.RunAsync(ctx, c => ReverseExpense(id, r, ctx, c, journal, openItems, audit, inventory))).RequireAuthorization(PurchasingPermissions.Reverse);
     }
 
     private static async Task<IReadOnlyList<ExpenseDto>> ExpensesAsync(NpgsqlConnection c, Guid? id, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
-            select id, doc_type_code, series || '-' || doc_number, partner_name, issue_date, due_date, account_code, description, base, igv, total, withholding, journal_number, reversed_at is not null
+            select id, doc_type_code, series || '-' || doc_number, partner_name, issue_date, due_date, account_code, description, base, igv, total, withholding, journal_number, reversed_at is not null, inventory_number
             from purchasing.expenses where @id::uuid is null or id = @id::uuid order by created_at desc limit 200
             """, c);
         cmd.Parameters.AddWithValue("id", (object?)id ?? DBNull.Value);
@@ -39,7 +40,7 @@ internal static partial class Endpoints
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
             list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetFieldValue<DateOnly>(5), r.GetString(6), r.GetString(7),
-                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetString(12), r.GetBoolean(13)));
+                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetString(12), r.GetBoolean(13), r.IsDBNull(14) ? null : r.GetString(14)));
         return list;
     }
 
@@ -48,7 +49,7 @@ internal static partial class Endpoints
             ? v : decimal.Parse(PurchasingParameters.Defaults[key].Value, CultureInfo.InvariantCulture);
 
     private static async Task<IResult> CreateExpense(ExpenseRequest r, HttpContext ctx, NpgsqlConnection c, IParameters pars, IPartnerLookup partners, IJournalPosting journal,
-        IOpenItems openItems, IAuditWriter audit)
+        IOpenItems openItems, IAuditWriter audit, IInventoryPosting inventory)
     {
         var ct = ctx.RequestAborted;
         var series = r.Series?.Trim().ToUpperInvariant() ?? "";
@@ -63,6 +64,13 @@ internal static partial class Endpoints
         if (description.Length is < 3 or > 200) return Problem(400, "Describa el gasto (3 a 200 caracteres).");
         if (!account.StartsWith('6') || !account.All(char.IsAsciiDigit)) return Problem(400, "La cuenta del gasto debe ser del elemento 6 (p. ej. 632 o 636).");
         if (r.Amount <= 0 || decimal.Round(r.Amount, 2) != r.Amount || r.Amount > 99_999_999m) return Problem(400, "Importe inválido (mayor que cero, 2 decimales).");
+
+        if (r.Freight is { } f)
+        {
+            if (!account.StartsWith(FreightAccountPrefix, StringComparison.Ordinal)) return Problem(400, "El flete vinculado a compras va a una cuenta de costos vinculados (609).");
+            if (f.ReceiptIds is not { Count: > 0 and <= 50 }) return Problem(400, "Indique las recepciones que transportó (hasta 50).");
+            if (f.Basis is not (FreightBasis.Value or FreightBasis.Quantity)) return Problem(400, "Base de reparto: value (valor) o quantity (cantidad).");
+        }
 
         var partner = await partners.GetAsync(c, r.PartnerId, ct);
         if (partner is null || !partner.IsActive || !partner.IsSupplier) return Problem(400, "El proveedor no existe, está inactivo o no está marcado como proveedor.");
@@ -119,6 +127,31 @@ internal static partial class Endpoints
         var jl = new List<JournalLineDraft> { new(account, r.Amount, 0, description) };
         if (igv > 0) jl.Add(new(igvAcc, igv, 0, $"IGV {number}"));
         jl.Add(new(payable, 0, total, $"Por pagar {number} — {partner.Name}"));
+        // Flete como costo: sube el valor del stock que quede de lo recibido; lo ya vendido corrige el costo de ventas.
+        List<FreightShare> shares = [];
+        PostedMovement? movement = null;
+        if (r.Freight is not null)
+        {
+            // Sin crédito fiscal (boleta o ticket) todo el comprobante es costo.
+            var cost = r.Amount;
+            var (allocated, problem) = await AllocateFreightAsync(c, tx, r.Freight, cost, ct);
+            if (problem is not null) return Problem(409, problem);
+            shares = allocated;
+            var variation = (await pars.GetAsync(c, PurchasingParameters.StockVariation, posting, ct))?.Value;
+            var inventoryAcc = (await pars.GetAsync(c, PurchasingParameters.Inventory, posting, ct))?.Value;
+            var costOfSales = (await pars.GetAsync(c, PurchasingParameters.CostOfSales, posting, ct))?.Value;
+            if (variation is null || inventoryAcc is null || costOfSales is null) return Problem(409, "Faltan cuentas contables de compras. Complete la configuración de compras.");
+            var draft = new MovementDraft(MovementKinds.ValueAdjustment, posting, $"Flete {number}", "purchasing.freight", number,
+                shares.GroupBy(s => (s.ItemId, s.WarehouseId)).Where(x => x.Sum(s => s.Value) != 0)
+                    .Select(x => new MovementLineDraft(x.Key.ItemId, x.Key.WarehouseId, x.Sum(s => s.Quantity), ValueDelta: x.Sum(s => s.Value))).ToList());
+            var mv = await inventory.PostAsync(c, tx, draft, CurrentUser.Id(ctx), ct);
+            if (!mv.Ok) return Problem(409, $"Inventario: {mv.Error}");
+            movement = mv.Movement;
+            var stocked = movement!.Lines.Sum(l => l.ValueDelta);
+            jl.Add(new(variation, 0, cost, $"Variación de existencias {number}"));
+            if (stocked > 0) jl.Add(new(inventoryAcc, stocked, 0, $"Flete al costo {number}"));
+            if (cost > stocked) jl.Add(new(costOfSales, cost - stocked, 0, $"Costo de ventas {number}"));
+        }
         var je = await journal.PostAsync(c, tx, new(posting, $"Gasto {number} — {partner.Name}", "purchasing.expense", number, jl, document), CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
 
@@ -126,10 +159,11 @@ internal static partial class Endpoints
         var withholding = PurchaseAmounts.R2(total * withholdingRate);
         await using (var ins = new NpgsqlCommand("""
             insert into purchasing.expenses(id, partner_id, partner_name, partner_doc_type, partner_doc_number, doc_type_code, series, doc_number, issue_date, due_date, posting_date, account_code,
-                                            description, base, taxed, igv, total, withholding_rate, withholding, journal_entry_id, journal_number, created_by, detraction_code, detraction_amount)
-            values (@id, @p, @pn, @pdt, @pdn, @t, @s, @num, @d, @due, @post, @acc, @desc, @base, @taxed, @igv, @tot, @wr, @w, @je, @jn, @by, @dc, @da)
+                                            description, base, taxed, igv, total, withholding_rate, withholding, journal_entry_id, journal_number, created_by, detraction_code, detraction_amount, inventory_movement_id, inventory_number)
+            values (@id, @p, @pn, @pdt, @pdn, @t, @s, @num, @d, @due, @post, @acc, @desc, @base, @taxed, @igv, @tot, @wr, @w, @je, @jn, @by, @dc, @da, @mv, @mn)
             """, c, tx))
         {
+            ins.Parameters.AddWithValue("mv", (object?)movement?.Id ?? DBNull.Value); ins.Parameters.AddWithValue("mn", (object?)movement?.Number ?? DBNull.Value);
             ins.Parameters.AddWithValue("dc", detraction > 0 ? r.DetractionCode! : DBNull.Value); ins.Parameters.AddWithValue("da", detraction);
             ins.Parameters.AddWithValue("id", id); ins.Parameters.AddWithValue("p", partner.Id); ins.Parameters.AddWithValue("pn", partner.Name); ins.Parameters.AddWithValue("pdt", partner.DocType);
             ins.Parameters.AddWithValue("pdn", (object?)partner.DocNumber ?? DBNull.Value); ins.Parameters.AddWithValue("t", r.DocTypeCode); ins.Parameters.AddWithValue("s", series);
@@ -139,6 +173,12 @@ internal static partial class Endpoints
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
             await ins.ExecuteNonQueryAsync(ct);
         }
+        foreach (var group in shares.GroupBy(s => s.ReceiptId))
+        {
+            await using var al = new NpgsqlCommand("insert into purchasing.freight_allocations(expense_id, receipt_id, amount) values (@e, @r, @a)", c, tx);
+            al.Parameters.AddWithValue("e", id); al.Parameters.AddWithValue("r", group.Key); al.Parameters.AddWithValue("a", group.Sum(s => s.Value));
+            await al.ExecuteNonQueryAsync(ct);
+        }
         await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, partner.Id, partner.Name, r.DocTypeCode, number, r.IssueDate, due, total, payable, partner.DocType, partner.DocNumber,
             withholdingRate, withholdingRate > 0 ? withholdingAcc : null, detraction), ct);
         await audit.WriteAsync(c, tx, ctx, "purchasing.expense", "purchase_expense", id.ToString(), new { number, total, withholding, journal = je.Entry.Number }, ct);
@@ -146,23 +186,29 @@ internal static partial class Endpoints
         return Results.Created($"/api/purchasing/expenses/{id}", (await ExpensesAsync(c, id, ct)).Single());
     }
 
-    private static async Task<IResult> ReverseExpense(Guid id, ReversePurchaseRequest r, HttpContext ctx, NpgsqlConnection c, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit)
+    private static async Task<IResult> ReverseExpense(Guid id, ReversePurchaseRequest r, HttpContext ctx, NpgsqlConnection c, IJournalPosting journal, IOpenItems openItems, IAuditWriter audit,
+        IInventoryPosting inventory)
     {
         var ct = ctx.RequestAborted;
         var reason = r.Reason?.Trim() ?? "";
         if (reason.Length is < 3 or > 200) return Problem(400, "Indique el motivo de la anulación (3 a 200 caracteres).");
 
         await using var tx = await c.BeginTransactionAsync(ct);
-        Guid entry; string number;
-        await using (var q = new NpgsqlCommand("select journal_entry_id, series || '-' || doc_number, reversed_at is not null from purchasing.expenses where id = @id for update", c, tx))
+        Guid entry; string number; Guid? movement;
+        await using (var q = new NpgsqlCommand("select journal_entry_id, series || '-' || doc_number, reversed_at is not null, inventory_movement_id from purchasing.expenses where id = @id for update", c, tx))
         {
             q.Parameters.AddWithValue("id", id);
             await using var rd = await q.ExecuteReaderAsync(ct);
             if (!await rd.ReadAsync(ct)) return Results.NotFound();
             if (rd.GetBoolean(2)) return Problem(409, "El gasto ya está anulado.");
-            entry = rd.GetGuid(0); number = rd.GetString(1);
+            entry = rd.GetGuid(0); number = rd.GetString(1); movement = rd.IsDBNull(3) ? null : rd.GetGuid(3);
         }
         if (await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "El gasto tiene pagos aplicados: anule primero los pagos.");
+        if (movement is { } m)
+        {
+            var back = await inventory.ReverseAsync(c, tx, m, PeruTime.Today, $"Anulación de {number}: {reason}", CurrentUser.Id(ctx), ct);
+            if (!back.Ok) return Problem(409, $"Inventario: {back.Error}");
+        }
         var je = await journal.ReverseAsync(c, tx, entry, PeruTime.Today, $"Anulación de {number}: {reason}", CurrentUser.Id(ctx), ct);
         if (!je.Ok) return Problem(409, $"Contabilidad: {je.Error}");
         await using (var up = new NpgsqlCommand("update purchasing.expenses set reversed_at = now(), reversal_reason = @r where id = @id", c, tx))

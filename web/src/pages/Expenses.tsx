@@ -7,7 +7,8 @@ import { PurPerms, type AccountDto, type ExpenseDto, type PartnerSummary } from 
 import DetractionSelect from './DetractionSelect'
 
 const TYPES: Record<string, string> = { '01': 'Factura', '02': 'Recibo por honorarios', '03': 'Boleta de venta', '12': 'Ticket', '14': 'Recibo de servicios públicos' }
-const empty = () => ({ partnerId: '', docTypeCode: '01', series: '', number: '', issueDate: todayPe(), accountCode: '', description: '', amount: '', taxed: true, withholdingSuspended: false, detractionCode: '', referenceValue: '' })
+const empty = () => ({ partnerId: '', docTypeCode: '01', series: '', number: '', issueDate: todayPe(), accountCode: '', description: '', amount: '', taxed: true, withholdingSuspended: false, detractionCode: '', referenceValue: '', freight: [] as string[], basis: 'value' })
+interface Receipt { id: string; number: string; date: string; supplierName: string; amount: number }
 
 /** Gastos que no pasan por orden de compra. */
 export default function Expenses({ suppliers }: { suppliers: PartnerSummary[] }) {
@@ -16,9 +17,12 @@ export default function Expenses({ suppliers }: { suppliers: PartnerSummary[] })
   const [f, setF] = useState(empty)
   const accounts = useLoad<AccountDto>('/api/accounting/accounts?onlyActive=true')
   const expenseAccounts = accounts.data.filter((a) => a.isPosting && a.code.startsWith('6'))
+  const receipts = useLoad<Receipt>('/api/purchasing/receipts')
+  // Con una cuenta de costos vinculados (609) el gasto se suma al costo de la mercadería de las recepciones elegidas.
+  const isFreight = f.accountCode.startsWith('609')
   const credit = f.docTypeCode === '01' || f.docTypeCode === '14'
   const submit = (e: FormEvent) => { e.preventDefault(); void list.act(async () => {
-    await api.request('/api/purchasing/expenses', { method: 'POST', body: { ...f, amount: Number(f.amount), taxed: credit && f.taxed, detractionCode: f.docTypeCode === '01' ? f.detractionCode || null : null, referenceValue: f.docTypeCode === '01' && f.detractionCode === '027' && f.referenceValue.trim() !== '' ? Number(f.referenceValue) : null, dueDate: null, postingDate: null, igv: null } })
+    await api.request('/api/purchasing/expenses', { method: 'POST', body: { ...f, freight: isFreight && f.freight.length ? { receiptIds: f.freight, basis: f.basis } : null, basis: undefined, amount: Number(f.amount), taxed: credit && f.taxed, detractionCode: f.docTypeCode === '01' ? f.detractionCode || null : null, referenceValue: f.docTypeCode === '01' && f.detractionCode === '027' && f.referenceValue.trim() !== '' ? Number(f.referenceValue) : null, dueDate: null, postingDate: null, igv: null } })
     setF(empty())
   }) }
 
@@ -43,6 +47,13 @@ export default function Expenses({ suppliers }: { suppliers: PartnerSummary[] })
         {f.docTypeCode === '02' && <label><input type="checkbox" checked={f.withholdingSuspended} onChange={(e) => setF({ ...f, withholdingSuspended: e.target.checked })} /> Tiene suspensión de retención</label>}
         {f.docTypeCode === '01' && <DetractionSelect value={f.detractionCode} onChange={(detractionCode) => setF({ ...f, detractionCode })} />}
         {f.docTypeCode === '01' && f.detractionCode === '027' && <input inputMode="decimal" placeholder="Valor referencial del servicio" value={f.referenceValue} onChange={(e) => setF({ ...f, referenceValue: e.target.value })} />}
+        {isFreight && <fieldset style={{ flexBasis: '100%' }}><legend>Flete o seguro de compra: sumar al costo de estas recepciones</legend>
+          {receipts.data.map((r) => <label key={r.id} style={{ display: 'block' }}><input type="checkbox" checked={f.freight.includes(r.id)}
+            onChange={(e) => setF({ ...f, freight: e.target.checked ? [...f.freight, r.id] : f.freight.filter((x) => x !== r.id) })} /> {r.number} · {r.date} · {r.supplierName} · {fmt(r.amount)}</label>)}
+          {receipts.data.length === 0 && <small>No hay recepciones.</small>}
+          <label>Repartir por <select value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })}><option value="value">valor</option><option value="quantity">cantidad</option></select></label>
+          <p><small>Sin marcar ninguna, queda solo como gasto en la 609. El flete de venta va a una cuenta 63.</small></p>
+        </fieldset>}
         <button>Registrar gasto</button>
       </form>}
       <table><thead><tr><th>Número</th><th>Tipo</th><th>Proveedor</th><th>Cuenta</th><th>Total</th><th>Retención</th><th /></tr></thead>
