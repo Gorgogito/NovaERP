@@ -30,6 +30,7 @@ export default function Purchasing() {
   const [qty, setQty] = useState<Record<number, string>>({})
   const [doc, setDoc] = useState({ type: '01', series: '', number: '', issueDate: '', dueDate: '', igv: '', detractionCode: '', referenceValue: '' })
   const [reference, setReference] = useState('')
+  const [advance, setAdvance] = useState({ series: '', number: '', amount: '' })
   const [reversing, setReversing] = useState<{ what: 'receipts' | 'invoices'; id: string; label: string } | null>(null)
   const [reason, setReason] = useState('')
   const [notesOf, setNotesOf] = useState<string | null>(null)
@@ -59,6 +60,11 @@ export default function Purchasing() {
       itemId: l.itemId, warehouseId: kindOf(l.itemId) === 'inventory' ? l.warehouseId : null, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), discountPct: Number(l.discountPct) })) }
     if (editing) { await api.request(`/api/purchasing/orders/${editing}`, { method: 'PUT', body }); const id = editing; closeForm(); await reload(id) }
     else { await api.request('/api/purchasing/orders', { method: 'POST', body }); closeForm(); await refresh() }
+  }) }
+  // El anticipo se registra con su comprobante; las facturas siguientes lo descuentan.
+  const submitAdvance = (e: FormEvent) => { e.preventDefault(); if (!detail) return; void act(async () => {
+    await api.request(`/api/purchasing/orders/${detail.id}/advances`, { method: 'POST', body: { series: advance.series, number: advance.number, issueDate: todayPe(), amount: Number(advance.amount) } })
+    setAdvance({ series: '', number: '', amount: '' }); await reload(detail.id)
   }) }
   const simple = (id: string, what: 'confirm' | 'cancel' | 'close') => act(async () => { await api.request(`/api/purchasing/orders/${id}/${what}`, { method: 'POST' }); await reload(id) })
 
@@ -130,8 +136,8 @@ export default function Purchasing() {
           <tbody>{detail.receipts.map((r) => <tr key={r.id}><td>{r.number}</td><td>{r.date}</td><td>{r.reference ?? '—'}</td><td>{fmt(r.amount)}</td><td>{r.journalNumber}</td>
             <td>{r.isReversed ? 'Revertida' : can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'receipts', id: r.id, label: r.number }) }}>Revertir</button>}</td></tr>)}</tbody></table>}
         {detail.invoices.length > 0 && <table><thead><tr><th>Factura</th><th>Emisión</th><th>Vence</th><th>Total</th><th /></tr></thead>
-          <tbody>{detail.invoices.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td>
-            <td>{i.isReversed ? 'Anulada' : <><button onClick={() => setNotesOf(i.id)}>Notas</button>{can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'invoices', id: i.id, label: i.number }) }}>Anular</button>}</>}</td></tr>)}</tbody></table>}
+          <tbody>{detail.invoices.map((i) => <tr key={i.id}><td>{i.number}{i.isAdvance && <small> · anticipo {i.applied ? 'descontado' : 'por descontar'}</small>}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td>
+            <td>{i.isReversed ? 'Anulada' : <>{!i.isAdvance && <button onClick={() => setNotesOf(i.id)}>Notas</button>}{can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'invoices', id: i.id, label: i.number }) }}>Anular</button>}</>}</td></tr>)}</tbody></table>}
 
         <Err msg={actionErr} />
         {reversing && <form onSubmit={submitReversal} style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
@@ -157,6 +163,12 @@ export default function Purchasing() {
           <div style={{ display: 'flex', gap: 8 }}><button>Registrar</button><button type="button" onClick={() => setPanel(null)}>Cancelar</button></div>
         </form>}
 
+        {detail.status === 'confirmed' && can(PurPerms.Bill) && <form onSubmit={submitAdvance} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
+          <input placeholder="Serie del anticipo" value={advance.series} onChange={(e) => setAdvance({ ...advance, series: e.target.value.toUpperCase() })} maxLength={4} required style={{ width: 110 }} />
+          <input placeholder="Número del anticipo" value={advance.number} onChange={(e) => setAdvance({ ...advance, number: e.target.value })} maxLength={8} required />
+          <input inputMode="decimal" placeholder="Total del anticipo (con IGV)" value={advance.amount} onChange={(e) => setAdvance({ ...advance, amount: e.target.value })} required />
+          <button>Registrar anticipo</button>
+        </form>}
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           {['draft', 'pending_approval'].includes(detail.status) && can(PurPerms.Manage) && !open && <button onClick={() => edit(detail)}>Editar</button>}
           {['draft', 'pending_approval'].includes(detail.status) && can(PurPerms.Confirm) && <button onClick={() => void simple(detail.id, 'confirm')}>Confirmar</button>}

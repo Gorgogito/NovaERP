@@ -19,7 +19,7 @@ namespace NovaERP.Modules.Sales;
 internal static partial class Endpoints
 {
     private sealed record Original(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
-        DateOnly IssueDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal IgvRate);
+        DateOnly IssueDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal IgvRate, bool IsAdvance, decimal AdvanceTotal);
     private sealed record OriginalLine(int LineNo, Guid ItemId, string ItemCode, string Description, string Uom, Guid? WarehouseId, string Kind,
         decimal Qty, string Aff, decimal Net, decimal Cost, decimal UsedQty, decimal UsedNet);
     private sealed record NewLine(OriginalLine? Source, string ItemCode, string Description, string Uom, decimal Qty, decimal ReturnedQty, decimal UnitValue, string Aff, decimal Net);
@@ -53,7 +53,7 @@ internal static partial class Endpoints
     {
         Original? inv;
         await using (var cmd = new NpgsqlCommand("""
-            select i.id, i.doc_type_code, i.number, i.partner_id, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, o.igv_rate
+            select i.id, i.doc_type_code, i.number, i.partner_id, i.partner_name, i.partner_doc_type, i.partner_doc_number, i.issue_date, i.taxable, i.exempt, i.unaffected, i.igv, i.total, o.igv_rate, i.is_advance, i.advance_total
             from sales.invoices i join sales.orders o on o.id = i.order_id where i.id = @id for update of i
             """, c, tx))
         {
@@ -61,11 +61,11 @@ internal static partial class Endpoints
             await using var r = await cmd.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) return (null, []);
             inv = new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.GetFieldValue<DateOnly>(7),
-                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13));
+                r.GetDecimal(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12), r.GetDecimal(13), r.GetBoolean(14), r.GetDecimal(15));
         }
         var lines = new List<OriginalLine>();
         await using (var cmd = new NpgsqlCommand("""
-            select il.line_no, ol.item_id, il.item_code, il.description, ol.uom_code, ol.warehouse_id, ol.kind, il.quantity, il.affectation, il.net_amount, il.cost_value,
+            select il.line_no, ol.item_id, il.item_code, il.description, ol.uom_code, ol.warehouse_id, case when i.is_advance then 'service' else ol.kind end, il.quantity, il.affectation, il.net_amount, il.cost_value,
                    coalesce(u.qty, 0), coalesce(u.net, 0)
             from sales.invoice_lines il
             join sales.invoices i on i.id = il.invoice_id
@@ -167,6 +167,13 @@ internal static partial class Endpoints
         if (electronic?.Status != EDocStatuses.Accepted)
             return Problem(409, "Solo se emiten notas sobre comprobantes ya aceptados" + (letter == 'B' ? " (informe la boleta en el resumen diario)." : "."));
 
+        if (credit && inv.AdvanceTotal > 0) return Problem(409, "Las notas de crédito sobre una factura que descontó anticipos aún no se soportan: anúlela dentro del plazo.");
+        if (inv.IsAdvance)
+        {
+            if (!credit || !NoteReasons.IsTotal(r.ReasonCode)) return Problem(409, "Un anticipo solo admite una nota de crédito total (devolución del anticipo).");
+            if (await Advances.AppliedAsync(c, tx, invoiceId, ct)) return Problem(409, "El anticipo ya está descontado en una factura: anule primero esa factura.");
+        }
+
         var (lines, lineError) = credit ? CreditLines(r, original) : DebitLines(r);
         if (lineError is not null) return Problem(409, lineError);
 
@@ -192,6 +199,7 @@ internal static partial class Endpoints
         var igvAcc = await Acc(SalesParameters.Igv);
         var cogsAcc = await Acc(SalesParameters.Cogs);
         var invAcc = await Acc(SalesParameters.Inventory);
+        if (inv.IsAdvance) revServ = await AdvanceAccountAsync(c, pars, issue, ct);
         var otherIncome = r.ReasonCode == NoteReasons.Interest ? await Acc(SalesParameters.InterestIncome) : r.ReasonCode == NoteReasons.Penalty ? await Acc(SalesParameters.PenaltyIncome) : revGoods;
         if (new[] { receivable, revGoods, revServ, igvAcc, cogsAcc, invAcc }.Any(x => x is null) || (!credit && otherIncome is null))
             return Problem(409, "Faltan cuentas contables de ventas. Complete la configuración de ventas.");

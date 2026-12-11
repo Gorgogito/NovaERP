@@ -57,7 +57,12 @@ internal static partial class Endpoints
         var reason = $"Rechazado {electronic.ResponseCode}: {electronic.ResponseDescription}";
         if (await reversal.ApplyAsync(c, tx, id, "Reversión por rechazo de", reason, CurrentUser.Id(ctx), issueDate, ct) is { } problem) return Problem(409, problem);
         // El pedido vuelve a quedar confirmado: puede facturarse de nuevo (con otro número) o cancelarse.
-        if (!isNote) await Store.SetStatusAsync(c, tx, orderId, OrderStatuses.Confirmed, null, false, ct);
+        if (!isNote)
+        {
+            await using var q = new NpgsqlCommand("select is_advance from sales.invoices where id = @id", c, tx);
+            q.Parameters.AddWithValue("id", id);
+            if (!(bool)(await q.ExecuteScalarAsync(ct))!) await Store.SetStatusAsync(c, tx, orderId, OrderStatuses.Confirmed, null, false, ct);
+        }
         await audit.WriteAsync(c, tx, ctx, "sales.revert_rejected", isNote ? "sales_note" : "sales_invoice", id.ToString(), new { electronic.Number, reason }, ct);
         await tx.CommitAsync(ct);
         return isNote ? Results.Ok(await NoteWithElectronic(c, einv, id, ct)) : Results.Ok(await WithElectronic(c, einv, id, ct));
@@ -87,6 +92,17 @@ internal static partial class Endpoints
         }
 
         if (!isNote && await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "El comprobante tiene cobros aplicados: revierta primero los cobros.");
+        if (!isNote && await Advances.AppliedAsync(c, tx, id, ct)) return Problem(409, "El anticipo ya está descontado en una factura: anule primero esa factura.");
+        if (isNote)
+        {
+            // Quitar la nota que devolvió un anticipo lo revive: solo si el pedido todavía no se facturó ni se canceló.
+            await using var q = new NpgsqlCommand("""
+                select exists(select 1 from sales.notes n join sales.invoices i on i.id = n.invoice_id join sales.orders o on o.id = i.order_id
+                              where n.id = @id and n.doc_type_code = '07' and i.is_advance and o.status <> 'confirmed')
+                """, c, tx);
+            q.Parameters.AddWithValue("id", id);
+            if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "La nota devuelve un anticipo de un pedido ya facturado o cancelado: no se anula.");
+        }
         if (isNote && await SalesReversal.LeavesNegativeBalanceAsync(c, tx, openItems, id, ct)) return Problem(409, SalesReversal.CollectedMessage);
         var request = await einv.RequestVoidAsync(c, tx, id, reason, CurrentUser.Id(ctx), ct);
         if (!request.Ok) return Problem(409, request.Error!);

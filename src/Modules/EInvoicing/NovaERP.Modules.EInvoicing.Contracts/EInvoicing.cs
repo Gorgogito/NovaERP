@@ -21,7 +21,7 @@ public sealed record EInvoiceLine(int LineNo, string ItemCode, string Descriptio
 /// <summary>Datos de un comprobante listos para generar el XML UBL 2.1 (factura 01 o boleta 03).</summary>
 public sealed record EInvoiceData(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime, DateOnly? DueDate,
     string Currency, string OperationType, EInvoiceParty Issuer, EInvoiceParty Customer, decimal IgvRate,
-    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines, NoteReference? Reference = null, DetractionData? Detraction = null, PerceptionData? Perception = null)
+    decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines, NoteReference? Reference = null, DetractionData? Detraction = null, PerceptionData? Perception = null, IReadOnlyList<PrepaidData>? Prepaid = null)
 {
     public string DisplayNumber => $"{Series}-{Number:00000000}";
 }
@@ -69,7 +69,10 @@ public static class EDocStatuses { public const string Pending = "pending", Acce
 /// <summary>Comprobante a generar (sin el emisor: lo aporta el módulo desde sus datos de configuración).</summary>
 public sealed record EInvoiceRequest(string DocTypeCode, string Series, long Number, DateOnly IssueDate, TimeOnly IssueTime, DateOnly? DueDate, string Currency, string OperationType,
     EInvoiceParty Customer, decimal IgvRate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, bool OnCredit, IReadOnlyList<EInvoiceLine> Lines,
-    NoteReference? Reference = null, DetractionData? Detraction = null, PerceptionData? Perception = null);
+    NoteReference? Reference = null, DetractionData? Detraction = null, PerceptionData? Perception = null, IReadOnlyList<PrepaidData>? Prepaid = null);
+
+/// <summary>Anticipo que descuenta la factura final. DocTypeCode es el del catálogo 12 (02 factura, 03 boleta); Base sin IGV y Total con IGV.</summary>
+public sealed record PrepaidData(string DocTypeCode, string Number, string Affectation, decimal Base, decimal Total, DateOnly PaidDate);
 
 /// <summary>Percepción cobrada en la propia venta al contado (catálogo 53 para el código del cargo; Regime es el del catálogo 22).</summary>
 public sealed record PerceptionData(string Regime, string ChargeCode, decimal Rate, decimal Base, decimal Amount);

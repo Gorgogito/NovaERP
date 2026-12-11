@@ -41,6 +41,7 @@ export default function Sales() {
 
   const [detraction, setDetraction] = useState('')
   const [perception, setPerception] = useState('')
+  const [advance, setAdvance] = useState({ amount: '', affectation: 'taxed' })
   const [extra, setExtra] = useState<Record<string, string>>({})
   const wrap = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (x) { setErr(x instanceof Error ? x.message : 'Error') } }
   const refresh = () => Promise.all([orders.load(), invoices.load()])
@@ -55,7 +56,7 @@ export default function Sales() {
       unitPrice: l.unitPrice.trim() === '' ? null : Number(l.unitPrice), discountPct: Number(l.discountPct) })) }
     await api.request('/api/sales/orders', { method: 'POST', body }); setOpen(false); setLines([blank()]); setNotes(''); await refresh()
   }) }
-  const show = (id: string) => wrap(async () => { setInvoice(null); setSeries(''); setDetraction(''); setExtra({}); setDetail(await api.request<OrderDto>(`/api/sales/orders/${id}`)) })
+  const show = (id: string) => wrap(async () => { setInvoice(null); setSeries(''); setDetraction(''); setExtra({}); setAdvance({ amount: '', affectation: 'taxed' }); setDetail(await api.request<OrderDto>(`/api/sales/orders/${id}`)) })
   const action = (id: string, what: 'confirm' | 'convert' | 'cancel') => wrap(async () => {
     const r = await api.request<OrderDto>(`/api/sales/orders/${id}/${what}`, { method: 'POST' })
     setDetail(what === 'convert' ? null : r); await refresh()
@@ -66,6 +67,12 @@ export default function Sales() {
       ...((series || defaultSeries()).startsWith('F') ? detractionExtra(detraction, extra) : {}) } })
     setDetail(null); setVoiding(null); setVoidResult(null); setInvoice(inv); await refresh()
   })
+  // El anticipo no mueve stock; la factura final del pedido lo descuenta.
+  const issueAdvance = (e: FormEvent) => { e.preventDefault(); void wrap(async () => {
+    if (!detail) return
+    await api.request(`/api/sales/orders/${detail.id}/advance`, { method: 'POST', body: { seriesCode: series || defaultSeries(), amount: Number(advance.amount), affectation: advance.affectation } })
+    await show(detail.id); await refresh()
+  }) }
   const showInvoice = (id: string) => wrap(async () => { setDetail(null); setVoiding(null); setVoidResult(null); setReissue({ series: '', date: '' }); setInvoice(await api.request<InvoiceDto>(`/api/sales/invoices/${id}`)) })
   // Factura para clientes con RUC; boleta para el resto. El usuario puede cambiar la serie.
   const defaultSeries = () => (detail?.partnerDocType === '6' ? 'F001' : 'B001')
@@ -142,6 +149,14 @@ export default function Sales() {
         <table><thead><tr><th>Artículo</th><th>Cantidad</th><th>Precio</th><th>Desc. %</th><th>Afectación</th><th>Importe</th></tr></thead>
           <tbody>{detail.lines.map((l) => <tr key={l.lineNo}><td>{l.itemCode} · {l.description}</td><td>{l.quantity}</td><td>{fmt(l.unitPrice)}</td><td>{l.discountPct}</td><td>{AFFECTATION[l.affectation] ?? l.affectation}</td><td>{fmt(l.netAmount)}</td></tr>)}</tbody></table>
         <p>Gravado {fmt(detail.taxable)} · Exonerado {fmt(detail.exempt)} · Inafecto {fmt(detail.unaffected)} · IGV {fmt(detail.igv)} · <strong>Total {fmt(detail.total)}</strong></p>
+        {(detail.advances?.length ?? 0) > 0 && <table><thead><tr><th>Anticipo</th><th>Fecha</th><th>Total</th><th>Estado</th><th /></tr></thead>
+          <tbody>{detail.advances!.map((a) => <tr key={a.id}><td>{a.number}</td><td>{a.issueDate}</td><td>{fmt(a.total)}</td><td>{a.reverted ? 'Sin efecto' : a.applied ? 'Descontado' : 'Por descontar'}</td>
+            <td><button onClick={() => void showInvoice(a.id)}>Ver</button></td></tr>)}</tbody></table>}
+        {detail.docType === 'order' && detail.status === 'confirmed' && can(SalesPerms.Invoice) && <form onSubmit={issueAdvance} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0' }}>
+          <input inputMode="decimal" placeholder="Importe del anticipo (con IGV)" value={advance.amount} onChange={(e) => setAdvance({ ...advance, amount: e.target.value })} required />
+          <select value={advance.affectation} onChange={(e) => setAdvance({ ...advance, affectation: e.target.value })} aria-label="Afectación del anticipo">{Object.entries(AFFECTATION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+          <button>Facturar anticipo</button>
+        </form>}
         {detail.status === 'pending_approval' && <p role="status">Esperando aprobación. Cuando se apruebe, vuelva a pulsar «Confirmar».</p>}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {detail.docType === 'quotation' && detail.status === 'draft' && can(SalesPerms.Manage) && <button onClick={() => void action(detail.id, 'convert')}>Convertir en pedido</button>}
@@ -158,6 +173,8 @@ export default function Sales() {
         <h3>{DOC_NAME[invoice.docTypeCode]} {invoice.number}</h3>
         <p>{invoice.partnerName} · emitida {invoice.issueDate} · vence {invoice.dueDate} · pedido {invoice.orderNumber}</p>
         <p>Gravado {fmt(invoice.taxable)} · Exonerado {fmt(invoice.exempt)} · Inafecto {fmt(invoice.unaffected)} · IGV {fmt(invoice.igv)} · <strong>Total {fmt(invoice.total)}</strong></p>
+        {invoice.isAdvance && <p role="status">Comprobante de anticipo: la factura final del pedido lo descuenta.</p>}
+        {(invoice.advanceTotal ?? 0) > 0 && <p role="status">Descuenta anticipos por {fmt(invoice.advanceTotal!)}; los importes son el saldo.</p>}
         <p>Costo de ventas {fmt(invoice.costOfSales)} · Asiento {invoice.journalNumber ?? '—'} · Movimiento {invoice.inventoryNumber ?? '—'}</p>
         {invoice.electronic
           ? <p role="status">Comprobante electrónico: <strong>{invoice.electronic.voidedAt ? 'Anulado' : EDOC_STATUS[invoice.electronic.status] ?? invoice.electronic.status}</strong>

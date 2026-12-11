@@ -375,12 +375,34 @@ public sealed class OseEmulatorGateway : IOseGateway
         var monetary = inv.Element(Cac + (name.TypeCode == "08" ? "RequestedMonetaryTotal" : "LegalMonetaryTotal"));
         var lineExt = D(monetary?.Element(Cbc + "LineExtensionAmount")); var payable = D(monetary?.Element(Cbc + "PayableAmount")); var inclusive = D(monetary?.Element(Cbc + "TaxInclusiveAmount"));
         if (Math.Abs(sumLines - lineExt) > 0.01m) return ("EMU-044", "El total valor de venta no es la suma de los valores de venta por ítem.");
-        if (Math.Abs(sumLineIgv - igv) > 0.01m) return ("EMU-045", "El IGV del comprobante no es la suma del IGV por ítem.");
-        if (Math.Abs(lineExt + igv - payable) > 0.01m || Math.Abs(inclusive - payable) > 0.01m) return ("EMU-046", "El importe total no es el total valor de venta más los tributos.");
+
+        // anticipos: documentos referenciados, pagos y descuentos globales 04/05/06
+        var payments = inv.Elements(Cac + "PrepaidPayment").ToList();
+        var advanceDocs = inv.Elements(Cac + "AdditionalDocumentReference").Where(r => r.Element(Cbc + "DocumentStatusCode") is not null).ToList();
+        decimal Anticipated(string reason) => inv.Elements(Cac + "AllowanceCharge").Where(a => V(a.Element(Cbc + "AllowanceChargeReasonCode")) == reason).Sum(a => D(a.Element(Cbc + "Amount")));
+        decimal advTaxed = Anticipated("04"), advExempt = Anticipated("05"), advUnaff = Anticipated("06");
+        var prepaid = monetary?.Element(Cbc + "PrepaidAmount") is { } pa ? D(pa) : 0m;
+        if (payments.Count > 0 || prepaid > 0 || advTaxed + advExempt + advUnaff > 0)
+        {
+            var paid = payments.Sum(p => D(p.Element(Cbc + "PaidAmount")));
+            if (payments.Count == 0 || payments.Any(p => D(p.Element(Cbc + "PaidAmount")) <= 0) || Math.Abs(paid - prepaid) > 0.01m) return ("EMU-100", "El total de anticipos no es la suma de los anticipos informados.");
+            var ids = payments.Select(p => V(p.Element(Cbc + "ID"))).ToList();
+            var linked = advanceDocs.Select(r => V(r.Element(Cbc + "DocumentStatusCode"))).ToList();
+            if (ids.Distinct().Count() != ids.Count || !ids.Order().SequenceEqual(linked.Order())) return ("EMU-101", "Cada anticipo debe referenciar su comprobante, con el mismo identificador.");
+            if (advanceDocs.Any(r => V(r.Element(Cbc + "DocumentTypeCode")) is not ("02" or "03") || V(r.Element(Cbc + "ID")).Length == 0
+                    || V(r.Element(Cac + "IssuerParty")?.Element(Cac + "PartyIdentification")?.Element(Cbc + "ID")).Length != 11))
+                return ("EMU-102", "El comprobante de anticipo referenciado está incompleto (serie y número, tipo 02 o 03 y RUC emisor).");
+            if (advTaxed + advExempt + advUnaff <= 0) return ("EMU-103", "Falta el descuento global por anticipo (04, 05 o 06).");
+        }
+        var headerIgv = Math.Round(sumLineIgv - advTaxed * 0.18m, 2, MidpointRounding.AwayFromZero);
+        if (advTaxed == 0 ? Math.Abs(sumLineIgv - igv) > 0.01m : Math.Abs(headerIgv - igv) > 1m) return ("EMU-045", "El IGV del comprobante no es la suma del IGV por ítem.");
+        var expectedInclusive = prepaid == 0 ? payable : lineExt + sumLineIgv;
+        if (Math.Abs(inclusive - expectedInclusive) > 1m || Math.Abs(inclusive - prepaid - payable) > 0.01m) return ("EMU-046", "El importe total no es el total valor de venta más los tributos, menos los anticipos.");
+        if (prepaid == 0 && Math.Abs(lineExt + igv - payable) > 0.01m) return ("EMU-046", "El importe total no es el total valor de venta más los tributos.");
         foreach (var sub in header!.Elements(Cac + "TaxSubtotal"))
         {
             var scheme = V(sub.Descendants(Cac + "TaxScheme").First().Element(Cbc + "ID")); var taxable = D(sub.Element(Cbc + "TaxableAmount"));
-            var expected = scheme switch { "1000" => sumTaxed, "9997" => sumExempt, "9998" => sumUnaff, _ => decimal.MinValue };
+            var expected = scheme switch { "1000" => sumTaxed - advTaxed, "9997" => sumExempt - advExempt, "9998" => sumUnaff - advUnaff, _ => decimal.MinValue };
             if (Math.Abs(taxable - expected) > 0.01m) return ("EMU-047", $"La base del tributo {scheme} no coincide con las líneas.");
         }
         if (name.TypeCode == "08" && reasonCode == "03" && sumTaxed + sumExempt > 0) return ("EMU-054", "Las notas de débito por penalidades se emiten como operaciones inafectas.");

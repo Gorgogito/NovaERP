@@ -72,6 +72,7 @@ internal static partial class Endpoints
                 if (h is null) return Results.NotFound();
                 if (h.Status is PurchaseStatuses.Closed or PurchaseStatuses.Cancelled) return Problem(409, "La orden ya no puede cancelarse.");
                 if ((await Store.LinesAsync(c, tx, id, ct)).Any(l => l.Received > 0 || l.Billed > 0)) return Problem(409, "La orden ya tiene recepciones o facturas: ciérrela en lugar de cancelarla.");
+                if ((await Advances.ListAsync(c, tx, id, ct)).Count > 0) return Problem(409, "La orden tiene anticipos registrados: anúlelos antes de cancelarla.");
                 await gate.CancelPendingAsync(c, tx, ApprovalDocType, id, ct);
                 await Store.SetStatusAsync(c, tx, id, PurchaseStatuses.Cancelled, null, ct);
                 await audit.WriteAsync(c, tx, ctx, "purchasing.cancel", "purchase_order", id.ToString(), new { h.Number }, ct);
@@ -87,6 +88,7 @@ internal static partial class Endpoints
                 await using var tx = await c.BeginTransactionAsync(ct);
                 var h = await Store.OrderAsync(c, tx, id, true, ct);
                 if (h is null) return Results.NotFound();
+                if ((await Advances.ListAsync(c, tx, id, ct)).Any(a => !a.Applied)) return Problem(409, "La orden tiene anticipos sin aplicar: descuéntelos en una factura o anúlelos.");
                 if (h.Status != PurchaseStatuses.Confirmed) return Problem(409, "Solo se cierra una orden confirmada.");
                 var lines = await Store.LinesAsync(c, tx, id, ct);
                 if (lines.Any(l => l.IsStock && l.Received > l.Billed)) return Problem(409, "Hay mercadería recibida sin facturar: registre la factura o revierta la recepción.");

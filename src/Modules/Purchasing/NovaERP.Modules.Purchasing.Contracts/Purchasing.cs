@@ -63,7 +63,7 @@ public sealed record SavePurchaseOrderRequest(Guid PartnerId, DateOnly IssueDate
 public sealed record PurchaseOrderLineDto(int LineNo, Guid ItemId, string ItemCode, string Description, string UomCode, Guid? WarehouseId, string Kind,
     decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount, decimal ReceivedQuantity, decimal BilledQuantity);
 public sealed record ReceiptSummary(Guid Id, string Number, DateOnly Date, string? Reference, decimal Amount, bool IsReversed, string? JournalNumber, string? InventoryNumber);
-public sealed record PurchaseInvoiceSummary(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, DateOnly IssueDate, DateOnly DueDate, decimal Total, bool IsReversed);
+public sealed record PurchaseInvoiceSummary(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, DateOnly IssueDate, DateOnly DueDate, decimal Total, bool IsReversed, bool IsAdvance = false, bool Applied = false);
 public sealed record PurchaseOrderDto(Guid Id, string Number, string Status, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
     DateOnly IssueDate, DateOnly? ExpectedDate, string? Notes, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, Guid? ApprovalRequestId,
     IReadOnlyList<PurchaseOrderLineDto> Lines, IReadOnlyList<ReceiptSummary> Receipts, IReadOnlyList<PurchaseInvoiceSummary> Invoices);
@@ -74,12 +74,14 @@ public sealed record QuantityInput(int LineNo, decimal Quantity);
 public sealed record ReceiptRequest(DateOnly? Date, string? Reference, IReadOnlyList<QuantityInput>? Lines);
 /// <param name="Igv">IGV que muestra el comprobante; si difiere del calculado en más de 1.00 se rechaza.</param>
 /// <param name="Lines">null = todo lo recibido (y los servicios) sin facturar.</param>
-public sealed record PurchaseInvoiceRequest(string DocTypeCode, string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate, decimal? Igv, IReadOnlyList<QuantityInput>? Lines, string? DetractionCode = null, decimal? ReferenceValue = null);
+public sealed record PurchaseInvoiceRequest(string DocTypeCode, string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate, decimal? Igv, IReadOnlyList<QuantityInput>? Lines, string? DetractionCode = null, decimal? ReferenceValue = null, IReadOnlyList<Guid>? AdvanceIds = null);
+/// <summary>Factura de anticipo del proveedor. Amount es el total del comprobante (con IGV si es gravado).</summary>
+public sealed record PurchaseAdvanceRequest(string Series, string Number, DateOnly IssueDate, DateOnly? DueDate, DateOnly? PostingDate, decimal Amount, string? Affectation = null, decimal? Igv = null, string? DetractionCode = null);
 public sealed record ReversePurchaseRequest(string Reason);
 public sealed record PurchaseInvoiceLineDto(int LineNo, string ItemCode, string Description, decimal Quantity, decimal NetAmount, string Affectation);
 public sealed record PurchaseInvoiceDto(Guid Id, Guid OrderId, string OrderNumber, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, string? PartnerDocNumber,
     DateOnly IssueDate, DateOnly DueDate, DateOnly PostingDate, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, string JournalNumber,
-    bool IsReversed, IReadOnlyList<PurchaseInvoiceLineDto> Lines);
+    bool IsReversed, IReadOnlyList<PurchaseInvoiceLineDto> Lines, bool IsAdvance = false, decimal AdvanceTotal = 0);
 /// <summary>Motivos de nota de proveedor. Return y Discount son notas de crédito (07); PriceIncrease, de débito (08).</summary>
 public static class SupplierNoteReasons
 {

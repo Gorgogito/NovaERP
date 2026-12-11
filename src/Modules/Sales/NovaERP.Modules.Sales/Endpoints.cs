@@ -28,6 +28,7 @@ internal static partial class Endpoints
     {
         var g = app.MapGroup("/api/sales");
         MapNotes(g);
+        MapAdvances(g);
         MapVoiding(g);
         MapReissue(g);
 
@@ -49,6 +50,7 @@ internal static partial class Endpoints
                 var h = await Store.HeaderAsync(c, tx, id, true, ct);
                 if (h is null) return Results.NotFound();
                 if (h.Status is OrderStatuses.Invoiced or OrderStatuses.Cancelled or OrderStatuses.Converted) return Problem(409, "El documento ya no puede cancelarse.");
+                if ((await Advances.LiveAsync(c, tx, id, ct)).Count > 0) return Problem(409, "El pedido tiene anticipos vigentes: anúlelos o devuélvalos con nota de crédito antes de cancelarlo.");
                 await gate.CancelPendingAsync(c, tx, ApprovalDocType, id, ct);
                 await Store.SetStatusAsync(c, tx, id, OrderStatuses.Cancelled, null, false, ct);
                 await audit.WriteAsync(c, tx, ctx, "sales.cancel", "sales_order", id.ToString(), new { h.Number, from = h.Status }, ct);
@@ -220,15 +222,7 @@ internal static partial class Endpoints
         // Sin vencimiento explícito se aplica el plazo de pago del cliente.
         var due = r.DueDate ?? issue.AddDays((await partners.GetAsync(c, h.PartnerId, ct))?.PaymentTermsDays ?? 0);
         if (due < issue) return Problem(400, "El vencimiento no puede ser anterior a la emisión.");
-        if (!isBoleta && (h.PartnerDocType != "6" || !PeruDocuments.IsValidRuc(h.PartnerDocNumber)))
-            return Problem(409, "Una factura requiere un cliente con RUC válido. Para clientes con DNI u otro documento emita una boleta (serie B).");
-        if (isBoleta && (h.PartnerDocType == "0" || string.IsNullOrWhiteSpace(h.PartnerDocNumber)))
-        {
-            var limit = await pars.GetAsync(c, SalesParameters.BoletaIdThreshold, issue, ct);
-            if (limit is null || !decimal.TryParse(limit.Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var max))
-                return Problem(409, "Falta configurar el monto desde el que la boleta identifica al adquirente. Complete la configuración de ventas.");
-            if (h.Totals.Total > max) return Problem(409, $"Una boleta mayor a {max.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} debe identificar al adquirente con su documento.");
-        }
+        if (await CheckBuyerAsync(c, pars, isBoleta, h.PartnerDocType, h.PartnerDocNumber, h.Totals.Total, issue, ct) is { } buyer) return Problem(409, buyer);
         if (!await einv.IssuerConfiguredAsync(c, ct)) return Problem(409, "Faltan los datos del emisor (RUC y razón social) de facturación electrónica. Configúrelos antes de facturar.");
 
         string? Acc(ParameterValue? p) => p?.Value;
@@ -263,6 +257,27 @@ internal static partial class Endpoints
                 return Problem(409, "El cliente está excluido de la percepción según los padrones cargados.");
             perception = new(regime.Code, regime.ChargeCode, regime.Rate, h.Totals.Total, decimal.Round(h.Totals.Total * regime.Rate, 2, MidpointRounding.AwayFromZero));
         }
+        // Anticipos del pedido: la factura final los descuenta todos (importes, IGV y saldo quedan netos).
+        var advances = await Advances.LiveAsync(c, tx, id, ct);
+        if (advances.Count > 0)
+        {
+            if (detraction is not null || perception is not null) return Problem(409, "Una factura con anticipos no admite todavía detracción ni percepción.");
+            if (issue < advances.Max(x => x.IssueDate)) return Problem(400, "La factura final no puede tener fecha anterior a sus anticipos.");
+            foreach (var adv in advances)
+            {
+                var state = await einv.GetAsync(c, adv.Id, ct);
+                if (state?.Status != EDocStatuses.Accepted || state.VoidPending)
+                    return Problem(409, $"El anticipo {adv.Number} aún no está aceptado o tiene una baja en curso" + (adv.DocTypeCode == Sunat.BoletaCode ? " (informe la boleta en el resumen diario)." : "."));
+            }
+        }
+        decimal Advanced(string aff) => advances.Where(x => x.Affectation == aff).Sum(x => x.Base);
+        var net = h.Totals with
+        {
+            Taxable = h.Totals.Taxable - Advanced(TaxAff.Taxed), Exempt = h.Totals.Exempt - Advanced(TaxAff.Exempt), Unaffected = h.Totals.Unaffected - Advanced(TaxAff.Unaffected),
+            Igv = h.Totals.Igv - advances.Sum(x => x.Igv), Total = h.Totals.Total - advances.Sum(x => x.Total),
+        };
+        var advanceBase = advances.Sum(x => x.Base);
+        var advanceAcc = advances.Count == 0 ? null : await AdvanceAccountAsync(c, pars, issue, ct);
         var perceived = perception?.Amount ?? 0m;
         var perceptionAcc = perception is null ? null
             : Acc(await pars.GetAsync(c, "tax.account.perception", issue, ct)) ?? await books.ResolveAsync(c, IgvAccounts.Perception, ct);
@@ -292,11 +307,12 @@ internal static partial class Endpoints
         // 3) asiento contable
         var revenueGoods = lines.Where(l => l.Kind != "service").Sum(l => l.Net);
         var revenueServices = lines.Where(l => l.Kind == "service").Sum(l => l.Net);
-        var jl = new List<JournalLineDraft> { new(receivable!, h.Totals.Total + perceived, 0, $"{docName} {number}") };
+        var jl = new List<JournalLineDraft> { new(receivable!, net.Total + perceived, 0, $"{docName} {number}") };
+        if (advanceBase > 0) jl.Add(new(advanceAcc!, advanceBase, 0, $"Aplica anticipos {number}"));
         if (perceived > 0) jl.Add(new(perceptionAcc!, 0, perceived, $"Percepción IGV {number}"));
         if (revenueGoods > 0) jl.Add(new(revGoods!, 0, revenueGoods, $"Ventas de bienes {number}"));
         if (revenueServices > 0) jl.Add(new(revServ!, 0, revenueServices, $"Ventas de servicios {number}"));
-        if (h.Totals.Igv > 0) jl.Add(new(igvAcc!, 0, h.Totals.Igv, $"IGV {number}"));
+        if (net.Igv > 0) jl.Add(new(igvAcc!, 0, net.Igv, $"IGV {number}"));
         if (cost > 0) { jl.Add(new(cogsAcc!, cost, 0, $"Costo de ventas {number}")); jl.Add(new(invAcc!, 0, cost, $"Salida de existencias {number}")); }
         var je = await journal.PostAsync(c, tx, new(issue, $"{docName} {number} — {h.PartnerName}", "sales.invoice", number, jl,
             JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, docCode, number, issue, due)), CurrentUser.Id(ctx), ct);
@@ -305,8 +321,8 @@ internal static partial class Endpoints
         // 4) comprobante
         await using (var ins = new NpgsqlCommand("""
             insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
-                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount)
-            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc, @dc, @dp, @da, @dd, @pr, @prt, @pra)
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, advance_total)
+            values (@id, @num, @o, @p, @pn, @pdt, @pdn, @d, @due, @tx, @ex, @un, @igv, @tot, @cost, @je, @jn, @mv, @mn, @by, @dtc, @dc, @dp, @da, @dd, @pr, @prt, @pra, @adv)
             """, c, tx))
         {
             ins.Parameters.AddWithValue("id", invoiceId); ins.Parameters.AddWithValue("num", number); ins.Parameters.AddWithValue("o", id); ins.Parameters.AddWithValue("p", h.PartnerId);
@@ -317,8 +333,9 @@ internal static partial class Endpoints
                 Value = detraction is { Fishing: not null } or { Cargo: not null } ? JsonSerializer.Serialize(detraction) : DBNull.Value,
             });
             ins.Parameters.AddWithValue("pr", (object?)perception?.Regime ?? DBNull.Value); ins.Parameters.AddWithValue("prt", (object?)perception?.Rate ?? DBNull.Value); ins.Parameters.AddWithValue("pra", perceived);
-            ins.Parameters.AddWithValue("d", issue); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("tx", h.Totals.Taxable); ins.Parameters.AddWithValue("ex", h.Totals.Exempt);
-            ins.Parameters.AddWithValue("un", h.Totals.Unaffected); ins.Parameters.AddWithValue("igv", h.Totals.Igv); ins.Parameters.AddWithValue("tot", h.Totals.Total); ins.Parameters.AddWithValue("cost", cost);
+            ins.Parameters.AddWithValue("adv", advances.Sum(x => x.Total));
+            ins.Parameters.AddWithValue("d", issue); ins.Parameters.AddWithValue("due", due); ins.Parameters.AddWithValue("tx", net.Taxable); ins.Parameters.AddWithValue("ex", net.Exempt);
+            ins.Parameters.AddWithValue("un", net.Unaffected); ins.Parameters.AddWithValue("igv", net.Igv); ins.Parameters.AddWithValue("tot", net.Total); ins.Parameters.AddWithValue("cost", cost);
             ins.Parameters.AddWithValue("je", je.Entry!.Id); ins.Parameters.AddWithValue("jn", je.Entry.Number); ins.Parameters.AddWithValue("mv", (object?)movId ?? DBNull.Value);
             ins.Parameters.AddWithValue("mn", (object?)movNumber ?? DBNull.Value); ins.Parameters.AddWithValue("dtc", docCode); ins.Parameters.AddWithValue("by", (object?)CurrentUser.Id(ctx) ?? DBNull.Value);
             await ins.ExecuteNonQueryAsync(ct);
@@ -331,14 +348,21 @@ internal static partial class Endpoints
             il.Parameters.AddWithValue("net", l.Net); il.Parameters.AddWithValue("cv", costByLine.GetValueOrDefault(l.LineNo));
             await il.ExecuteNonQueryAsync(ct);
         }
+        foreach (var adv in advances)
+        {
+            await using var ap = new NpgsqlCommand("insert into sales.advance_applications(invoice_id, advance_invoice_id, affectation, base_amount, igv, total) values (@i, @a, @af, @b, @g, @t)", c, tx);
+            ap.Parameters.AddWithValue("i", invoiceId); ap.Parameters.AddWithValue("a", adv.Id); ap.Parameters.AddWithValue("af", adv.Affectation);
+            ap.Parameters.AddWithValue("b", adv.Base); ap.Parameters.AddWithValue("g", adv.Igv); ap.Parameters.AddWithValue("t", adv.Total);
+            await ap.ExecuteNonQueryAsync(ct);
+        }
         // XML UBL del comprobante, en la misma transacción: si no se pudiera generar, no se emite la factura.
         var prep = await einv.PrepareAsync(c, tx, invoiceId, new(docCode, r.SeriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", perception is not null ? "2001" : Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
-            new(h.PartnerDocType, string.IsNullOrWhiteSpace(h.PartnerDocNumber) ? "-" : h.PartnerDocNumber, h.PartnerName), h.IgvRate, h.Totals.Taxable, h.Totals.Exempt, h.Totals.Unaffected, h.Totals.Igv, h.Totals.Total, due > issue,
-            lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction, Perception: perception), ct);
+            new(h.PartnerDocType, string.IsNullOrWhiteSpace(h.PartnerDocNumber) ? "-" : h.PartnerDocNumber, h.PartnerName), h.IgvRate, net.Taxable, net.Exempt, net.Unaffected, net.Igv, net.Total, due > issue,
+            lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction, Perception: perception, Prepaid: advances.Count == 0 ? null : await Advances.PrepaidAsync(c, tx, invoiceId, ct)), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
-        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, h.Totals.Total + perceived, receivable!, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction?.Amount ?? 0m, PerceptionAmount: perceived), ct);
+        await openItems.AddAsync(c, tx, new(invoiceId, OpenItemKinds.Receivable, h.PartnerId, h.PartnerName, docCode, number, issue, due, net.Total + perceived, receivable!, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction?.Amount ?? 0m, PerceptionAmount: perceived), ct);
         await Store.SetStatusAsync(c, tx, id, OrderStatuses.Invoiced, h.ApprovalRequestId, false, ct);
-        await audit.WriteAsync(c, tx, ctx, "sales.invoice", "sales_invoice", invoiceId.ToString(), new { number, order = h.Number, h.Totals.Total, cost, journal = je.Entry.Number, inventory = movNumber }, ct);
+        await audit.WriteAsync(c, tx, ctx, "sales.invoice", "sales_invoice", invoiceId.ToString(), new { number, order = h.Number, net.Total, cost, journal = je.Entry.Number, inventory = movNumber }, ct);
         await tx.CommitAsync(ct);
         // El envío al OSE ocurre después de confirmar: una falla del OSE no deshace la factura (queda pendiente y se reintenta).
         try { await einv.SendAsync(c, invoiceId, ct); } catch (Exception e) when (e is not OperationCanceledException) { /* el estado del comprobante ya refleja el error */ }

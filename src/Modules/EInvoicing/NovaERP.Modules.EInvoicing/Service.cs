@@ -28,7 +28,7 @@ internal sealed partial class ElectronicInvoicingService(IServiceProvider sp, IC
             return new(null, "Registre la cuenta de detracciones del Banco de la Nación en los datos del emisor.");
         var data = new EInvoiceData(r.DocTypeCode, r.Series, r.Number, r.IssueDate, r.IssueTime, r.DueDate, r.Currency, r.OperationType,
             new("6", issuer.Ruc, issuer.LegalName, issuer.TradeName, issuer.Address), r.Customer, r.IgvRate, r.Taxable, r.Exempt, r.Unaffected, r.Igv, r.Total, r.OnCredit, r.Lines, r.Reference,
-            r.Detraction is { } det ? det with { Account = issuer.DetractionAccount } : null, r.Perception);
+            r.Detraction is { } det ? det with { Account = issuer.DetractionAccount } : null, r.Perception, r.Prepaid);
         using var ms = new MemoryStream();
         UblInvoiceBuilder.Build(data).Save(ms);
         var id = Guid.NewGuid();

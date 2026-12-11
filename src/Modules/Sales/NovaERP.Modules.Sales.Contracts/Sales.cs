@@ -67,7 +67,11 @@ public sealed record OrderLineDto(int LineNo, Guid ItemId, string ItemCode, stri
     decimal Quantity, decimal UnitPrice, decimal DiscountPct, string Affectation, decimal NetAmount);
 public sealed record OrderDto(Guid Id, string Number, string DocType, string Status, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
     DateOnly IssueDate, DateOnly? ValidUntil, string? Notes, Guid? QuotationId, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal IgvRate, decimal Total,
-    Guid? ApprovalRequestId, Guid? InvoiceId, IReadOnlyList<OrderLineDto> Lines);
+    Guid? ApprovalRequestId, Guid? InvoiceId, IReadOnlyList<OrderLineDto> Lines, IReadOnlyList<AdvanceSummary>? Advances = null);
+/// <summary>Anticipo facturado sobre un pedido. Base sin IGV; Total con IGV. Applied = descontado en la factura final; Reverted = anulado o devuelto.</summary>
+public sealed record AdvanceSummary(Guid Id, string DocTypeCode, string Number, DateOnly IssueDate, string Affectation, decimal Base, decimal Total, bool Applied, bool Reverted);
+/// <summary>Amount incluye el IGV cuando la afectación es gravada.</summary>
+public sealed record AdvanceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate, decimal Amount, string? Affectation = null, string? Description = null);
 public sealed record OrderSummary(Guid Id, string Number, string DocType, string Status, string PartnerName, DateOnly IssueDate, decimal Total);
 
 public sealed record InvoiceRequest(string SeriesCode, DateOnly? IssueDate, DateOnly? DueDate, string? DetractionCode = null,
@@ -81,7 +85,8 @@ public sealed record InvoiceDto(Guid Id, string DocTypeCode, string Number, Guid
     decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, decimal CostOfSales, string? JournalNumber, string? InventoryNumber, IReadOnlyList<InvoiceLineDto> Lines, ElectronicStatusDto? Electronic = null, IReadOnlyList<NoteSummary>? Notes = null,
     bool Reverted = false,                                                               // anulado, revertido o reemplazado
     DateOnly? OperationDate = null, string? ReplacesNumber = null, string? ReplacedByNumber = null,
-    string? DetractionCode = null, decimal DetractionAmount = 0, decimal PerceptionAmount = 0);
+    string? DetractionCode = null, decimal DetractionAmount = 0, decimal PerceptionAmount = 0,
+    bool IsAdvance = false, decimal AdvanceTotal = 0);
 public sealed record InvoiceSummary(Guid Id, string DocTypeCode, string Number, string PartnerName, DateOnly IssueDate, decimal Total);
 
 /// <summary>Motivos admitidos de notas de crédito (catálogo 09) y débito (catálogo 10). Los demás motivos aún no se soportan.</summary>

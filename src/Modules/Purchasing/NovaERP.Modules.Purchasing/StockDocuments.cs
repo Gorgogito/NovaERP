@@ -15,7 +15,7 @@ internal sealed partial class PurchasingStockDocuments : IStockDocumentSource
             select r.inventory_movement_id, i.doc_type_code, i.series, i.doc_number::text, r.journal_number, '02', r.reference
             from purchasing.receipts r
             left join lateral (select doc_type_code, series, doc_number from purchasing.invoices
-                               where order_id = r.order_id and reversed_at is null order by issue_date, created_at limit 1) i on true
+                               where order_id = r.order_id and reversed_at is null and not is_advance order by issue_date, created_at limit 1) i on true
             where r.inventory_movement_id = any(@ids)
             union all
             select inventory_movement_id, doc_type_code, series, doc_number::text, journal_number, case when reason = 'return' then '06' else '99' end, null

@@ -65,8 +65,12 @@ public static class UblInvoiceBuilder
         var rootNs = d.DocTypeCode switch { "07" => Credit, "08" => Debit, _ => Inv };
         var rootName = d.DocTypeCode switch { "07" => "CreditNote", "08" => "DebitNote", _ => "Invoice" };
         var cur = d.Currency;
-        var igvByLine = LineIgv(d.Lines, d.IgvRate, d.Igv);
-        var valueTotal = d.Taxable + d.Exempt + d.Unaffected;
+        // Con anticipos, las líneas y el total de venta van completos; la base de los tributos y el importe a pagar, netos de lo anticipado.
+        var prepaid = d.Prepaid ?? [];
+        var prepaidTotal = prepaid.Sum(p => p.Total);
+        var prepaidBase = prepaid.Sum(p => p.Base);
+        var igvByLine = LineIgv(d.Lines, d.IgvRate, d.Igv + prepaidTotal - prepaidBase);
+        var valueTotal = d.Taxable + d.Exempt + d.Unaffected + prepaidBase;
 
         var root = new XElement(rootNs + rootName,
             new XAttribute(XNamespace.Xmlns + "cac", Cac), new XAttribute(XNamespace.Xmlns + "cbc", Cbc), new XAttribute(XNamespace.Xmlns + "ext", Ext), new XAttribute(XNamespace.Xmlns + "ds", Ds),
@@ -88,6 +92,12 @@ public static class UblInvoiceBuilder
             root.Add(
                 new XElement(Cac + "DiscrepancyResponse", new XElement(Cbc + "ReferenceID", note.Number), new XElement(Cbc + "ResponseCode", note.ReasonCode), new XElement(Cbc + "Description", note.Reason)),
                 new XElement(Cac + "BillingReference", new XElement(Cac + "InvoiceDocumentReference", new XElement(Cbc + "ID", note.Number), new XElement(Cbc + "DocumentTypeCode", note.DocTypeCode))));
+        for (var i = 0; i < prepaid.Count; i++)
+            root.Add(new XElement(Cac + "AdditionalDocumentReference",
+                new XElement(Cbc + "ID", prepaid[i].Number),
+                new XElement(Cbc + "DocumentTypeCode", new XAttribute("listAgencyName", "PE:SUNAT"), new XAttribute("listName", "Documento Relacionado"), new XAttribute("listURI", CatalogUri + "12"), prepaid[i].DocTypeCode),
+                new XElement(Cbc + "DocumentStatusCode", new XAttribute("listName", "Anticipo"), new XAttribute("listAgencyName", "PE:SUNAT"), i + 1),
+                new XElement(Cac + "IssuerParty", new XElement(Cac + "PartyIdentification", new XElement(Cbc + "ID", new XAttribute("schemeID", "6"), d.Issuer.DocNumber)))));
         root.Add(
             new XElement(Cac + "Signature",
                 new XElement(Cbc + "ID", SignatureId),
@@ -128,6 +138,18 @@ public static class UblInvoiceBuilder
                 new XElement(Cbc + "MultiplierFactorNumeric", N(per.Rate, 5)), Amount(Cbc + "Amount", per.Amount, cur), Amount(Cbc + "BaseAmount", per.Base, cur)));
         }
 
+        for (var i = 0; i < prepaid.Count; i++)
+            root.Add(new XElement(Cac + "PrepaidPayment", new XElement(Cbc + "ID", new XAttribute("schemeName", "Anticipo"), new XAttribute("schemeAgencyName", "PE:SUNAT"), i + 1),
+                Amount(Cbc + "PaidAmount", prepaid[i].Total, cur), new XElement(Cbc + "PaidDate", prepaid[i].PaidDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))));
+        // Descuento global por anticipo (catálogo 53): 04 gravado, 05 exonerado, 06 inafecto.
+        foreach (var (affectation, code) in new[] { ("taxed", "04"), ("exempt", "05"), ("unaffected", "06") })
+        {
+            var anticipated = prepaid.Where(p => p.Affectation == affectation).Sum(p => p.Base);
+            if (anticipated > 0)
+                root.Add(new XElement(Cac + "AllowanceCharge", new XElement(Cbc + "ChargeIndicator", "false"), new XElement(Cbc + "AllowanceChargeReasonCode", code),
+                    Amount(Cbc + "Amount", anticipated, cur), Amount(Cbc + "BaseAmount", anticipated, cur)));
+        }
+
         var taxTotal = new XElement(Cac + "TaxTotal", Amount(Cbc + "TaxAmount", d.Igv, cur));
         void Sub(string aff, decimal taxable, decimal tax)
         {
@@ -138,7 +160,8 @@ public static class UblInvoiceBuilder
         Sub("taxed", d.Taxable, d.Igv); Sub("exempt", d.Exempt, 0m); Sub("unaffected", d.Unaffected, 0m);
         root.Add(taxTotal);
         root.Add(new XElement(Cac + (d.DocTypeCode == "08" ? "RequestedMonetaryTotal" : "LegalMonetaryTotal"),
-            Amount(Cbc + "LineExtensionAmount", valueTotal, cur), Amount(Cbc + "TaxInclusiveAmount", d.Total, cur), Amount(Cbc + "PayableAmount", d.Total, cur)));
+            Amount(Cbc + "LineExtensionAmount", valueTotal, cur), Amount(Cbc + "TaxInclusiveAmount", d.Total + prepaidTotal, cur),
+            prepaid.Count == 0 ? null : Amount(Cbc + "PrepaidAmount", prepaidTotal, cur), Amount(Cbc + "PayableAmount", d.Total, cur)));
         var lineName = d.DocTypeCode switch { "07" => "CreditNoteLine", "08" => "DebitNoteLine", _ => "InvoiceLine" };
         var quantityName = d.DocTypeCode switch { "07" => "CreditedQuantity", "08" => "DebitedQuantity", _ => "InvoicedQuantity" };
 

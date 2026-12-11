@@ -22,6 +22,7 @@ internal static partial class Endpoints
     private static void MapDocuments(RouteGroupBuilder g)
     {
         MapSupplierNotes(g);
+        MapAdvances(g);
         MapExpenses(g);
         MapFreight(g);
         g.MapPost("/orders/{id:guid}/receipts", (Guid id, ReceiptRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit) =>
@@ -162,8 +163,20 @@ internal static partial class Endpoints
                 return Problem(400, $"El IGV indicado no corresponde: según las líneas es {igv:0.00}.");
             igv = stated;
         }
+        // Anticipos que descuenta este comprobante (sin indicarlos: todos los pendientes). Los importes quedan netos.
+        var pending = (await Advances.ListAsync(c, tx, orderId, ct)).Where(a => !a.Applied).ToList();
+        var applied = r.AdvanceIds is null ? pending : pending.Where(a => r.AdvanceIds.Contains(a.Id)).ToList();
+        if (r.AdvanceIds is not null && applied.Count != r.AdvanceIds.Distinct().Count()) return Problem(400, "Algún anticipo no está disponible para esta orden.");
+        if (applied.Count > 0 && applied.Max(a => a.IssueDate) > r.IssueDate) return Problem(400, "La factura no puede tener fecha anterior a los anticipos que descuenta.");
+        taxable -= applied.Sum(a => a.Taxable); exempt -= applied.Sum(a => a.Exempt); unaffected -= applied.Sum(a => a.Unaffected);
+        igv -= applied.Sum(a => a.Igv);
+        if (taxable < 0 || exempt < 0 || unaffected < 0 || igv < 0) return Problem(409, "Los anticipos elegidos superan lo que factura este comprobante: elija menos anticipos.");
         var total = taxable + exempt + unaffected + igv;
-        if (total <= 0) return Problem(409, "El total del comprobante debe ser mayor que cero.");
+        if (total <= 0) return Problem(409, "El total del comprobante, descontados los anticipos, debe ser mayor que cero.");
+        var completes = all.All(l => l.Billed + lines.Where(x => x.Line.LineNo == l.LineNo).Sum(x => x.Quantity) >= l.Qty);
+        if (completes && applied.Count < pending.Count) return Problem(409, "Esta factura completa la orden: debe descontar todos sus anticipos.");
+        var advanceBase = applied.Sum(a => a.Taxable + a.Exempt + a.Unaffected);
+        var advanceAcc = applied.Count == 0 ? null : await AdvanceAccountAsync(c, pars, posting, ct);
 
         var notInvoiced = (await pars.GetAsync(c, PurchasingParameters.NotInvoiced, posting, ct))?.Value;
         var services = (await pars.GetAsync(c, PurchasingParameters.Services, posting, ct))?.Value;
@@ -186,6 +199,7 @@ internal static partial class Endpoints
         if (goods > 0) jl.Add(new(notInvoiced, goods, 0, $"Mercadería facturada {h.Number}"));
         if (other > 0) jl.Add(new(services, other, 0, $"Servicios {number}"));
         if (igv > 0) jl.Add(new(igvAcc, igv, 0, $"IGV {number}"));
+        if (advanceBase > 0) jl.Add(new(advanceAcc!, 0, advanceBase, $"Aplica anticipos {number}"));
         jl.Add(new(payable, 0, total, $"Por pagar {number} — {h.PartnerName}"));
         var je = await journal.PostAsync(c, tx, new(posting, $"Compra {number} — {h.PartnerName}", "purchasing.invoice", number, jl,
             JournalDocument.For(h.PartnerDocType, h.PartnerDocNumber, r.DocTypeCode, number, r.IssueDate, due)), CurrentUser.Id(ctx), ct);
@@ -202,10 +216,11 @@ internal static partial class Endpoints
         var id = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
             insert into purchasing.invoices(id, order_id, partner_id, partner_name, partner_doc_number, doc_type_code, series, doc_number, issue_date, due_date, posting_date,
-                                            taxable, exempt, unaffected, igv, total, journal_entry_id, journal_number, created_by, detraction_code, detraction_amount)
-            values (@id, @o, @p, @pn, @pdn, @t, @s, @num, @d, @due, @post, @tx, @ex, @un, @igv, @tot, @je, @jn, @by, @dc, @da)
+                                            taxable, exempt, unaffected, igv, total, journal_entry_id, journal_number, created_by, detraction_code, detraction_amount, advance_total)
+            values (@id, @o, @p, @pn, @pdn, @t, @s, @num, @d, @due, @post, @tx, @ex, @un, @igv, @tot, @je, @jn, @by, @dc, @da, @adv)
             """, c, tx))
         {
+            ins.Parameters.AddWithValue("adv", applied.Sum(a => a.Total));
             ins.Parameters.AddWithValue("dc", detraction > 0 ? r.DetractionCode! : DBNull.Value); ins.Parameters.AddWithValue("da", detraction);
             ins.Parameters.AddWithValue("id", id); ins.Parameters.AddWithValue("o", orderId); ins.Parameters.AddWithValue("p", h.PartnerId); ins.Parameters.AddWithValue("pn", h.PartnerName);
             ins.Parameters.AddWithValue("pdn", (object?)h.PartnerDocNumber ?? DBNull.Value); ins.Parameters.AddWithValue("t", r.DocTypeCode); ins.Parameters.AddWithValue("s", series);
@@ -221,6 +236,12 @@ internal static partial class Endpoints
             il.Parameters.AddWithValue("i", id); il.Parameters.AddWithValue("n", l.Line.LineNo); il.Parameters.AddWithValue("c", l.Line.ItemCode); il.Parameters.AddWithValue("d", l.Line.Description);
             il.Parameters.AddWithValue("q", l.Quantity); il.Parameters.AddWithValue("a", l.Net); il.Parameters.AddWithValue("f", l.Line.Aff);
             await il.ExecuteNonQueryAsync(ct);
+        }
+        foreach (var a in applied)
+        {
+            await using var ap = new NpgsqlCommand("insert into purchasing.advance_applications(invoice_id, advance_invoice_id) values (@i, @a)", c, tx);
+            ap.Parameters.AddWithValue("i", id); ap.Parameters.AddWithValue("a", a.Id);
+            await ap.ExecuteNonQueryAsync(ct);
         }
         await openItems.AddAsync(c, tx, new(id, OpenItemKinds.Payable, h.PartnerId, h.PartnerName, r.DocTypeCode, number, r.IssueDate, due, total, payable, h.PartnerDocType, h.PartnerDocNumber, DetractionAmount: detraction), ct);
         await Store.RefreshStatusAsync(c, tx, h, ct);
@@ -301,6 +322,11 @@ internal static partial class Endpoints
         var h = (await Store.OrderAsync(c, tx, orderId, true, ct))!;
         if (reversed) return Problem(409, "La factura ya está anulada.");
         if (await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "La factura tiene pagos aplicados: anule primero los pagos.");
+        await using (var q = new NpgsqlCommand("select exists(select 1 from purchasing.advance_applications a join purchasing.invoices f on f.id = a.invoice_id where a.advance_invoice_id = @id and f.reversed_at is null)", c, tx))
+        {
+            q.Parameters.AddWithValue("id", id);
+            if ((bool)(await q.ExecuteScalarAsync(ct))!) return Problem(409, "El anticipo ya está descontado en una factura: anule primero esa factura.");
+        }
         await using (var q = new NpgsqlCommand("select exists(select 1 from purchasing.notes where invoice_id = @id and reversed_at is null)", c, tx))
         {
             q.Parameters.AddWithValue("id", id);

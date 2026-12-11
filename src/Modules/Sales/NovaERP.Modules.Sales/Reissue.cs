@@ -155,9 +155,9 @@ internal static partial class Endpoints
         var newId = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand("""
             insert into sales.invoices(id, number, order_id, partner_id, partner_name, partner_doc_type, partner_doc_number, issue_date, due_date, taxable, exempt, unaffected, igv, total,
-                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, replaces_id, operation_date, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount)
+                                       cost_of_sales, journal_entry_id, journal_number, inventory_movement_id, inventory_number, created_by, doc_type_code, replaces_id, operation_date, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, is_advance, advance_total)
             select @new, @num, order_id, partner_id, @pn, @pdt, @pdn, @d, @due, taxable, exempt, unaffected, igv, total,
-                   cost_of_sales, @je, @jn, inventory_movement_id, inventory_number, @by, @dtc, id, @op, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount
+                   cost_of_sales, @je, @jn, inventory_movement_id, inventory_number, @by, @dtc, id, @op, detraction_code, detraction_percent, detraction_amount, detraction_details, perception_regime, perception_rate, perception_amount, is_advance, advance_total
             from sales.invoices where id = @id
             """, c, tx))
         {
@@ -177,10 +177,34 @@ internal static partial class Endpoints
             await il.ExecuteNonQueryAsync(ct);
         }
 
-        var lines = await Store.LinesAsync(c, tx, orderId, ct);
+        await using (var ap = new NpgsqlCommand("""
+            insert into sales.advance_applications(invoice_id, advance_invoice_id, affectation, base_amount, igv, total)
+            select @new, advance_invoice_id, affectation, base_amount, igv, total from sales.advance_applications where invoice_id = @id
+            """, c, tx))
+        {
+            ap.Parameters.AddWithValue("new", newId); ap.Parameters.AddWithValue("id", id);
+            await ap.ExecuteNonQueryAsync(ct);
+        }
+        var prepaid = await Advances.PrepaidAsync(c, tx, newId, ct);
+        bool isAdvance;
+        await using (var q = new NpgsqlCommand("select is_advance from sales.invoices where id = @id", c, tx))
+        {
+            q.Parameters.AddWithValue("id", newId);
+            isAdvance = (bool)(await q.ExecuteScalarAsync(ct))!;
+        }
+        var xmlLines = new List<EInvoiceLine>();
+        if (isAdvance)
+        {
+            await using var q = new NpgsqlCommand("select description, affectation, net_amount from sales.invoice_lines where invoice_id = @id and line_no = 1", c, tx);
+            q.Parameters.AddWithValue("id", newId);
+            await using var rd = await q.ExecuteReaderAsync(ct);
+            await rd.ReadAsync(ct);
+            xmlLines.Add(new(1, "ANTICIPO", rd.GetString(0), "NIU", 1m, rd.GetDecimal(2), 0m, rd.GetString(1), rd.GetDecimal(2)));
+        }
+        else xmlLines.AddRange((await Store.LinesAsync(c, tx, orderId, ct)).Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)));
         var prep = await einv.PrepareAsync(c, tx, newId, new(docCode, seriesCode, issued.Number, issue, TimeOnly.FromDateTime(DateTime.UtcNow.AddHours(-5)), due > issue ? due : null, "PEN", perception is not null ? "2001" : Detractions.Find(detraction?.Code)?.OperationType ?? "0101",
             new(p.DocType, string.IsNullOrWhiteSpace(p.DocNumber) ? "-" : p.DocNumber, p.Name), igvRate, taxable, exempt, unaffected, igv, total, due > issue,
-            lines.Select(l => new EInvoiceLine(l.LineNo, l.ItemCode, l.Description, l.Uom, l.Qty, l.Price, l.Disc, l.Aff, l.Net)).ToList(), Detraction: detraction, Perception: perception), ct);
+            xmlLines, Detraction: detraction, Perception: perception, Prepaid: prepaid.Count == 0 ? null : prepaid), ct);
         if (!prep.Ok) return Problem(409, $"Facturación electrónica: {prep.Error}");
         // El saldo (y lo ya cobrado) pasa al comprobante nuevo.
         await openItems.ReplaceAsync(c, tx, id, new(newId, docCode, number, issue, due, p.Name, p.DocType, p.DocNumber), ct);

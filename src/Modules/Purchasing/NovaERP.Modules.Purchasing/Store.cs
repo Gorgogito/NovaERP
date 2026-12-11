@@ -73,13 +73,14 @@ internal static class Store
     public static async Task<IReadOnlyList<PurchaseInvoiceSummary>> InvoicesAsync(NpgsqlConnection c, Guid? orderId, int take, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
-            select id, doc_type_code, series || '-' || doc_number, partner_id, partner_name, issue_date, due_date, total, reversed_at is not null
+            select id, doc_type_code, series || '-' || doc_number, partner_id, partner_name, issue_date, due_date, total, reversed_at is not null, is_advance,
+                   exists (select 1 from purchasing.advance_applications a join purchasing.invoices f on f.id = a.invoice_id where a.advance_invoice_id = invoices.id and f.reversed_at is null)
             from purchasing.invoices where (@o::uuid is null or order_id = @o::uuid) order by created_at desc limit @n
             """, c);
         cmd.Parameters.AddWithValue("o", (object?)orderId ?? DBNull.Value); cmd.Parameters.AddWithValue("n", Math.Clamp(take, 1, 200));
         var list = new List<PurchaseInvoiceSummary>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), D(r, 5), D(r, 6), r.GetDecimal(7), r.GetBoolean(8)));
+        while (await r.ReadAsync(ct)) list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetGuid(3), r.GetString(4), D(r, 5), D(r, 6), r.GetDecimal(7), r.GetBoolean(8), r.GetBoolean(9), r.GetBoolean(10)));
         return list;
     }
 
@@ -112,14 +113,14 @@ internal static class Store
         }
         await using var cmd = new NpgsqlCommand("""
             select i.id, i.order_id, o.number, i.doc_type_code, i.series || '-' || i.doc_number, i.partner_id, i.partner_name, i.partner_doc_number, i.issue_date, i.due_date, i.posting_date,
-                   i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.journal_number, i.reversed_at is not null
+                   i.taxable, i.exempt, i.unaffected, i.igv, i.total, i.journal_number, i.reversed_at is not null, i.is_advance, i.advance_total
             from purchasing.invoices i join purchasing.orders o on o.id = i.order_id where i.id = @id
             """, c);
         cmd.Parameters.AddWithValue("id", id);
         await using var h = await cmd.ExecuteReaderAsync(ct);
         return await h.ReadAsync(ct)
             ? new(h.GetGuid(0), h.GetGuid(1), h.GetString(2), h.GetString(3), h.GetString(4), h.GetGuid(5), h.GetString(6), S(h, 7), D(h, 8), D(h, 9), D(h, 10),
-                h.GetDecimal(11), h.GetDecimal(12), h.GetDecimal(13), h.GetDecimal(14), h.GetDecimal(15), h.GetString(16), h.GetBoolean(17), lines)
+                h.GetDecimal(11), h.GetDecimal(12), h.GetDecimal(13), h.GetDecimal(14), h.GetDecimal(15), h.GetString(16), h.GetBoolean(17), lines, h.GetBoolean(18), h.GetDecimal(19))
             : null;
     }
 }
