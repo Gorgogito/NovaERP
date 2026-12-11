@@ -4,6 +4,7 @@ import { useSession } from '../session'
 import { fmt } from '../money'
 import { todayPe } from '../dates'
 import { CurrencySelect, cur } from '../currency'
+import ImportForm from './ImportForm'
 import SupplierNotes from './SupplierNotes'
 import Expenses from './Expenses'
 import { PurPerms, PURCHASE_STATUS, type ItemDto, type PartnerSummary, type PurchaseInvoiceSummary, type PurchaseOrderDto, type PurchaseOrderSummary, type SetupStatus, type WarehouseDto } from '../api/types'
@@ -33,7 +34,7 @@ export default function Purchasing() {
   const [doc, setDoc] = useState({ type: '01', series: '', number: '', issueDate: '', dueDate: '', igv: '', detractionCode: '', referenceValue: '' })
   const [reference, setReference] = useState('')
   const [advance, setAdvance] = useState({ series: '', number: '', amount: '' })
-  const [reversing, setReversing] = useState<{ what: 'receipts' | 'invoices'; id: string; label: string } | null>(null)
+  const [reversing, setReversing] = useState<{ what: 'receipts' | 'invoices' | 'imports'; id: string; label: string } | null>(null)
   const [reason, setReason] = useState('')
   const [notesOf, setNotesOf] = useState<string | null>(null)
   const [expenses, setExpenses] = useState(false)
@@ -143,6 +144,11 @@ export default function Purchasing() {
           <tbody>{detail.invoices.map((i) => <tr key={i.id}><td>{i.number}{i.isAdvance && <small> · anticipo {i.applied ? 'descontado' : 'por descontar'}</small>}</td><td>{i.issueDate}</td><td>{i.dueDate}</td><td>{fmt(i.total)}</td>
             <td>{i.isReversed ? 'Anulada' : <>{!i.isAdvance && <button onClick={() => setNotesOf(i.id)}>Notas</button>}{can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'invoices', id: i.id, label: i.number }) }}>Anular</button>}</>}</td></tr>)}</tbody></table>}
 
+        {(detail.imports?.length ?? 0) > 0 && <table><thead><tr><th>DAM</th><th>Fecha</th><th>Costo en almacén</th><th>Tributos</th><th /></tr></thead>
+          <tbody>{detail.imports!.map((m) => <tr key={m.id}><td>{m.number}</td><td>{m.date}</td><td>{fmt(m.landedCost)}</td><td>{fmt(m.taxesPayable)}</td>
+            <td>{m.isReversed ? 'Anulada' : can(PurPerms.Reverse) && <button onClick={() => { reset(); setReason(''); setReversing({ what: 'imports', id: m.id, label: m.number }) }}>Anular</button>}</td></tr>)}</tbody></table>}
+        {detail.status === 'confirmed' && (detail.currencyCode ?? 'PEN') !== 'PEN' && hasStockPending && can(PurPerms.Bill) &&
+          <ImportForm key={detail.id} orderId={detail.id} currency={detail.currencyCode!} suppliers={suppliers.data.filter((s) => s.isActive)} onDone={() => reload(detail.id)} />}
         <Err msg={actionErr} />
         {reversing && <form onSubmit={submitReversal} style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
           <input placeholder={`Motivo (${reversing.label})`} value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={200} required style={{ flex: 1 }} />

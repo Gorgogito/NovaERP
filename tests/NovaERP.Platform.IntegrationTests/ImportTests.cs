@@ -1,0 +1,49 @@
+using System.Net;
+using System.Net.Http.Json;
+using NovaERP.Modules.MasterData.Contracts;
+using NovaERP.Modules.Platform.Contracts;
+using NovaERP.Modules.Purchasing.Contracts;
+using NovaERP.Modules.Treasury.Contracts;
+
+namespace NovaERP.Platform.IntegrationTests;
+
+public class ImportTests() : PurchasingTestBase("imports")
+{
+    private async Task<Guid> Partner(string docType, string? number, string name) =>
+        (await (await Admin.PostAsJsonAsync("/api/masterdata/partners", new SavePartnerRequest(false, true, docType, number, name, null, null, null, null, 0, 0m, "PEN", true, null))).Content.ReadFromJsonAsync<PartnerDto>())!.Id;
+
+    [RequiresPostgresFact]
+    public async Task La_DAM_ingresa_al_costo_puesto_en_almacen_y_deja_las_dos_deudas()
+    {
+        await Prepare();
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PutAsJsonAsync("/api/exchange-rates", new SaveExchangeRateRequest("USD", Today, 3.50m, 3.60m, "SBS"))).StatusCode);
+        var foreigner = await Partner("0", null, "Foreign Supplier Ltd");
+        var agent = await Partner("6", "20131312955", "Agente de Aduana SAC");
+        var created = await Admin.PostAsJsonAsync("/api/purchasing/orders", new SavePurchaseOrderRequest(foreigner, Today, null, null, [new PurchaseLineInput(Goods, Wh, 10, 10m, 0)], "USD"));
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var order = (await created.Content.ReadFromJsonAsync<PurchaseOrderDto>())!;
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync($"/api/purchasing/orders/{order.Id}/confirm", null)).StatusCode);
+
+        // FOB 100 USD, flete y seguro 20 USD, arancel 30, IGV 85.32, percepción 19.60
+        var res = await Admin.PostAsJsonAsync($"/api/purchasing/orders/{order.Id}/imports",
+            new ImportRequest("118", "123456", Today, agent, "INV-9", Today, 20m, 30m, 85.32m, 19.60m, null));
+        Assert.True(res.StatusCode == HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var after = (await res.Content.ReadFromJsonAsync<PurchaseOrderDto>())!;
+        var import = Assert.Single(after.Imports!);
+        Assert.Equal((462m, 134.92m), (import.LandedCost, import.TaxesPayable));          // 360 + 72 + 30
+        Assert.Equal("closed", after.Status);
+        Assert.Equal(462m, (await Stock())!.Value);
+        Assert.Equal((360m, 102m, 85.32m, 19.60m), (await Balance("601"), await Balance("609"), await Balance("40111"), await Balance("40113")));
+        Assert.Equal(-(432m + 134.92m), await Balance("4212"));
+        var payables = (await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=payable"))!;
+        Assert.Equal([("PEN", 134.92m), ("USD", 120m)], payables.Select(p => (p.CurrencyCode, p.Balance)).OrderBy(x => x.CurrencyCode));
+
+        // Sus piezas no se anulan sueltas; la importación entera sí.
+        var reason = new ReversePurchaseRequest("DAM errada");
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync($"/api/purchasing/receipts/{after.Receipts[0].Id}/reverse", reason)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Admin.PostAsJsonAsync($"/api/purchasing/invoices/{after.Invoices[0].Id}/reverse", reason)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsJsonAsync($"/api/purchasing/imports/{import.Id}/reverse", reason)).StatusCode);
+        Assert.Equal((0m, 0m), (await Balance("4212"), await Balance("40111")));
+        Assert.Empty((await Admin.GetFromJsonAsync<OpenItemDto[]>("/api/treasury/open-items?kind=payable"))!);
+    }
+}

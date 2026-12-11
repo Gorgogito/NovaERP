@@ -23,6 +23,7 @@ internal static partial class Endpoints
     {
         MapSupplierNotes(g);
         MapAdvances(g);
+        MapImports(g);
         MapExpenses(g);
         MapFreight(g);
         g.MapPost("/orders/{id:guid}/receipts", (Guid id, ReceiptRequest r, HttpContext ctx, ITenantDatabase db, IParameters pars, INumberSeries numbering, IInventoryPosting inventory, IJournalPosting journal, IAuditWriter audit, IExchangeRates rates) =>
@@ -38,6 +39,13 @@ internal static partial class Endpoints
             db.RunAsync(ctx, async c => Results.Ok(await Store.InvoicesAsync(c, null, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(PurchasingPermissions.Read);
         g.MapGet("/invoices/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => await Store.InvoiceDtoAsync(c, id, ctx.RequestAborted) is { } d ? Results.Ok(d) : Results.NotFound())).RequireAuthorization(PurchasingPermissions.Read);
+    }
+
+    private static async Task<bool> FromImportAsync(NpgsqlConnection c, NpgsqlTransaction tx, string column, Guid id, CancellationToken ct)
+    {
+        await using var q = new NpgsqlCommand($"select exists(select 1 from purchasing.imports where {column} = @id and reversed_at is null)", c, tx);
+        q.Parameters.AddWithValue("id", id);
+        return (bool)(await q.ExecuteScalarAsync(ct))!;
     }
 
     /// <summary>Cantidades a procesar: las pedidas en la solicitud, validadas contra lo pendiente, o todo lo pendiente.</summary>
@@ -290,6 +298,7 @@ internal static partial class Endpoints
         }
         var h = (await Store.OrderAsync(c, tx, orderId, true, ct))!;
         if (reversed) return Problem(409, "La recepción ya está revertida.");
+        if (await FromImportAsync(c, tx, "receipt_id", id, ct)) return Problem(409, "La recepción es de una importación: anule la importación.");
 
         // El flete ya está dentro del valor del stock de esta recepción.
         await using (var q = new NpgsqlCommand("""
@@ -344,6 +353,7 @@ internal static partial class Endpoints
         }
         var h = (await Store.OrderAsync(c, tx, orderId, true, ct))!;
         if (reversed) return Problem(409, "La factura ya está anulada.");
+        if (await FromImportAsync(c, tx, "invoice_id", id, ct)) return Problem(409, "La factura es de una importación: anule la importación.");
         if (await openItems.AppliedAsync(c, tx, id, ct) != 0) return Problem(409, "La factura tiene pagos aplicados: anule primero los pagos.");
         await using (var q = new NpgsqlCommand("select exists(select 1 from purchasing.advance_applications a join purchasing.invoices f on f.id = a.invoice_id where a.advance_invoice_id = @id and f.reversed_at is null)", c, tx))
         {

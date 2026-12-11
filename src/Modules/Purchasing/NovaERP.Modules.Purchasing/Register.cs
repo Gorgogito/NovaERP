@@ -12,7 +12,7 @@ internal sealed class PurchaseRegister : IPurchaseRegister
             select * from (
                 select i.id, i.doc_type_code, i.series, i.doc_number::text, i.issue_date, i.due_date, o.partner_doc_type, i.partner_doc_number, i.partner_name,
                        i.taxable, i.exempt, i.unaffected, i.igv, i.total, null::text, null::text, null::text, null::date, i.posting_date, i.currency_code, i.exchange_rate
-                from purchasing.invoices i join purchasing.orders o on o.id = i.order_id where i.reversed_at is null
+                from purchasing.invoices i join purchasing.orders o on o.id = i.order_id where i.reversed_at is null and i.doc_type_code <> '91'
                 union all
                 select n.id, n.doc_type_code, n.series, n.doc_number::text, n.issue_date, null, o.partner_doc_type, i.partner_doc_number, i.partner_name,
                        n.taxable, n.exempt, n.unaffected, n.igv, n.total, i.doc_type_code, i.series, i.doc_number::text, i.issue_date, n.posting_date, 'PEN', 1
@@ -21,6 +21,10 @@ internal sealed class PurchaseRegister : IPurchaseRegister
                 select e.id, e.doc_type_code, e.series, e.doc_number::text, e.issue_date, e.due_date, e.partner_doc_type, e.partner_doc_number, e.partner_name,
                        case when e.taxed then e.base else 0 end, 0, case when e.taxed then 0 else e.base end, e.igv, e.total, null, null, null, null, e.posting_date, 'PEN', 1
                 from purchasing.expenses e where e.reversed_at is null and e.doc_type_code in ('01', '14')
+                union all
+                select m.id, '50', m.customs_code, m.dam_number::text, m.date, null, '0', null, m.supplier_name,
+                       m.customs_value, 0, 0, m.igv, m.customs_value + m.igv, null, null, null, null, m.date, 'PEN', 1
+                from purchasing.imports m where m.reversed_at is null
             ) d(id, dt, series, num, issue, due, pdt, pdn, pname, taxable, exempt, unaffected, igv, total, mt, ms, mn, md, posting, currency, rate)
             where posting >= @from and posting < @to order by posting, series, num
             """, c);

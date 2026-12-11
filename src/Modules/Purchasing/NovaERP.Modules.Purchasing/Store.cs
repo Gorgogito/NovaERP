@@ -96,10 +96,17 @@ internal static class Store
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) receipts.Add(new(r.GetGuid(0), r.GetString(1), D(r, 2), S(r, 3), r.GetDecimal(4), r.GetBoolean(5), r.GetString(6), r.GetString(7)));
         }
+        var imports = new List<ImportSummary>();
+        await using (var cmd = new NpgsqlCommand("select id, customs_code, dam_number, date, landed_cost, duties + igv + perception, reversed_at is not null from purchasing.imports where order_id = @id order by created_at", c))
+        {
+            cmd.Parameters.AddWithValue("id", id);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) imports.Add(new(r.GetGuid(0), $"{r.GetString(1)}-{D(r, 3).Year}-{r.GetInt64(2)}", D(r, 3), r.GetDecimal(4), r.GetDecimal(5), r.GetBoolean(6)));
+        }
         return new(h.Id, h.Number, h.Status, h.PartnerId, h.PartnerName, h.PartnerDocType, h.PartnerDocNumber, h.IssueDate, h.ExpectedDate, h.Notes,
             h.Taxable, h.Exempt, h.Unaffected, h.Igv, h.Total, h.ApprovalRequestId,
             lines.Select(l => new PurchaseOrderLineDto(l.LineNo, l.ItemId, l.ItemCode, l.Description, l.Uom, l.WarehouseId, l.Kind, l.Qty, l.Price, l.Disc, l.Aff, l.Net, l.Received, l.Billed)).ToList(),
-            receipts, await InvoicesAsync(c, id, 200, ct), h.Currency);
+            receipts, await InvoicesAsync(c, id, 200, ct), h.Currency, imports);
     }
 
     public static async Task<PurchaseInvoiceDto?> InvoiceDtoAsync(NpgsqlConnection c, Guid id, CancellationToken ct)

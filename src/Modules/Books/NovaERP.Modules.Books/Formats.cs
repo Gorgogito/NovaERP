@@ -86,7 +86,7 @@ internal static class Formats
         return
         [
             ruc, Text(legalName, 1500), $"{year:0000}{month:00}", "", Date(d.IssueDate), d.DocType == "14" ? Date(d.DueDate) : "", d.DocType,
-            Text(d.Series, 20), "", Text(d.Number, 20), "", Text(d.PartyDocType, 1), Text(d.PartyDocNumber, 15), Text(d.PartyName, 1500),
+            Text(d.Series, 20), d.DocType == "50" ? d.IssueDate.Year.ToString(System.Globalization.CultureInfo.InvariantCulture) : "", Text(d.Number, 20), "", Text(d.PartyDocType, 1), Text(d.PartyDocNumber, 15), Text(d.PartyName, 1500),
             Amount(sign * d.Taxable), Amount(sign * d.Igv), "0.00", "0.00", "0.00", "0.00", Amount(sign * (d.Exempt + d.Unaffected)), "0.00", "0.00", "0.00",
             Amount(sign * d.Total), d.Currency, Rate(d), Date(d.ModifiedIssueDate), d.ModifiedDocType ?? "", Text(d.ModifiedSeries, 20), "", Text(d.ModifiedNumber, 20),
             "", "", "", "", "",

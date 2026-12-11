@@ -66,8 +66,14 @@ public sealed record ReceiptSummary(Guid Id, string Number, DateOnly Date, strin
 public sealed record PurchaseInvoiceSummary(Guid Id, string DocTypeCode, string Number, Guid PartnerId, string PartnerName, DateOnly IssueDate, DateOnly DueDate, decimal Total, bool IsReversed, bool IsAdvance = false, bool Applied = false, string CurrencyCode = "PEN");
 public sealed record PurchaseOrderDto(Guid Id, string Number, string Status, Guid PartnerId, string PartnerName, string PartnerDocType, string? PartnerDocNumber,
     DateOnly IssueDate, DateOnly? ExpectedDate, string? Notes, decimal Taxable, decimal Exempt, decimal Unaffected, decimal Igv, decimal Total, Guid? ApprovalRequestId,
-    IReadOnlyList<PurchaseOrderLineDto> Lines, IReadOnlyList<ReceiptSummary> Receipts, IReadOnlyList<PurchaseInvoiceSummary> Invoices, string CurrencyCode = "PEN");
+    IReadOnlyList<PurchaseOrderLineDto> Lines, IReadOnlyList<ReceiptSummary> Receipts, IReadOnlyList<PurchaseInvoiceSummary> Invoices, string CurrencyCode = "PEN", IReadOnlyList<ImportSummary>? Imports = null);
 public sealed record PurchaseOrderSummary(Guid Id, string Number, string Status, string PartnerName, DateOnly IssueDate, decimal Total, string CurrencyCode = "PEN");
+
+/// <summary>Declaración de importación. Flete y seguro en la moneda del proveedor (se le pagan a él); aranceles, IGV y percepción en soles (se pagan a CustomsPartnerId).</summary>
+/// <param name="Lines">null = toda la mercadería pendiente.</param>
+public sealed record ImportRequest(string CustomsCode, string DamNumber, DateOnly? Date, Guid CustomsPartnerId, string InvoiceNumber, DateOnly InvoiceDate,
+    decimal FreightInsurance, decimal Duties, decimal Igv, decimal Perception, IReadOnlyList<QuantityInput>? Lines);
+public sealed record ImportSummary(Guid Id, string Number, DateOnly Date, decimal LandedCost, decimal TaxesPayable, bool IsReversed);
 
 public sealed record QuantityInput(int LineNo, decimal Quantity);
 /// <param name="Lines">null = todo lo pendiente.</param>
