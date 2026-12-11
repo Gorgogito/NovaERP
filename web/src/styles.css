@@ -7,3 +7,14 @@
 
 /* Sin esto la tabla encoge la columna y la etiqueta sale cortada. */
 .mantine-Badge-label { overflow: visible; }
+
+/* En pantallas angostas, cada línea de un documento se apila en una tarjeta en vez de desplazarse en horizontal. */
+@media (max-width: 767px) {
+  .lines-wrap * { min-width: 0 !important; }
+  .lines-stack thead { display: none; }
+  .lines-stack, .lines-stack tbody, .lines-stack tr, .lines-stack td { display: block; width: 100% !important; }
+  .lines-stack tr { border: 1px solid var(--mantine-color-default-border); border-radius: var(--mantine-radius-md); padding: 8px 12px; margin-bottom: 12px; }
+  .lines-stack td { border: 0 !important; padding: 4px 0 !important; text-align: left !important; }
+  .lines-stack td[data-label]::before { content: attr(data-label); display: block; font-size: var(--mantine-font-size-xs); color: var(--mantine-color-dimmed); }
+  .lines-stack td.num { text-align: right !important; }
+}

@@ -96,8 +96,8 @@ function Form({ order }: { order: OrderDto | null }) {
           </SimpleGrid>
         </Card>
         <Card>
-          <Table.ScrollContainer minWidth={820}>
-            <Table highlightOnHover={false} verticalSpacing="xs">
+          <Table.ScrollContainer minWidth={820} className="lines-wrap">
+            <Table highlightOnHover={false} verticalSpacing="xs" className="lines-stack">
               <Table.Thead><Table.Tr>
                 <Table.Th miw={240}>Artículo</Table.Th><Table.Th w={140}>Almacén</Table.Th><Table.Th w={110}>Cantidad</Table.Th>
                 <Table.Th w={140}>Precio sin IGV</Table.Th><Table.Th w={100}>Desc. %</Table.Th><Table.Th w={130} className="num">Importe</Table.Th><Table.Th w={40} />
@@ -106,17 +106,17 @@ function Form({ order }: { order: OrderDto | null }) {
                 {lines.map((l, n) => {
                   const e = tried ? errors(l) : null
                   return <Table.Tr key={l.key} style={{ verticalAlign: 'top' }}>
-                    <Table.Td><RecordSelect aria-label={`Artículo, línea ${n + 1}`} placeholder="Buscar artículo…" path="/api/masterdata/items?active=true&use=sale" records={items} format={itemLabel} value={l.itemId || null} error={e?.item}
+                    <Table.Td data-label="Artículo"><RecordSelect aria-label={`Artículo, línea ${n + 1}`} placeholder="Buscar artículo…" path="/api/masterdata/items?active=true&use=sale" records={items} format={itemLabel} value={l.itemId || null} error={e?.item}
                       onChange={(v, item) => set(l.key, { itemId: v ?? '', unitPrice: currency === 'PEN' ? item?.listPrice ?? '' : '' })} /></Table.Td>
-                    <Table.Td>{itemOf(l.itemId)?.kind === 'inventory'
+                    <Table.Td data-label="Almacén">{itemOf(l.itemId)?.kind === 'inventory'
                       ? <Select aria-label={`Almacén, línea ${n + 1}`} value={l.warehouseId || null} error={e?.warehouse} onChange={(v) => set(l.key, { warehouseId: v ?? '' })}
                           data={(warehouses.data ?? []).filter((w) => w.isActive).map((w) => ({ value: w.id, label: w.code }))} />
                       : <Text size="sm" c="dimmed" pt={8}>—</Text>}</Table.Td>
-                    <Table.Td><NumberInput aria-label={`Cantidad, línea ${n + 1}`} value={l.quantity} onChange={(v) => set(l.key, { quantity: v })} min={0} decimalScale={4} hideControls error={e?.quantity} /></Table.Td>
-                    <Table.Td><NumberInput aria-label={`Precio, línea ${n + 1}`} value={l.unitPrice} onChange={(v) => set(l.key, { unitPrice: v })} min={0} decimalScale={4} thousandSeparator="," hideControls
+                    <Table.Td data-label="Cantidad"><NumberInput aria-label={`Cantidad, línea ${n + 1}`} value={l.quantity} onChange={(v) => set(l.key, { quantity: v })} min={0} decimalScale={4} hideControls error={e?.quantity} /></Table.Td>
+                    <Table.Td data-label="Precio sin IGV"><NumberInput aria-label={`Precio, línea ${n + 1}`} value={l.unitPrice} onChange={(v) => set(l.key, { unitPrice: v })} min={0} decimalScale={4} thousandSeparator="," hideControls
                       placeholder={currency === 'PEN' ? 'De lista' : currency} error={e?.price} /></Table.Td>
-                    <Table.Td><NumberInput aria-label={`Descuento, línea ${n + 1}`} value={l.discountPct} onChange={(v) => set(l.key, { discountPct: v })} min={0} max={100} decimalScale={2} hideControls /></Table.Td>
-                    <Table.Td className="num"><Text size="sm" pt={8}>{money(amount(l), currency)}</Text></Table.Td>
+                    <Table.Td data-label="Descuento %"><NumberInput aria-label={`Descuento, línea ${n + 1}`} value={l.discountPct} onChange={(v) => set(l.key, { discountPct: v })} min={0} max={100} decimalScale={2} hideControls /></Table.Td>
+                    <Table.Td data-label="Importe" className="num"><Text size="sm" pt={8}>{money(amount(l), currency)}</Text></Table.Td>
                     <Table.Td><ActionIcon variant="subtle" color="red" mt={6} disabled={lines.length === 1} onClick={() => setLines(lines.filter((x) => x.key !== l.key))} aria-label={`Quitar línea ${n + 1}`}><IconTrash size={16} /></ActionIcon></Table.Td>
                   </Table.Tr>
                 })}

@@ -172,6 +172,7 @@ function ImportPerceptionModal({ onClose }: { onClose: () => void }) {
         onClose()
       }) }}>
         <Stack>
+          <Text size="sm" c="dimmed">Solo para una DAM que no está registrada en Compras. Si lo está, su percepción ya va en la deuda de aduana: páguela desde Pendientes.</Text>
           <TextInput label="Número de DAM" value={damNumber} onChange={(e) => setDamNumber(e.currentTarget.value)} minLength={3} maxLength={40} required data-autofocus />
           <NumberInput label="Percepción pagada" value={amount} onChange={setAmount} min={0} decimalScale={2} thousandSeparator="," hideControls required />
           <Select label="Caja o banco" value={accountId} onChange={setAccountId} data={options} required />
