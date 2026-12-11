@@ -47,18 +47,20 @@ internal static class Store
         return p with { Contacts = contacts };
     }
 
-    public static async Task<IReadOnlyList<PartnerSummary>> ListPartnersAsync(NpgsqlConnection c, string? q, string? role, string? after, int take, CancellationToken ct)
+    public static async Task<IReadOnlyList<PartnerSummary>> ListPartnersAsync(NpgsqlConnection c, string? q, string? role, string? after, int take, bool? active, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
             select id, code, doc_type, doc_number, legal_name, is_customer, is_supplier, is_active from masterdata.partners
             where (@q::text is null or lower(legal_name) like '%' || lower(@q::text) || '%' or lower(coalesce(trade_name, '')) like '%' || lower(@q::text) || '%'
                    or doc_number like @q::text || '%' or code like upper(@q::text) || '%')
               and (@role::text is null or (@role::text = 'customer' and is_customer) or (@role::text = 'supplier' and is_supplier))
+              and (@active::boolean is null or is_active = @active::boolean)
               and (@after::text is null or code > @after::text)
             order by code limit @take
             """, c);
         cmd.Parameters.AddWithValue("q", (object?)Like(q) ?? DBNull.Value);
         cmd.Parameters.AddWithValue("role", (object?)role ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("active", (object?)active ?? DBNull.Value);
         cmd.Parameters.AddWithValue("after", (object?)after ?? DBNull.Value);
         cmd.Parameters.AddWithValue("take", Math.Clamp(take, 1, 200));
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -131,16 +133,19 @@ internal static class Store
         return await r.ReadAsync(ct) ? ReadItem(r) : null;
     }
 
-    public static async Task<IReadOnlyList<ItemDto>> ListItemsAsync(NpgsqlConnection c, string? q, string? kind, string? after, int take, CancellationToken ct)
+    public static async Task<IReadOnlyList<ItemDto>> ListItemsAsync(NpgsqlConnection c, string? q, string? kind, string? after, int take, bool? active, string? use, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand($"""
             select {ICols} from masterdata.items
             where (@q::text is null or lower(name) like '%' || lower(@q::text) || '%' or code like upper(@q::text) || '%')
               and (@k::text is null or kind = @k::text) and (@after::text is null or code > @after::text)
+              and (@active::boolean is null or is_active = @active::boolean)
+              and (@use::text is null or (@use::text = 'sale' and is_sold) or (@use::text = 'purchase' and is_purchased))
             order by code limit @take
             """, c);
         cmd.Parameters.AddWithValue("q", (object?)Like(q) ?? DBNull.Value); cmd.Parameters.AddWithValue("k", (object?)kind ?? DBNull.Value);
         cmd.Parameters.AddWithValue("after", (object?)after ?? DBNull.Value); cmd.Parameters.AddWithValue("take", Math.Clamp(take, 1, 200));
+        cmd.Parameters.AddWithValue("active", (object?)active ?? DBNull.Value); cmd.Parameters.AddWithValue("use", (object?)use ?? DBNull.Value);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         var l = new List<ItemDto>();
         while (await r.ReadAsync(ct)) l.Add(ReadItem(r));

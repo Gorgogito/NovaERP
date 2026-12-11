@@ -9,6 +9,8 @@ import { useSession } from '../../session'
 import PageHeader from '../../ui/PageHeader'
 import { useAction, useFetch } from '../../ui/hooks'
 import { money } from '../../ui/format'
+import RecordSelect from '../../ui/RecordSelect'
+import { itemLabel, partnerLabel, useRecords } from '../../ui/records'
 import { ORDER_TYPE } from './labels'
 
 interface Line { key: number; itemId: string; warehouseId: string; quantity: number | string; unitPrice: number | string; discountPct: number | string }
@@ -29,8 +31,6 @@ function Form({ order }: { order: OrderDto | null }) {
   const { api } = useSession()
   const navigate = useNavigate()
   const { busy, run } = useAction()
-  const customers = useFetch<PartnerSummary[]>('/api/masterdata/partners?role=customer&take=200')
-  const items = useFetch<ItemDto[]>('/api/masterdata/items?take=200')
   const warehouses = useFetch<WarehouseDto[]>('/api/inventory/warehouses')
   const setup = useFetch<SetupStatus>('/api/sales/setup')
 
@@ -44,9 +44,10 @@ function Form({ order }: { order: OrderDto | null }) {
     : [blank()])
   const [tried, setTried] = useState(false)
 
-  const itemOf = (id: string) => items.data?.find((x) => x.id === id)
+  const customers = useRecords<PartnerSummary>('/api/masterdata/partners', [partnerId])
+  const items = useRecords<ItemDto>('/api/masterdata/items', lines.map((l) => l.itemId))
+  const itemOf = items.get
   const set = (key: number, p: Partial<Line>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...p } : l)))
-  const sellable = (items.data ?? []).filter((x) => x.isActive && x.isSold).map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))
 
   // Vista previa: el cálculo oficial lo hace el servidor al guardar.
   const igvRate = Number(setup.data?.items.find((i) => i.key === 'tax.igv_rate')?.currentValue ?? 0)
@@ -64,7 +65,8 @@ function Form({ order }: { order: OrderDto | null }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault(); setTried(true)
-    if (invalid) return
+    // Sin los datos del artículo no se sabe si lleva almacén.
+    if (invalid || items.loading) return
     void run(async () => {
       const body = { docType, partnerId, issueDate: day, validUntil: order?.validUntil ?? null, currencyCode: currency, notes: notes.trim() || null, lines: lines.map((l) => ({
         itemId: l.itemId, warehouseId: itemOf(l.itemId)?.kind === 'inventory' ? l.warehouseId : null, quantity: Number(l.quantity),
@@ -86,8 +88,8 @@ function Form({ order }: { order: OrderDto | null }) {
               <Text size="sm" fw={500} mb={4}>Tipo</Text>
               <SegmentedControl value={docType} onChange={setDocType} disabled={!!order} data={Object.entries(ORDER_TYPE).map(([value, label]) => ({ value, label }))} fullWidth />
             </div>
-            <Select label="Cliente" placeholder="Buscar cliente…" searchable required value={partnerId} onChange={setPartnerId} nothingFoundMessage="Sin coincidencias"
-              error={tried && !partnerId ? 'Elija el cliente' : null} data={(customers.data ?? []).filter((p) => p.isActive).map((p) => ({ value: p.id, label: p.docNumber ? `${p.legalName} · ${p.docNumber}` : p.legalName }))} />
+            <RecordSelect label="Cliente" placeholder="Buscar cliente…" required path="/api/masterdata/partners?role=customer&active=true" records={customers} format={partnerLabel} value={partnerId} onChange={setPartnerId}
+              error={tried && !partnerId ? 'Elija el cliente' : null} />
             <DateInput label="Fecha" required value={day} onChange={setDay} valueFormat="DD/MM/YYYY" error={tried && !day ? 'Indique la fecha' : null} />
             <Select label="Moneda" value={currency} allowDeselect={false} data={Object.entries(CURRENCIES).map(([value, label]) => ({ value, label }))}
               onChange={(v) => { if (!v) return; setCurrency(v); if (v !== currency) setLines(lines.map((l) => ({ ...l, unitPrice: v === 'PEN' ? itemOf(l.itemId)?.listPrice ?? '' : '' }))) }} />
@@ -104,8 +106,8 @@ function Form({ order }: { order: OrderDto | null }) {
                 {lines.map((l, n) => {
                   const e = tried ? errors(l) : null
                   return <Table.Tr key={l.key} style={{ verticalAlign: 'top' }}>
-                    <Table.Td><Select aria-label={`Artículo, línea ${n + 1}`} placeholder="Buscar artículo…" searchable value={l.itemId || null} data={sellable} error={e?.item} nothingFoundMessage="Sin coincidencias"
-                      onChange={(v) => set(l.key, { itemId: v ?? '', unitPrice: currency === 'PEN' ? itemOf(v ?? '')?.listPrice ?? '' : '' })} /></Table.Td>
+                    <Table.Td><RecordSelect aria-label={`Artículo, línea ${n + 1}`} placeholder="Buscar artículo…" path="/api/masterdata/items?active=true&use=sale" records={items} format={itemLabel} value={l.itemId || null} error={e?.item}
+                      onChange={(v, item) => set(l.key, { itemId: v ?? '', unitPrice: currency === 'PEN' ? item?.listPrice ?? '' : '' })} /></Table.Td>
                     <Table.Td>{itemOf(l.itemId)?.kind === 'inventory'
                       ? <Select aria-label={`Almacén, línea ${n + 1}`} value={l.warehouseId || null} error={e?.warehouse} onChange={(v) => set(l.key, { warehouseId: v ?? '' })}
                           data={(warehouses.data ?? []).filter((w) => w.isActive).map((w) => ({ value: w.id, label: w.code }))} />
@@ -134,7 +136,7 @@ function Form({ order }: { order: OrderDto | null }) {
         <Card><Textarea label="Notas" placeholder="Opcional" value={notes} onChange={(e) => setNotes(e.currentTarget.value)} autosize minRows={2} maxLength={1000} /></Card>
         <Group justify="flex-end">
           <Button variant="default" component={Link} to={order ? `/ventas/pedidos/${order.id}` : '/ventas'}>Cancelar</Button>
-          <Button type="submit" loading={busy}>{order ? 'Guardar cambios' : 'Guardar borrador'}</Button>
+          <Button type="submit" loading={busy || items.loading}>{order ? 'Guardar cambios' : 'Guardar borrador'}</Button>
         </Group>
       </Stack>
     </form>

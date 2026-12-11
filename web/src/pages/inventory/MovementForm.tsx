@@ -8,6 +8,8 @@ import { todayPe } from '../../dates'
 import { useSession } from '../../session'
 import PageHeader from '../../ui/PageHeader'
 import { useAction, useFetch } from '../../ui/hooks'
+import RecordSelect from '../../ui/RecordSelect'
+import { itemLabel, useRecords } from '../../ui/records'
 import { quantity } from './labels'
 
 interface Line { key: number; itemId: string; warehouseId: string; toWarehouseId: string; quantity: number | string; unitCost: number | string }
@@ -18,7 +20,6 @@ export default function MovementForm() {
   const { api } = useSession()
   const navigate = useNavigate()
   const { busy, run } = useAction()
-  const items = useFetch<ItemDto[]>('/api/masterdata/items?kind=inventory&take=200')
   const warehouses = useFetch<WarehouseDto[]>('/api/inventory/warehouses')
   const stock = useFetch<StockRow[]>('/api/inventory/stock')
   const [kind, setKind] = useState('receipt')
@@ -26,6 +27,7 @@ export default function MovementForm() {
   const [reason, setReason] = useState('')
   const [lines, setLines] = useState<Line[]>([blank()])
   const [tried, setTried] = useState(false)
+  const items = useRecords<ItemDto>('/api/masterdata/items', lines.map((l) => l.itemId))
 
   const needsCost = kind === 'receipt' || kind === 'adjustment_in'
   const isTransfer = kind === 'transfer'
@@ -77,8 +79,8 @@ export default function MovementForm() {
               <Table.Tbody>{lines.map((l, n) => {
                 const e = tried ? errors(l) : null
                 return <Table.Tr key={l.key} style={{ verticalAlign: 'top' }}>
-                  <Table.Td><Select aria-label={`Artículo, línea ${n + 1}`} placeholder="Buscar artículo…" searchable value={l.itemId || null} error={e?.item} nothingFoundMessage="Sin coincidencias"
-                    data={(items.data ?? []).filter((x) => x.isActive).map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))} onChange={(v) => set(l.key, { itemId: v ?? '' })} /></Table.Td>
+                  <Table.Td><RecordSelect aria-label={`Artículo, línea ${n + 1}`} placeholder="Buscar artículo…" path="/api/masterdata/items?kind=inventory&active=true" records={items} format={itemLabel} value={l.itemId || null} error={e?.item}
+                    onChange={(v) => set(l.key, { itemId: v ?? '' })} /></Table.Td>
                   <Table.Td><Select aria-label={`${isTransfer ? 'Origen' : 'Almacén'}, línea ${n + 1}`} value={l.warehouseId || null} error={e?.warehouse} data={activeWarehouses} onChange={(v) => set(l.key, { warehouseId: v ?? '' })} /></Table.Td>
                   {isTransfer && <Table.Td><Select aria-label={`Destino, línea ${n + 1}`} value={l.toWarehouseId || null} error={e?.to} data={activeWarehouses.filter((w) => w.value !== l.warehouseId)} onChange={(v) => set(l.key, { toWarehouseId: v ?? '' })} /></Table.Td>}
                   <Table.Td>

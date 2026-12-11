@@ -5,7 +5,9 @@ import type { PartnerSummary, PurchaseOrderDto } from '../../api/types'
 import { todayPe } from '../../dates'
 import { useSession } from '../../session'
 import { DETRACTION_OPTIONS } from '../../ui/detraction'
-import { useAction, useFetch } from '../../ui/hooks'
+import { useAction } from '../../ui/hooks'
+import RecordSelect from '../../ui/RecordSelect'
+import { partnerLabel, useRecords } from '../../ui/records'
 import { toBill, toReceive, type OrderLine } from './pending'
 import { SUPPLIER_DOC } from './labels'
 
@@ -122,10 +124,10 @@ const DAM = { customsCode: '118', damNumber: '', invoiceNumber: '' }
 export function ImportModal({ order, onDone, onClose }: Props) {
   const { api } = useSession()
   const { busy, run } = useAction()
-  const suppliers = useFetch<PartnerSummary[]>('/api/masterdata/partners?role=supplier&take=200')
   const [head, setHead] = useState(DAM)
   const [invoiceDate, setInvoiceDate] = useState<string | null>(null)
   const [payee, setPayee] = useState<string | null>(null)
+  const suppliers = useRecords<PartnerSummary>('/api/masterdata/partners', [payee])
   const [amounts, setAmounts] = useState<Record<string, number | string>>({})
   const amount = (k: string, label: string) => <NumberInput label={label} value={amounts[k] ?? ''} onChange={(v) => setAmounts({ ...amounts, [k]: v })} min={0} decimalScale={2} thousandSeparator="," hideControls />
   const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => {
@@ -147,7 +149,7 @@ export function ImportModal({ order, onDone, onClose }: Props) {
           {amount('igv', 'IGV de aduana (soles)')}
           {amount('perception', 'Percepción (soles)')}
         </SimpleGrid>
-        <Select label="Tributos a pagar a" searchable required value={payee} onChange={setPayee} data={(suppliers.data ?? []).filter((s) => s.isActive).map((s) => ({ value: s.id, label: s.legalName }))} />
+        <RecordSelect label="Tributos a pagar a" required path="/api/masterdata/partners?role=supplier&active=true" records={suppliers} format={partnerLabel} value={payee} onChange={setPayee} />
         <Text size="sm" c="dimmed">Ingresa toda la mercadería pendiente al costo en soles (FOB, flete, seguro y aranceles) al tipo de cambio venta del día.</Text>
         <Footer busy={busy} onClose={onClose} label="Registrar importación" />
       </Stack></form>

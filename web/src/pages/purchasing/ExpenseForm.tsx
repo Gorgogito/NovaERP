@@ -8,6 +8,8 @@ import { useSession } from '../../session'
 import PageHeader from '../../ui/PageHeader'
 import { DETRACTION_OPTIONS } from '../../ui/detraction'
 import { useAction, useFetch } from '../../ui/hooks'
+import RecordSelect from '../../ui/RecordSelect'
+import { partnerLabel, useRecords } from '../../ui/records'
 import { date, money } from '../../ui/format'
 import { EXPENSE_DOC } from './labels'
 
@@ -16,11 +18,11 @@ export default function ExpenseForm() {
   const { api } = useSession()
   const navigate = useNavigate()
   const { busy, run } = useAction()
-  const suppliers = useFetch<PartnerSummary[]>('/api/masterdata/partners?role=supplier&take=200')
   const accounts = useFetch<AccountDto[]>('/api/accounting/accounts?onlyActive=true')
   const receipts = useFetch<AllocatableReceipt[]>('/api/purchasing/receipts')
 
   const [partnerId, setPartnerId] = useState<string | null>(null)
+  const suppliers = useRecords<PartnerSummary>('/api/masterdata/partners', [partnerId])
   const [type, setType] = useState('01')
   const [series, setSeries] = useState('')
   const [number, setNumber] = useState('')
@@ -63,8 +65,7 @@ export default function ExpenseForm() {
         {suppliers.err && <Alert color="red">{suppliers.err}</Alert>}
         <Card>
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <Select label="Proveedor" placeholder="Buscar proveedor…" searchable required value={partnerId} onChange={setPartnerId} error={missing(!partnerId, 'Elija el proveedor')}
-              data={(suppliers.data ?? []).filter((p) => p.isActive).map((p) => ({ value: p.id, label: p.docNumber ? `${p.legalName} · ${p.docNumber}` : p.legalName }))} />
+            <RecordSelect label="Proveedor" placeholder="Buscar proveedor…" required path="/api/masterdata/partners?role=supplier&active=true" records={suppliers} format={partnerLabel} value={partnerId} onChange={setPartnerId} error={missing(!partnerId, 'Elija el proveedor')} />
             <Select label="Tipo de comprobante" value={type} allowDeselect={false} onChange={(v) => v && setType(v)} data={Object.entries(EXPENSE_DOC).map(([value, label]) => ({ value, label }))} />
             <TextInput label="Serie" value={series} onChange={(e) => setSeries(e.currentTarget.value.toUpperCase())} maxLength={4} required error={missing(!series, 'Indique la serie')} />
             <TextInput label="Número" inputMode="numeric" value={number} onChange={(e) => setNumber(e.currentTarget.value)} maxLength={8} required error={missing(!number, 'Indique el número')} />

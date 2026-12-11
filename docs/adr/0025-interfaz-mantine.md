@@ -19,3 +19,5 @@ confirmación con `modals` antes de algo que no se puede deshacer. Al terminar, 
 - El paquete web ronda 950 kB (275 kB comprimido); si crece, cargar las pantallas bajo demanda.
 - En celular, las líneas del documento se desplazan en horizontal.
 - Las fechas escritas a mano dependen de `dayjs.extend(customParseFormat)` en `main.tsx`; sin él se leen como mes/día.
+
+Los desplegables de artículos y socios usan `ui/RecordSelect`: buscan en el servidor mientras se escribe (30 resultados por consulta), para no depender del tope de 200 registros de las listas.

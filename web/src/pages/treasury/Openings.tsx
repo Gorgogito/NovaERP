@@ -8,6 +8,8 @@ import DataTable, { type Column } from '../../ui/DataTable'
 import PageHeader from '../../ui/PageHeader'
 import ReasonModal from '../../ui/ReasonModal'
 import { useAction, useFetch } from '../../ui/hooks'
+import RecordSelect from '../../ui/RecordSelect'
+import { partnerLabel, useRecords } from '../../ui/records'
 import { date, money } from '../../ui/format'
 import { RecordBadge } from '../purchasing/labels'
 
@@ -20,8 +22,6 @@ export default function Openings() {
   const { busy, run } = useAction()
   const openings = useFetch<OpeningDto[]>('/api/treasury/openings')
   const accounts = useFetch<CashAccountDto[]>('/api/treasury/accounts')
-  const customers = useFetch<PartnerSummary[]>('/api/masterdata/partners?role=customer&take=200')
-  const suppliers = useFetch<PartnerSummary[]>('/api/masterdata/partners?role=supplier&take=200')
   const [day, setDay] = useState<string | null>(todayPe())
   const [doc, setDoc] = useState(emptyDoc)
   const [issued, setIssued] = useState<string | null>(null)
@@ -30,12 +30,12 @@ export default function Openings() {
   const [bank, setBank] = useState<{ accountId: string | null; amount: number | string }>({ accountId: null, amount: '' })
   const [voiding, setVoiding] = useState<OpeningDto | null>(null)
   const set = (p: Partial<typeof emptyDoc>) => setDoc((d) => ({ ...d, ...p }))
+  const partners = useRecords<PartnerSummary>('/api/masterdata/partners', [doc.partnerId])
   // La cuenta propuesta es la que la empresa configuró en ventas o en compras (depende de su plan de cuentas).
   const sales = useFetch<SetupStatus>(can(SalesPerms.Read) ? '/api/sales/setup' : null)
   const purchases = useFetch<SetupStatus>(can(PurPerms.Read) ? '/api/purchasing/setup' : null)
   const configured = (setup: SetupStatus | null, key: string) => setup?.items.find((i) => i.key === key)?.currentValue
   const accountCode = doc.accountCode || (doc.kind === 'receivable' ? configured(sales.data, 'sales.account.receivable') ?? '1212' : configured(purchases.data, 'purchase.account.payable') ?? '4212')
-  const partners = (doc.kind === 'receivable' ? customers.data : suppliers.data) ?? []
 
   const post = (path: string, body: unknown, done: string, after: () => void) => void run(async () => {
     await api.request(path, { method: 'POST', body }); after(); await openings.reload()
@@ -71,7 +71,7 @@ export default function Openings() {
               <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
                 <Select label="Tipo de saldo" value={doc.kind} allowDeselect={false} data={[{ value: 'receivable', label: 'Por cobrar' }, { value: 'payable', label: 'Por pagar' }]}
                   onChange={(v) => v && set({ kind: v, partnerId: '', accountCode: '' })} />
-                <Select label="Tercero" searchable required value={doc.partnerId || null} onChange={(v) => set({ partnerId: v ?? '' })} data={partners.filter((p) => p.isActive).map((p) => ({ value: p.id, label: p.legalName }))} />
+                <RecordSelect key={doc.kind} label="Tercero" required path={`/api/masterdata/partners?role=${doc.kind === 'receivable' ? 'customer' : 'supplier'}&active=true`} records={partners} format={partnerLabel} value={doc.partnerId || null} onChange={(v) => set({ partnerId: v ?? '' })} />
                 <Select label="Comprobante" value={doc.docType} allowDeselect={false} onChange={(v) => v && set({ docType: v })}
                   data={[{ value: '01', label: 'Factura' }, { value: '03', label: 'Boleta' }, { value: '02', label: 'Recibo por honorarios' }, { value: '00', label: 'Otro' }]} />
                 <TextInput label="Serie y número" value={doc.number} onChange={(e) => set({ number: e.currentTarget.value.toUpperCase() })} maxLength={30} required />

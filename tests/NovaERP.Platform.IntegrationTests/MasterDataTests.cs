@@ -117,6 +117,23 @@ public class MasterDataApiTests() : TenantApiTestBase("mdata")
     }
 
     [RequiresPostgresFact]
+    public async Task Los_selectores_filtran_activos_y_uso_antes_de_recortar()
+    {
+        await Admin.PostAsJsonAsync("/api/masterdata/items", Item("A-1") with { IsActive = false });
+        await Admin.PostAsJsonAsync("/api/masterdata/items", Item("A-2") with { IsSold = false });
+        await Admin.PostAsJsonAsync("/api/masterdata/items", Item("A-3") with { IsPurchased = false });
+        async Task<string[]> Codes(string query) => [.. (await Admin.GetFromJsonAsync<ItemDto[]>($"/api/masterdata/items?{query}"))!.Select(i => i.Code)];
+        Assert.Equal(["A-3"], await Codes("active=true&use=sale&take=1"));
+        Assert.Equal(["A-2"], await Codes("active=true&use=purchase&take=1"));
+        Assert.Equal(3, (await Codes("")).Length);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.GetAsync("/api/masterdata/items?use=otro")).StatusCode);
+
+        await Admin.PostAsJsonAsync("/api/masterdata/partners", Partner() with { IsActive = false });
+        await Admin.PostAsJsonAsync("/api/masterdata/partners", Partner("20100070970", "Activa SAC"));
+        Assert.Equal("Activa SAC", (await Admin.GetFromJsonAsync<PartnerSummary[]>("/api/masterdata/partners?role=customer&active=true&take=1"))!.Single().LegalName);
+    }
+
+    [RequiresPostgresFact]
     public async Task Editar_conserva_los_valores_de_campos_desactivados()
     {
         await Admin.PostAsJsonAsync("/api/udf", new CreateUdfRequest("md.partner", "zona", "Zona", "text", false, null, false, 0));

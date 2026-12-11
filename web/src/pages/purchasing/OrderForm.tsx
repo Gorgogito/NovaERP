@@ -9,6 +9,8 @@ import { useSession } from '../../session'
 import PageHeader from '../../ui/PageHeader'
 import { useAction, useFetch } from '../../ui/hooks'
 import { money } from '../../ui/format'
+import RecordSelect from '../../ui/RecordSelect'
+import { itemLabel, partnerLabel, useRecords } from '../../ui/records'
 
 interface Line { key: number; itemId: string; warehouseId: string; quantity: number | string; unitPrice: number | string; discountPct: number | string }
 let nextKey = 0
@@ -28,8 +30,6 @@ function Form({ order }: { order: PurchaseOrderDto | null }) {
   const { api } = useSession()
   const navigate = useNavigate()
   const { busy, run } = useAction()
-  const suppliers = useFetch<PartnerSummary[]>('/api/masterdata/partners?role=supplier&take=200')
-  const items = useFetch<ItemDto[]>('/api/masterdata/items?take=200')
   const warehouses = useFetch<WarehouseDto[]>('/api/inventory/warehouses')
   const setup = useFetch<SetupStatus>('/api/purchasing/setup')
 
@@ -43,12 +43,13 @@ function Form({ order }: { order: PurchaseOrderDto | null }) {
     : [blank()])
   const [tried, setTried] = useState(false)
 
-  const itemOf = (id: string) => items.data?.find((x) => x.id === id)
+  const suppliers = useRecords<PartnerSummary>('/api/masterdata/partners', [partnerId])
+  const items = useRecords<ItemDto>('/api/masterdata/items', lines.map((l) => l.itemId))
+  const itemOf = items.get
   const set = (key: number, p: Partial<Line>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...p } : l)))
-  const purchasable = (items.data ?? []).filter((x) => x.isActive && x.isPurchased).map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))
 
   // Vista previa: el cálculo oficial lo hace el servidor al guardar. Un proveedor del exterior no factura IGV.
-  const abroad = currency !== 'PEN' && !!partnerId && suppliers.data?.find((p) => p.id === partnerId)?.docType !== '6'
+  const abroad = currency !== 'PEN' && !!partnerId && suppliers.get(partnerId)?.docType !== '6'
   const igvRate = Number(setup.data?.items.find((i) => i.key === 'tax.igv_rate')?.currentValue ?? 0)
   const amount = (l: Line) => round2((Number(l.quantity) || 0) * (Number(l.unitPrice) || 0) * (1 - (Number(l.discountPct) || 0) / 100))
   const subtotal = lines.reduce((s, l) => s + amount(l), 0)
@@ -65,7 +66,8 @@ function Form({ order }: { order: PurchaseOrderDto | null }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault(); setTried(true)
-    if (invalid) return
+    // Sin los datos del artículo no se sabe si lleva almacén.
+    if (invalid || items.loading) return
     void run(async () => {
       const body = { partnerId, issueDate: day, expectedDate: expected, currencyCode: currency, notes: notes.trim() || null, lines: lines.map((l) => ({
         itemId: l.itemId, warehouseId: itemOf(l.itemId)?.kind === 'inventory' ? l.warehouseId : null, quantity: Number(l.quantity),
@@ -84,8 +86,8 @@ function Form({ order }: { order: PurchaseOrderDto | null }) {
         {loadError && <Alert color="red">{loadError}</Alert>}
         <Card>
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
-            <Select label="Proveedor" placeholder="Buscar proveedor…" searchable required value={partnerId} onChange={setPartnerId} nothingFoundMessage="Sin coincidencias"
-              error={tried && !partnerId ? 'Elija el proveedor' : null} data={(suppliers.data ?? []).filter((p) => p.isActive).map((p) => ({ value: p.id, label: p.docNumber ? `${p.legalName} · ${p.docNumber}` : p.legalName }))} />
+            <RecordSelect label="Proveedor" placeholder="Buscar proveedor…" required path="/api/masterdata/partners?role=supplier&active=true" records={suppliers} format={partnerLabel} value={partnerId} onChange={setPartnerId}
+              error={tried && !partnerId ? 'Elija el proveedor' : null} />
             <DateInput label="Fecha" required value={day} onChange={setDay} maxDate={todayPe()} valueFormat="DD/MM/YYYY" error={tried && !day ? 'Indique la fecha' : null} />
             <DateInput label="Entrega esperada" clearable value={expected} onChange={setExpected} valueFormat="DD/MM/YYYY" error={lateExpected ? 'No puede ser anterior a la orden' : null} />
             <Select label="Moneda" value={currency} allowDeselect={false} data={Object.entries(CURRENCIES).map(([value, label]) => ({ value, label }))} onChange={(v) => v && setCurrency(v)} />
@@ -103,7 +105,7 @@ function Form({ order }: { order: PurchaseOrderDto | null }) {
                 {lines.map((l, n) => {
                   const e = tried ? errors(l) : null
                   return <Table.Tr key={l.key} style={{ verticalAlign: 'top' }}>
-                    <Table.Td><Select aria-label={`Artículo, línea ${n + 1}`} placeholder="Buscar artículo…" searchable value={l.itemId || null} data={purchasable} error={e?.item} nothingFoundMessage="Sin coincidencias"
+                    <Table.Td><RecordSelect aria-label={`Artículo, línea ${n + 1}`} placeholder="Buscar artículo…" path="/api/masterdata/items?active=true&use=purchase" records={items} format={itemLabel} value={l.itemId || null} error={e?.item}
                       onChange={(v) => set(l.key, { itemId: v ?? '' })} /></Table.Td>
                     <Table.Td>{itemOf(l.itemId)?.kind === 'inventory'
                       ? <Select aria-label={`Almacén, línea ${n + 1}`} value={l.warehouseId || null} error={e?.warehouse} onChange={(v) => set(l.key, { warehouseId: v ?? '' })}
@@ -132,7 +134,7 @@ function Form({ order }: { order: PurchaseOrderDto | null }) {
         <Card><Textarea label="Notas" placeholder="Opcional" value={notes} onChange={(e) => setNotes(e.currentTarget.value)} autosize minRows={2} maxLength={1000} /></Card>
         <Group justify="flex-end">
           <Button variant="default" component={Link} to={back.to}>Cancelar</Button>
-          <Button type="submit" loading={busy}>{order ? 'Guardar cambios' : 'Guardar borrador'}</Button>
+          <Button type="submit" loading={busy || items.loading}>{order ? 'Guardar cambios' : 'Guardar borrador'}</Button>
         </Group>
       </Stack>
     </form>

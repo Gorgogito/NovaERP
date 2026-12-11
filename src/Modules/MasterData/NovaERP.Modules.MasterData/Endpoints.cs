@@ -44,8 +44,8 @@ internal static partial class Endpoints
         })).RequireAuthorization(MasterDataPermissions.ItemsManage);
 
         // ---------- socios de negocio ----------
-        g.MapGet("/partners", (HttpContext ctx, ITenantDatabase db, string? q, string? role, string? after, int? take) =>
-            db.RunAsync(ctx, async c => Results.Ok(await Store.ListPartnersAsync(c, q, role, after, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(MasterDataPermissions.PartnersRead);
+        g.MapGet("/partners", (HttpContext ctx, ITenantDatabase db, string? q, string? role, string? after, int? take, bool? active) =>
+            db.RunAsync(ctx, async c => Results.Ok(await Store.ListPartnersAsync(c, q, role, after, take ?? 50, active, ctx.RequestAborted)))).RequireAuthorization(MasterDataPermissions.PartnersRead);
 
         g.MapGet("/partners/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => await Store.GetPartnerAsync(c, id, null, ctx.RequestAborted) is { } p ? Results.Ok(p) : Results.NotFound())).RequireAuthorization(MasterDataPermissions.PartnersRead);
@@ -107,8 +107,9 @@ internal static partial class Endpoints
             })).RequireAuthorization(MasterDataPermissions.PartnersManage);
 
         // ---------- artículos ----------
-        g.MapGet("/items", (HttpContext ctx, ITenantDatabase db, string? q, string? kind, string? after, int? take) =>
-            db.RunAsync(ctx, async c => Results.Ok(await Store.ListItemsAsync(c, q, kind, after, take ?? 50, ctx.RequestAborted)))).RequireAuthorization(MasterDataPermissions.ItemsRead);
+        g.MapGet("/items", (HttpContext ctx, ITenantDatabase db, string? q, string? kind, string? after, int? take, bool? active, string? use) =>
+            db.RunAsync(ctx, async c => use is not (null or "sale" or "purchase") ? Problem(400, "El uso es sale o purchase.")
+                : Results.Ok(await Store.ListItemsAsync(c, q, kind, after, take ?? 50, active, use, ctx.RequestAborted)))).RequireAuthorization(MasterDataPermissions.ItemsRead);
 
         g.MapGet("/items/{id:guid}", (Guid id, HttpContext ctx, ITenantDatabase db) =>
             db.RunAsync(ctx, async c => await Store.GetItemAsync(c, id, ctx.RequestAborted) is { } i ? Results.Ok(i) : Results.NotFound())).RequireAuthorization(MasterDataPermissions.ItemsRead);
